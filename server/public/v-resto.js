@@ -409,6 +409,7 @@ function billSheet(tabId) {
   const known = who.phone && typeof custByPhone === 'function' ? custByPhone(who.phone) : null; // already a customer: theirs
   const ui = { pick: null, split: 1, cust: has('loyalty') && S().loyaltyOn ? known : null, spend: 0, tip: 0, qc: { name: (known && known.name) || who.name, phone: who.phone } };
   const sh = openSheet({ title: 'Bill · ' + (tab0.tableLabel || 'Counter'), wide: true, body: '' });
+  sh.classList.add('bill-sheet');
   if (!$('.sf', sh)) { const f = document.createElement('div'); f.className = 'sf'; sh.querySelector('.sheet').appendChild(f); }
   sh._refresh = () => {
     const tab = (K.raw.tabs || []).find((x) => x.id === tabId); if (!tab || tab.status !== 'open') return closeSheet();
@@ -431,10 +432,10 @@ function billSheet(tabId) {
         '<div class="bl-t"><div class="row between"><span>Items</span><span class="money">' + F(sub) + '</span></div>' + (svc ? '<div class="row between"><span>Service ' + svcPct + '%</span><span class="money">' + F(svc) + '</span></div>' : '') + (spendVal ? '<div class="row between"><span>Points (' + fmt(spend) + ')</span><span class="money">−' + F(spendVal) + '</span></div>' : '') + '<div class="row between' + (ui.tip ? '' : ' hide') + '" id="bTipRow"><span>Tip</span><span class="money" id="bTip">' + F(ui.tip) + '</span></div><div class="row between b"><span>To pay</span><span class="money" style="font-size:14.5px" id="bTot">' + F(total + ui.tip) + '</span></div></div></div>' +
       (loyal ? '<div class="card pad mb"><div class="row between"><b>Loyalty</b>' + (ui.cust ? '<span class="small">' + esc(ui.cust.name) + ' · <b>' + fmt(pts) + '</b> points</span>' : '') + '</div><div class="row mt">' + inp('lyQ', '', 'placeholder="Customer phone or name" id="lyQ"') + '<button type="button" class="btn sm" data-a="lyFind">Find</button></div>' + (ui.cust && pts ? field('Use points (1 point = ' + fmt(num(S().pointValue) || 10) + ')', inp('lySpend', ui.spend || '', 'inputmode="numeric" id="lySpend"')) : '') + (ui.cust ? '<div class="hint">Earns ' + fmt(Math.floor(total / (num(S().loyaltyPer) || 1000))) + ' points on this bill</div>' : '') + '</div>' : '') +
       tipPicker(total, ui.tip) +
-      (has('tabsPlus') ? field('Split equally between', sel('split', [1, 2, 3, 4, 5, 6, 8, 10].map((n) => [n, n === 1 ? 'No split' : n + ' people']), ui.split, 'id="bSplit"')) + (ui.split > 1 ? '<div class="alert info mb">Each pays <b>' + F(Math.ceil((total + ui.tip) / ui.split)) + '</b>. Take the first payment now, the others one by one.</div>' : '') : '') +
+      (has('tabsPlus') || can('discount') ? '<div class="bl-row">' + (has('tabsPlus') ? field('Split', sel('split', [1, 2, 3, 4, 5, 6, 8, 10].map((n) => [n, n === 1 ? 'No split' : n + ' people']), ui.split, 'id="bSplit"')) : '') + (can('discount') ? field('Discount', inp('disc', ui.disc || '', 'inputmode="numeric" placeholder="0"')) : '') + '</div>' : '') +
+      (has('tabsPlus') ? (ui.split > 1 ? '<div class="alert info mb">Each pays <b>' + F(Math.ceil((total + ui.tip) / ui.split)) + '</b>. Take the first payment now, the others one by one.</div>' : '') : '') +
       (loyal ? '' : custQuick(ui.qc.name, ui.qc.phone)) +
       (tab.deposit && num(tab.deposit.amount) > 0 && !tab.depositUsed ? '<div class="alert ok mb">Deposit from the reservation: ' + F(tab.deposit.amount) + ' (' + esc(tab.deposit.method || 'Cash') + ') — counted in this bill.</div>' : '') +
-      (can('discount') ? field('Discount (optional)', inp('disc', '', 'inputmode="numeric" placeholder="0"')) : '') +
       payFields(Math.max(0, Math.round((ui.split > 1 ? Math.ceil((total + ui.tip) / ui.split) : total + ui.tip) - (tab.deposit && !tab.depositUsed ? num(tab.deposit.amount) : 0))), { kind: 'sale', where: 'resto', phone: ui.qc.phone || who.phone }));
     sh._total = total; sh._dep = tab.deposit && !tab.depositUsed ? num(tab.deposit.amount) : 0;
     syncPayCharges(sh);
@@ -449,6 +450,7 @@ function billSheet(tabId) {
       ui.cust = c || null; if (!c) toast('No customer found', true); sh._refresh(); }
   });
   sh.addEventListener('input', (e) => {
+    if (e.target.name === 'disc') { ui.disc = e.target.value; return; } // kept when the bill redraws (split, tip)
     if (e.target.name === 'qcName' || e.target.name === 'qcPhone') { ui.qc = { name: ($('[name=qcName]', sh) || {}).value, phone: ($('[name=qcPhone]', sh) || {}).value }; return; }
     if (e.target.name !== 'tip' || sh._total === undefined) return; // a tip: the amount to pay follows
     ui.tip = tipOf(sh); const all = sh._total + ui.tip; const r = $('#bTipRow', sh); if (r) { r.classList.toggle('hide', !ui.tip); $('#bTip', sh).textContent = F(ui.tip); $('#bTot', sh).textContent = F(all); }

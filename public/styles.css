@@ -2513,3 +2513,11 @@ body.plan-gate .subtabs{display:none}
 .pu-use{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.pu-use .lbl{font-size:11px;color:var(--ink2);font-weight:500}.pu-use .hint{flex-basis:100%;margin:0}
 .pu-kit{display:inline-flex;margin-top:4px;border:1px solid var(--line);background:var(--card);color:var(--ink2);border-radius:999px;font:inherit;font-size:10.5px;padding:2px 9px;cursor:pointer}
 .pu-kit.on{border-color:color-mix(in srgb,var(--warn) 50%,var(--line));background:color-mix(in srgb,var(--warn) 12%,var(--card))}
+
+/* bill / Take payment: compact fields, short rows, a comfortable width on wide screens */
+.bill-sheet .sheet{max-width:600px!important;width:100%}
+.bill-sheet .inp{min-height:38px;padding:7px 10px;font-size:12.5px}
+.bill-sheet select.inp{padding-right:28px}
+.bill-sheet label.f{margin-bottom:8px}
+.bill-sheet .bl-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;max-width:360px}
+.bill-sheet #payBox .grid2{gap:8px}
