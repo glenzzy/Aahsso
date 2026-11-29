@@ -160,7 +160,7 @@ A.reqAccess = async () => {
   if (cachedAt) K.sync = 'offline';
   if (info.mode === 'saas') A.logout = () => { if (info.supportView) { sessionStorage.removeItem('aahsso-imp'); window.close(); return location.reload(); } localStorage.removeItem('aahsso-token'); location.reload(); };
   if (info.supportView) supportBanner(info.supportView);
-  try { if (info.mode === 'saas' && localStorage.getItem('aahsso-choose-plan')) { localStorage.removeItem('aahsso-choose-plan'); history.replaceState(null, '', '#plans'); } } catch (e) { }
+  try { if (info.mode === 'saas' && (info.needsPlan || localStorage.getItem('aahsso-choose-plan'))) { localStorage.removeItem('aahsso-choose-plan'); if (!/^#(plans|billing)$/.test(location.hash)) history.replaceState(null, '', '#plans'); } } catch (e) { }
   resolveAccess(); if (info.mode === 'cloud' && !cachedAt) K.member = null; // decided once the team list loads (or from the cached copy)
   if (cachedAt) recompute();
   const cols = COLLECTIONS.concat(info.mode === 'cloud' ? TEAM_COLLECTIONS : []);

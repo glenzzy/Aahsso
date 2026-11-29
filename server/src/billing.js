@@ -89,7 +89,10 @@ async function limitsFor(c, tid) {
   const features = {}; KC.FEATURE_KEYS.forEach((k) => { if (modules[k] === false || !KC.editionHas(edition, k)) features[k] = false; }); // not in this edition = off, whatever the plan or override says
   const limits = Object.assign({}, open ? {} : (s.limits || {}), ov.limits || {});
   Object.keys(limits).forEach((k) => { if (!COUNT_LIMITS[k] || limits[k] === null || limits[k] === '') delete limits[k]; });
-  const v = { features, limits, plan: s && s.plan_name, trial, edition };
+  // no plan yet (a new business, or a paid plan not paid yet): nothing but choosing a plan and paying until one starts
+  // (only when this edition has plans on sale: never lock a business out with nothing to choose)
+  const needsPlan = !!s && !s.plan_id && s.status !== 'suspended' && (await c.query('SELECT 1 FROM plans WHERE active AND public AND edition=$1 LIMIT 1', [edition])).rowCount > 0;
+  const v = { features, limits, plan: s && s.plan_name, trial, edition, needsPlan };
   entCache.set(tid, { at: Date.now(), v }); return v;
 }
 /** null when the feature(s) are on; otherwise a 402 for "not in your plan" (any one of `keys` being on is enough) */
@@ -151,6 +154,7 @@ async function applyPayment(c, paymentId) {
   const start = live ? new Date(s.current_period_end) : now; const end = addPeriod(start, inv.cycle);
   await c.query("UPDATE invoices SET status='paid', paid_at=now(), period_start=$2, period_end=$3 WHERE id=$1", [inv.id, start, end]);
   await setSub(c, inv.tenant_id, { plan_id: inv.plan_id, cycle: inv.cycle, price: inv.amount, currency: inv.currency, status: 'active', current_period_start: live ? s.current_period_start : start, current_period_end: end, suspended_reason: null });
+  if (typeof module.exports.onPaid === 'function') { const tid = inv.tenant_id; setTimeout(() => module.exports.onPaid(tid), 800); } // after the commit: open apps start the plan at once
   return Object.assign({}, inv, { status: 'paid', period_start: start, period_end: end });
 }
 
@@ -273,4 +277,4 @@ function mountTenant(app, { auth, wrap, err, canU, tx, momo }) {
   }));
 }
 
-module.exports = { venueFromPlan, venueOf, onVenue: null, FREE_TRIAL_DAYS, isFree, COUNT_LIMITS, FEATURES, LIMIT_KEYS, PAY_METHODS, STATUS_LABEL, DEFAULTS, platformSettings, addPeriod, dayStr, money, invalidate, checkFeature, getSub, ensureSub, syncTenant, setSub, limitsFor, usage, checkLimit, createInvoice, applyPayment, ownerOf, mailOwner, mailAdmins, invoiceMail, daily, mountTenant };
+module.exports = { venueFromPlan, venueOf, onVenue: null, onPaid: null, FREE_TRIAL_DAYS, isFree, COUNT_LIMITS, FEATURES, LIMIT_KEYS, PAY_METHODS, STATUS_LABEL, DEFAULTS, platformSettings, addPeriod, dayStr, money, invalidate, checkFeature, getSub, ensureSub, syncTenant, setSub, limitsFor, usage, checkLimit, createInvoice, applyPayment, ownerOf, mailOwner, mailAdmins, invoiceMail, daily, mountTenant };

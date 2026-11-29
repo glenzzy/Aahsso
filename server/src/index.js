@@ -218,7 +218,7 @@ function subscriptionOk(u) {
   if (u.plan === 'trial') return !u.trial_ends_at || new Date(u.trial_ends_at).getTime() > now;
   return !u.paid_until || new Date(u.paid_until).getTime() > now - (u.grace_days ?? 7) * 864e5; // grace period after the paid period ends
 }
-const requireActive = (req, res, next) => subscriptionOk(req.user) ? next() : err(res, 402, 'Subscription inactive — renew to keep recording. You can still view and export your data.', { code: 'subscription' });
+const requireActive = (req, res, next) => (req.user.ent && req.user.ent.needsPlan && !req.user.supportView) ? err(res, 402, 'Choose a plan to start using Aahsso.', { code: 'choose_plan' }) : subscriptionOk(req.user) ? next() : err(res, 402, 'Subscription inactive — renew to keep recording. You can still view and export your data.', { code: 'subscription' });
 const requireRole = (...roles) => (req, res, next) => roles.includes(req.user.role) ? next() : err(res, 403, 'Not allowed for your role');
 const requirePerm = (p) => (req, res, next) => canU(req.user, p) ? next() : err(res, 403, 'You do not have permission for this');
 
@@ -301,6 +301,7 @@ app.get('/api/drinks', auth, wrap(async (req, res) => {
   res.type('json').send(drinksCache.body);
 }));
 billing.onVenue = (tid) => broadcast(tid, 'settings', 'main');
+billing.onPaid = (tid) => broadcast(tid, 'billing', 'paid'); // an invoice was paid (MoMo, or the team confirmed it): a business choosing its plan opens the app
 momo.onSettled = (tid, p) => broadcast(tid, 'billing', p.id); // a mobile money payment was approved / declined: the Pay window updates at once // a Bar & Resto plan changed the venue: open apps reload settings
 momo.mount(app, { auth, wrap, err, guard: (req, res, next) => (['owner', 'admin'].includes(req.user.role) || canU(req.user, 'settings') ? next() : err(res, 403, 'Only the owner or an admin can manage billing')) });
 app.get('/api/email/status', auth, (req, res) => res.json({ enabled: mailer.enabled(), from: mailer.enabled() ? mailer.FROM() : '' }));
@@ -309,7 +310,7 @@ app.get('/api/me', auth, wrap(async (req, res) => {
   const pin = (await q('SELECT approval_pin_hash IS NOT NULL AS has FROM users WHERE id=$1', [u.id])).rows[0];
   res.json({ user: { id: u.id, name: u.name, login: u.login, email: u.email || '', emailTo: mailer.emailOf(u) || '', role: u.role, perms: u.perms || {}, locationId: u.location_id || 'main', effective: perms(u), approvalPin: !!(pin && pin.has) }, tenant: { id: u.tenant_id, name: u.tenant_name, edition: KC.editionOf(u.edition).key, plan: u.plan, status: u.status, trialEndsAt: u.trial_ends_at, paidUntil: u.paid_until, active: subscriptionOk(u) }, emailEnabled: mailer.enabled(), support: SUPPORT(),
     subscription: sub ? { planId: sub.plan_id, planName: sub.plan_name, planVenue: sub.plan_venue || null, status: sub.status, statusLabel: billing.STATUS_LABEL[sub.status], cycle: sub.cycle, periodEnd: sub.current_period_end, trialEndsAt: sub.trial_ends_at } : null,
-    edition: lim.edition, limits: lim.limits, features: lim.features, trial: !!lim.trial, supportView: u.supportView || null, receiptScan: receipts.configured(),
+    edition: lim.edition, limits: lim.limits, features: lim.features, trial: !!lim.trial, needsPlan: !!lim.needsPlan, supportView: u.supportView || null, receiptScan: receipts.configured(),
     businesses: u.supportView ? [] : await myBusinesses(u), canAddBusiness: !u.supportView && u.role === 'owner' });
 }));
 

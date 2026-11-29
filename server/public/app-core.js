@@ -92,6 +92,8 @@ const costWord = (cap) => (isStore() ? (cap ? 'Cost' : 'cost') : (cap ? 'Landed 
 function featureClasses() { const f = (K.info && K.info.features) || {}; KC.FEATURE_KEYS.forEach((k) => document.body.classList.toggle('nf-' + k, f[k] === false)); document.body.classList.toggle('ed-store', isStore()); document.body.classList.toggle('ed-resto', !!K.info && K.info.edition === 'resto'); }
 const isAdmin = () => can('settings') || can('team');
 const seeCost = () => can('costs');
+/** a business with no plan yet (new, or a paid plan not paid): only Choose your plan / Billing until a plan starts */
+const planGate = () => !!(K.info && K.info.mode === 'saas' && !K.info.supportView && K.info.needsPlan);
 /** a small (i) that shows its help text on hover or tap — keeps forms clean */
 const infoTip = (html, label) => html ? '<span class="itip" role="button" tabindex="0" aria-label="' + esc(label || 'More info') + '" aria-expanded="false"><span class="itip-i" aria-hidden="true">i</span><span class="itip-b" role="tooltip">' + html + '</span></span>' : '';
 /** turn the grey help lines under headings, labels and switches into (i) tips (root: a page or a section) */
@@ -587,6 +589,11 @@ function render(force) {
   K.pending = false;
   if (!K.C) recompute();
   shell();
+  document.body.classList.toggle('plan-gate', planGate());
+  if (planGate()) {
+    if (typeof canBilling === 'function' && !canBilling()) { $('#view').innerHTML = planWaitView(); $('#fab').classList.add('hide'); return; }
+    if (!['plans', 'billing'].includes(K.route)) { K.route = 'plans'; try { history.replaceState(null, '', '#plans'); } catch (e) { } }
+  }
   if (clockLocked() && K.route !== 'profile') { $('#view').innerHTML = clockLockView(); $('#fab').classList.add('hide'); return; }
   const v = VIEWS[K.route];
   $('#view').innerHTML = subTabs(K.route) + v.render();

@@ -2491,3 +2491,14 @@ button,input,select,textarea{font-family:inherit;letter-spacing:inherit}
   .ed-store table.pu-t2 tr[data-r] td.pu-ltax{grid-column:1/3;grid-row:4}
   .ed-store table.pu-t2 tr[data-r] td:last-child{grid-column:3;grid-row:4}
 }
+
+/* onboarding: no plan yet — the app's menus stay hidden until a plan starts */
+body.plan-gate .side,body.plan-gate .bnav,body.plan-gate #fab,body.plan-gate #locBtn{display:none!important}
+body.plan-gate .subtabs{display:none}
+.pg-head{text-align:center}
+.pg-steps{display:flex;justify-content:center;gap:6px;flex-wrap:wrap;list-style:none;padding:0;margin:14px 0 4px}
+.pg-steps li{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--ink3);padding:5px 12px 5px 6px;border-radius:999px;background:var(--card);border:1px solid var(--line)}
+.pg-steps li b{width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-size:10.5px;background:var(--line2);color:var(--ink2)}
+.pg-steps li.on{color:var(--ink);border-color:var(--brand)}.pg-steps li.on b{background:var(--brand);color:#fff}
+.pg-steps li.done b{background:var(--ok);color:#fff}
+.pg-inv{max-width:760px;margin-left:auto;margin-right:auto}.pg-amt{font-size:20px}

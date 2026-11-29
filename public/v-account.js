@@ -207,13 +207,13 @@ function supportLinks(text) {
   return out.join('');
 }
 const money0 = (n, cur) => (n === null || n === undefined ? '—' : fmt(n) + ' ' + (!cur || cur === 'XAF' ? 'FCFA' : cur));
-async function loadBilling() { try { K._bill = await K.store.req('GET', '/api/billing'); K._billErr = null; } catch (e) { K._billErr = e.message; } if (K.route === 'billing') render(true); if (K._bill && typeof payRefresh === 'function') payRefresh(); }
+async function loadBilling() { try { K._bill = await K.store.req('GET', '/api/billing'); K._billErr = null; } catch (e) { K._billErr = e.message; } if (K.route === 'billing' || K.route === 'plans') render(true); if (K._bill && typeof payRefresh === 'function') payRefresh(); }
 const BILL_INV = { open: ['To pay', 'warn'], paid: ['Paid', 'ok'], void: ['Cancelled', ''] };
 VIEWS.billing = {
   render() {
     if (K.info.mode !== 'saas') return '<div class="card pad2 muted">Billing applies to the online version of Aahsso.</div>';
     if (!canBilling()) return '<div class="card pad2 muted">Only the business owner or an admin can see billing. Ask them if you have a question about the subscription.</div>';
-    const b = K._bill; if (!b) { loadBilling(); return K._billErr ? '<div class="alert bad">' + esc(K._billErr) + '</div>' : LOADER; }
+    const b = K._bill; if (!b) { loadBilling(); return K._billErr ? billErrBox() : LOADER; }
     const s = b.subscription || {}; const st = subState(); const cyc = K.ui.billCycle || (s.cycle === 'yearly' ? 'yearly' : 'monthly');
     const open = b.invoices.filter((i) => i.status === 'open'); const pendingFor = (i) => b.payments.find((p) => p.invoice_id === i.id && p.status === 'pending'); const rejectedFor = (i) => b.payments.find((p) => p.invoice_id === i.id && p.status === 'rejected');
     const ended = ['expired', 'suspended'].includes(s.status);
@@ -402,7 +402,7 @@ function momoNow() { if (K._mmw) momoWatch(K._mmw.id, 0); }
 let momoHooked = false;
 function momoHook() {
   if (momoHooked || !K.store || !K.store.on) return; momoHooked = true;
-  K.store.on('billing', () => { if (K._mmw) momoNow(); else if (K.route === 'billing' && K._bill) loadBilling(); });
+  K.store.on('billing', () => { if (planGate()) refreshEntitlements(); if (K._mmw) momoNow(); else if (['billing', 'plans'].includes(K.route) && K._bill) loadBilling(); });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') momoNow(); });
   window.addEventListener('focus', momoNow);
 }
@@ -414,7 +414,7 @@ function momoWatch(id, first) {
   const w = K._mmw = { id, start: Date.now() };
   const tick = w.tick = async () => {
     if (K._mmw !== w) return;
-    if (K.route !== 'billing') { K._mmw = null; return; }
+    if (!['billing', 'plans'].includes(K.route)) { K._mmw = null; return; }
     try {
       const p = (await K.store.req('GET', '/api/billing/momo/' + id)).payment;
       if (K._mmw !== w) return;
@@ -506,17 +506,51 @@ VIEWS.plans = {
   render() {
     if (K.info.mode !== 'saas') return '<div class="card pad2 muted">Plans apply to the online version of Aahsso.</div>';
     if (!canBilling()) return '<div class="card pad2 muted">Only the business owner or an admin can choose the plan.</div>';
-    const b = K._bill; if (!b) { loadBilling(); return K._billErr ? '<div class="alert bad">' + esc(K._billErr) + '</div>' : LOADER; }
+    const b = K._bill; if (!b) { loadBilling(); return K._billErr ? billErrBox() : LOADER; }
     const s = b.subscription || {}; const left = s.trialEndsAt ? Math.ceil((new Date(s.trialEndsAt).getTime() - Date.now()) / 864e5) : null;
+    if (planGate()) return planOnboard(b);
     const line = s.status === 'trialing' ? (s.planId ? 'You are on a free trial of ' + esc(s.planName) + (left !== null ? ' — ' + left + ' day' + (left === 1 ? '' : 's') + ' left' : '') + '. Choose a paid plan any time.' : 'Welcome to Aahsso! Pick the plan that fits your business. Free plans start a ' + (b.trialDays || 5) + '-day free trial — no payment needed.')
       : s.status === 'active' ? 'You are on ' + esc(s.planName || 'a paid plan') + '. Compare plans or switch below.' : 'Your subscription has ended. Choose a plan to keep recording — your data is safe.';
     return '<div class="plans-head"><span class="ed-chip">' + esc(KC.editionOf(b.edition || (K.info && K.info.edition)).label) + '</span><h1>Choose your plan</h1><p>' + line + '</p></div>' + planTable(b) +
       '<p class="hint plans-foot">Prices in ' + esc((b.plans[0] || {}).currency === 'XAF' || !(b.plans[0] || {}).currency ? 'FCFA' : b.plans[0].currency) + '. You can change plan later in <a href="#billing">Billing & subscription</a>. ' + (s.status === 'trialing' && !s.planId ? '<a href="#home">Decide later</a>' : '') + '</p>';
   },
 };
+/** the plans could not be loaded (no network, or the page reloaded meanwhile): say so, offer a retry and try again by itself */
+function billErrBox() {
+  clearTimeout(K._billRetry); K._billRetry = setTimeout(() => { if (!K._bill && ['plans', 'billing'].includes(K.route)) { K._billErr = null; render(true); } }, 4000);
+  return '<div class="alert bad">' + esc(K._billErr) + ' <button type="button" class="btn sm" data-a="billRetry">Try again</button></div>';
+}
+A.billRetry = () => { K._billErr = null; render(true); };
+/** onboarding: a new business picks its plan before anything else (Free = a free trial; a paid plan opens once paid) */
+function planOnboard(b) {
+  momoHook(); // hear at once when a payment is confirmed
+  const open = (b.invoices || []).filter((i) => i.status === 'open'); const pend = (i) => (b.payments || []).find((p) => p.invoice_id === i.id && ['pending', 'processing'].includes(p.status));
+  const step = open.length ? 2 : 1; const cur = (b.plans[0] || {}).currency; const curTxt = cur === 'XAF' || !cur ? 'FCFA' : cur;
+  const steps = '<ol class="pg-steps" aria-label="Getting started">' + [['Choose a plan', 1], ['Pay', 2], ['Start using Aahsso', 3]].map(([l, n]) => '<li class="' + (n < step ? 'done' : n === step ? 'on' : '') + '"><b>' + (n < step ? ic('check', 'sm') : n) + '</b>' + l + '</li>').join('') + '</ol>';
+  const waiting = open.map((i) => { const p = pend(i); return '<div class="card pad2 mb pg-inv"><div class="row between wrap gap6"><div><div class="hint">' + esc(i.plan_name || 'Your plan') + ' · ' + (i.cycle === 'yearly' ? 'yearly' : 'monthly') + '</div><b class="pg-amt">' + money0(i.amount, i.currency) + '</b>' +
+    '<div class="small muted">' + (p ? (p.status === 'processing' ? 'Payment in progress — approve it on your phone.' : 'We are checking your payment. Aahsso opens as soon as it is confirmed.') : 'Pay to start your plan. Mobile money starts it straight away.') + '</div></div>' +
+    '<div class="row gap6">' + (i.created_by === 'owner' && !p ? '<button class="btn sm ghost" data-a="billCancel" data-id="' + i.id + '">Change plan</button>' : '') + '<button class="btn pri" data-a="payOpen" data-id="' + i.id + '">' + ic('wallet', 'sm') + (p ? 'View payment' : 'Pay now') + '</button></div></div></div>'; }).join('');
+  return '<div class="plans-head pg-head"><span class="ed-chip">' + esc(KC.editionOf(b.edition || (K.info && K.info.edition)).label) + '</span><h1>' + (open.length ? 'Complete your payment' : 'Choose your plan') + '</h1>' +
+    '<p>' + (open.length ? 'Your plan starts as soon as the payment is received.' : 'Pick the plan that fits your business to start using Aahsso. Free plans start a ' + (b.trialDays || 5) + '-day free trial — no payment needed.') + '</p>' + steps + '</div>' +
+    waiting + (open.length ? '<h2 class="mt2 mb">Or choose another plan</h2>' : '') + planTable(b) +
+    '<p class="hint plans-foot">Prices in ' + esc(curTxt) + '. <button type="button" class="btn sm ghost" data-a="logoutAsk">' + ic('logout', 'sm') + 'Log out</button></p>';
+}
+/** team members of a business that has no plan yet */
+function planWaitView() {
+  return '<div class="lock-wrap"><div class="lock-card card"><div class="lock-ic">' + ic('card') + '</div><h2>Your business is being set up</h2><p class="muted">The owner needs to choose a plan before Aahsso can be used. Try again in a moment.</p>' +
+    '<div class="row wrap" style="justify-content:center;gap:8px"><button class="btn pri" data-a="planRecheck">' + ic('check', 'sm') + 'Check again</button><button class="btn ghost" data-a="logoutAsk">' + ic('logout', 'sm') + 'Log out</button></div></div></div>';
+}
+// waiting for a payment to be confirmed (or for the owner to choose): look again now and then, and when coming back to the app
+setInterval(() => { if (typeof planGate === 'function' && planGate() && document.visibilityState === 'visible' && K.store) refreshEntitlements(); }, 30000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && typeof planGate === 'function' && planGate() && K.store) refreshEntitlements(); });
+A.planRecheck = async () => { await refreshEntitlements(); if (planGate()) toast('No plan yet — ask the owner'); render(true); };
 /** the plan and features changed: reload what the app is allowed to show */
 async function refreshEntitlements() {
-  try { const me = await K.store.req('GET', '/api/me'); Object.assign(K.info, { features: me.features || {}, subscription: me.subscription || null, limits: me.limits || {}, tenant: me.tenant }); resolveAccess(); } catch (e) { }
+  try {
+    const was = planGate(); const me = await K.store.req('GET', '/api/me');
+    Object.assign(K.info, { features: me.features || {}, subscription: me.subscription || null, limits: me.limits || {}, tenant: me.tenant, needsPlan: !!me.needsPlan }); resolveAccess();
+    if (was && !planGate()) { K._bill = null; toast('Your plan has started — welcome to Aahsso!'); go('home'); render(true); } // the plan started: into the app
+  } catch (e) { }
 }
 A.billCopy = (el) => copyText(el.dataset.v);
 A.billChoose = async (el) => {
@@ -524,15 +558,15 @@ A.billChoose = async (el) => {
   const moves = p.venue && p.venue !== (K._bill.venue || 'both'); const venueNote = moves ? ' Your venue becomes ' + KC.venueLabel(p.venue) + (isFreePlan(p) ? ' straight away.' : ' when the plan starts.') : '';
   if (isFreePlan(p)) {
     if (!(await confirmBox('Start your ' + (K._bill.trialDays || 5) + '-day free trial of ' + p.name + '? You get its features straight away — no payment needed.' + venueNote, 'Start free trial'))) return;
-    try { const r = await K.store.req('POST', '/api/billing/choose', { planId: p.id }); await refreshEntitlements(); K._bill = null; K.ui.billVenue = null; toast('Your free trial of ' + r.plan + ' has started'); location.hash = '#home'; render(true); }
+    try { const r = await K.store.req('POST', '/api/billing/choose', { planId: p.id }); const was = planGate(); await refreshEntitlements(); K._bill = null; K.ui.billVenue = null; if (!was) { toast('Your free trial of ' + r.plan + ' has started'); location.hash = '#home'; render(true); } }
     catch (e) { toast(e.message, true); }
     return;
   }
   if (!(await confirmBox('Choose ' + p.name + ' (' + money0(p['price_' + cyc], p.currency) + ' / ' + (cyc === 'yearly' ? 'year' : 'month') + ')? An invoice is created for you to pay.' + venueNote, 'Choose plan'))) return;
   try {
     const r = await K.store.req('POST', '/api/billing/choose', { planId: p.id, cycle: cyc });
-    if (K.route !== 'billing') location.hash = '#billing';
-    await loadBilling(); openPay(r.invoice.id);
+    if (K.route !== 'billing' && !planGate()) location.hash = '#billing';
+    await loadBilling(); render(true); openPay(r.invoice.id);
   } catch (e) { toast(e.message, true); }
 };
 A.billClaim = async (el) => {
