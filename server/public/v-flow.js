@@ -200,7 +200,10 @@ function purchaseForm(pre) {
   // crates / bottles: the coloured toggle, "3 crates = 36 bottles in stock" and "/crate" on the price say it (no tag in the narrow quantity box)
   const unitTag = (r) => (!r.perCase && r.unitName && !/^(bottle|can|carton)$/.test(r.unitName) ? '<span class="pu-u">' + esc(r.unitName) + '</span>' : ''); // kg, bunch, cube…
   const perTag = (r) => (r.perCase ? '/' + (byPack(r) ? r.packName : r.unitName) : '');
-  const rowHtml = (r, i) => '<tr data-r="' + i + '"><td><input class="inp" data-f="name" value="' + esc(r.name) + '" placeholder="' + (typeof isResto === 'function' && isResto() ? 'Search a drink or item' : 'Item name') + '" autocomplete="off" autocapitalize="words" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-label="Item">' + byHtml(r, i) +
+  // the item's photo: a small button right beside the name (its thumbnail once chosen)
+  const phUrl = (r) => { if (!r.photo) return ''; if (r._phFor !== r.photo) { if (r._phUrl) URL.revokeObjectURL(r._phUrl); r._phUrl = URL.createObjectURL(r.photo); r._phFor = r.photo; } return r._phUrl; };
+  const phBtn = (r, i) => !has('photos') ? '' : '<button type="button" class="pu-phb' + (r.photo ? ' has' : '') + '" data-a="puPhoto" data-i="' + i + '" title="' + (r.photo ? 'Change the photo' : 'Add a photo') + '" aria-label="' + (r.photo ? 'Change the photo' : 'Add a photo') + '">' + (r.photo ? '<img src="' + phUrl(r) + '" alt="">' : ic('cam', 'sm')) + '</button>';
+  const rowHtml = (r, i) => '<tr data-r="' + i + '"><td><div class="pu-nm"><input class="inp" data-f="name" value="' + esc(r.name) + '" placeholder="' + (typeof isResto === 'function' && isResto() ? 'Search a drink or item' : 'Item name') + '" autocomplete="off" autocapitalize="words" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-label="Item">' + phBtn(r, i) + '</div>' + byHtml(r, i) +
       (r.brand || r.model ? '<div class="pu-bm">' + esc([r.brand, r.model].filter(Boolean).join(' · ')) + '</div>' : '') +
       (r.check ? '<div class="pu-check" title="' + esc(r.check) + '">⚠ Check: ' + esc([...new Set((r.check.match(/\[([^\]]+)\]/g) || []).map((x) => x.slice(1, -1)))].join(', ') || 'see notes') + '</div>' : '') + '</td>' +
     '<td data-l="' + qtyL(r) + '"><div class="pu-qw' + (unitTag(r) ? ' has-u' : '') + '"><input class="inp r" data-f="qty" inputmode="decimal" value="' + esc(r.qty) + '" placeholder="' + (r.perCase || r.unitName ? '0' : '') + '" aria-label="' + qtyL(r) + '">' + unitTag(r) + '</div></td>' +
@@ -217,7 +220,7 @@ function purchaseForm(pre) {
       (r.perCase ? '' : field('Pack of', '<input class="inp" data-f="packOf" inputmode="numeric" value="' + esc(r.packOf) + '" title="Units you will sell for each one bought">')) +
       (rs ? '' : field('Shelf price each', '<input class="inp" data-f="regularPrice" inputmode="decimal" value="' + esc(r.regularPrice) + '" placeholder="Optional">')) + field('Expiry date', '<input class="inp" type="date" data-f="expiry" value="' + esc(r.expiry) + '">') + field('Barcode', '<input class="inp" data-f="barcode" value="' + esc(r.barcode) + '" placeholder="Optional">') +
       (rs ? '' : field('Bought for a client?', sel('res_' + i, custOpts(), r.reservedFor, 'data-f="reservedFor"'))) +
-      '</div><div class="row mt wrap"><button type="button" class="btn sm" data-a="puPhoto" data-i="' + i + '">' + ic('cam', 'sm') + (r.photo ? 'Change photo' : 'Add photo') + '</button>' + (r.photo ? '<img class="pu-ph" src="' + URL.createObjectURL(r.photo) + '" alt="">' : '') + '<input class="inp grow" data-f="notes" value="' + esc(r.notes) + '" placeholder="Notes (optional)" aria-label="Notes"></div></td></tr>' : '');
+      '</div><div class="row mt wrap"><input class="inp grow" data-f="notes" value="' + esc(r.notes) + '" placeholder="Notes (optional)" aria-label="Notes"></div></td></tr>' : '');
   sh._draw = () => { $('#puRows', sh).innerHTML = sh._rows.map(rowHtml).join(''); totals(); };
   // seller dropdown: sellers used before + "+ New seller"
   const drawSellers = (keep) => {
