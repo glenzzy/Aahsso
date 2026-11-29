@@ -301,8 +301,9 @@ app.get('/api/drinks', auth, wrap(async (req, res) => {
   res.type('json').send(drinksCache.body);
 }));
 billing.onVenue = (tid) => broadcast(tid, 'settings', 'main');
-billing.onPaid = (tid) => broadcast(tid, 'billing', 'paid'); // an invoice was paid (MoMo, or the team confirmed it): a business choosing its plan opens the app
-momo.onSettled = (tid, p) => broadcast(tid, 'billing', p.id); // a mobile money payment was approved / declined: the Pay window updates at once // a Bar & Resto plan changed the venue: open apps reload settings
+const billingNews = (tid, id) => { broadcast(tid, 'billing', id); q("INSERT INTO audit_log(tenant_id, action, collection, doc_id) VALUES ($1, 'payment', 'billing', $2)", [tid, String(id || '')]).catch(() => {}); };
+billing.onPaid = (tid) => billingNews(tid, 'paid'); // an invoice was paid (MoMo, or the team confirmed it): a business choosing its plan opens the app
+momo.onSettled = (tid, p) => billingNews(tid, p.id); // a mobile money payment was approved / declined: the Pay window updates at once // a Bar & Resto plan changed the venue: open apps reload settings
 momo.mount(app, { auth, wrap, err, guard: (req, res, next) => (['owner', 'admin'].includes(req.user.role) || canU(req.user, 'settings') ? next() : err(res, 403, 'Only the owner or an admin can manage billing')) });
 app.get('/api/email/status', auth, (req, res) => res.json({ enabled: mailer.enabled(), from: mailer.enabled() ? mailer.FROM() : '' }));
 app.get('/api/me', auth, wrap(async (req, res) => {
@@ -1084,7 +1085,7 @@ app.get('/api/activity', auth, requireFeature('activity'), wrap(async (req, res)
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) return err(res, 400, 'from/to must be YYYY-MM-DD');
   const all = canU(u, 'activity');
   const rows = (await q(`SELECT a.at, a.user_id, COALESCE(a.user_name, us.name) AS user_name, us.role, a.location_id, a.action, a.collection, a.doc_id, a.before, a.after FROM audit_log a LEFT JOIN users us ON us.id=a.user_id
-    WHERE a.tenant_id=$1 AND (a.at AT TIME ZONE 'Africa/Douala')::date BETWEEN $2::date AND $3::date ${all ? '' : 'AND a.user_id=$4'} ORDER BY a.at DESC LIMIT 5000`, all ? [u.tenant_id, from, to] : [u.tenant_id, from, to, u.id])).rows;
+    WHERE a.tenant_id=$1 AND coalesce(a.collection, '') <> 'billing' AND (a.at AT TIME ZONE 'Africa/Douala')::date BETWEEN $2::date AND $3::date ${all ? '' : 'AND a.user_id=$4'} ORDER BY a.at DESC LIMIT 5000`, all ? [u.tenant_id, from, to] : [u.tenant_id, from, to, u.id])).rows;
   const docs = (await q("SELECT collection, id, data FROM documents WHERE tenant_id=$1 AND collection IN ('products','customers','locations','shipments','suppliers','settings','assets','funders')", [u.tenant_id])).rows;
   const by = {}; docs.forEach((d) => ((by[d.collection] = by[d.collection] || {})[d.id] = d.data));
   const S = Object.assign({}, KC.DEFAULT_SETTINGS, (by.settings || {}).main || {});
@@ -1106,7 +1107,7 @@ app.get('/api/activity', auth, requireFeature('activity'), wrap(async (req, res)
   res.json({ entries });
 }));
 app.get('/api/audit', auth, requirePerm('team'), wrap(async (req, res) => {
-  res.json({ events: (await q('SELECT a.at,a.action,a.collection,a.doc_id,u.name AS user FROM audit_log a LEFT JOIN users u ON u.id=a.user_id WHERE a.tenant_id=$1 ORDER BY a.at DESC LIMIT 500', [req.user.tenant_id])).rows });
+  res.json({ events: (await q('SELECT a.at,a.action,a.collection,a.doc_id,u.name AS user FROM audit_log a LEFT JOIN users u ON u.id=a.user_id WHERE a.tenant_id=$1 AND (a.collection IS NULL OR a.collection <> $2) ORDER BY a.at DESC LIMIT 500', [req.user.tenant_id, 'billing'])).rows });
 }));
 
 /* ---------- a sale's receipt by email ---------- */

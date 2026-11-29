@@ -224,12 +224,13 @@ function mountTenant(app, { auth, wrap, err, canU, tx, momo }) {
   const plansPublic = async (edition) => (await q('SELECT id, name, description, edition, venue, price_monthly, price_yearly, currency, limits, modules, features FROM plans WHERE active AND public AND edition = $1 ORDER BY sort, name', [edition])).rows; // only the plans of this business's edition
   // (no requireActive: an expired business must still be able to pay)
   app.get('/api/billing', auth, guard, wrap(async (req, res) => {
-    const tid = req.user.tenant_id; const s = await getSub(pool, tid); const S = await platformSettings(); const ed = KC.editionOf(s && s.edition).key;
+    const tid = req.user.tenant_id; if (momo && momo.refreshTenant) await momo.refreshTenant(tid).catch(() => {}); // a lost webhook: settled here
+    const s = await getSub(pool, tid); const S = await platformSettings(); const ed = KC.editionOf(s && s.edition).key;
     res.json({ edition: ed, venue: ed === 'resto' ? await venueOf(pool, tid) : null, // Bar & Resto: the plans for this venue come first
       subscription: s && { planId: s.plan_id, planName: s.plan_name, planVenue: s.plan_venue || null, status: s.status, statusLabel: STATUS_LABEL[s.status], cycle: s.cycle, price: s.price, currency: s.currency, trialEndsAt: s.trial_ends_at, periodEnd: s.current_period_end, graceDays: s.grace_days },
       limits: (await limitsFor(pool, tid)).limits, features: (await limitsFor(pool, tid)).features, catalog: KC.featuresOf(ed), usage: await usage(pool, tid), plans: await plansPublic(ed),
       invoices: (await q('SELECT i.id, i.number, i.plan_id, p.name AS plan_name, i.cycle, i.period_start, i.period_end, i.amount, i.currency, i.status, i.due_date, i.issued_at, i.paid_at, i.created_by FROM invoices i LEFT JOIN plans p ON p.id=i.plan_id WHERE i.tenant_id=$1 ORDER BY i.issued_at DESC LIMIT 36', [tid])).rows,
-      payments: (await q('SELECT id, invoice_id, amount, currency, method, reference, paid_on, status, provider, network, phone, failure, created_at FROM payments WHERE tenant_id=$1 ORDER BY created_at DESC LIMIT 36', [tid])).rows,
+      payments: (await q('SELECT id, invoice_id, amount, currency, method, reference, paid_on, status, provider, network, phone, failure, created_at, provider_status, provider_error, provider_checked_at FROM payments WHERE tenant_id=$1 ORDER BY created_at DESC LIMIT 36', [tid])).rows,
       momo: momo ? momo.publicInfo() : { enabled: false },
       instructions: S.paymentInstructions, methods: PAY_METHODS, trialDays: FREE_TRIAL_DAYS, trialAvailable: !!s && s.status === 'trialing',
     });

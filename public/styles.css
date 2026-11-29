@@ -2502,3 +2502,8 @@ body.plan-gate .subtabs{display:none}
 .pg-steps li.on{color:var(--ink);border-color:var(--brand)}.pg-steps li.on b{background:var(--brand);color:#fff}
 .pg-steps li.done b{background:var(--ok);color:#fff}
 .pg-inv{max-width:760px;margin-left:auto;margin-right:auto}.pg-amt{font-size:20px}
+
+/* Pay window: what the last check of a waiting mobile money payment said */
+.pay-said{margin:10px auto 0;max-width:340px;font-size:11.5px;color:var(--ink2);background:var(--bg);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:2px}
+.pay-said span{font-size:10.5px;color:var(--ink3)}
+.pay-said.bad{color:var(--bad);background:color-mix(in srgb,var(--bad) 8%,var(--card))}

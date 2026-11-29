@@ -282,6 +282,18 @@ const momoDigits = (v) => { let d = String(v || '').replace(/\D/g, ''); if (d.st
 const momoDots = '<span class="momo-dot mtn" aria-hidden="true"></span><span class="momo-dot orange" aria-hidden="true"></span>';
 const DIAL = { mtn: '*126#', orange: '#150*50#' };
 
+/** the last check of a waiting payment, in plain words (from the page's own checks, else from Billing) */
+function momoSaid(p, net) {
+  const l = K.ui.momoLast && K.ui.momoLast.id === p.id ? K.ui.momoLast : { status: p.provider_status || p.providerStatus, error: p.provider_error || p.checkError, at: p.provider_checked_at || p.checkedAt };
+  if (!l.at && !l.error) return '';
+  const when = l.at ? ' · ' + new Date(l.at).toTimeString().slice(0, 8) : ''; const who = (net && net.label) || 'Mobile money';
+  const txt = l.error ? 'We could not reach Fapshi (' + l.error + ') — we keep trying.'
+    : l.status === 'CREATED' ? 'Fapshi sent the request — waiting for your PIN.'
+    : l.status === 'PENDING' ? 'Waiting for ' + who + ' to confirm your PIN.'
+    : l.status === 'NOT_FOUND' ? 'Fapshi has not registered this payment yet.'
+    : l.status ? 'Fapshi says: ' + l.status.toLowerCase() + '.' : 'Checking…';
+  return '<p class="pay-said' + (l.error ? ' bad' : '') + '" data-momo-said>' + esc(txt) + '<span>Last checked' + esc(when) + '</span></p>';
+}
 /** what the modal shows for this invoice right now (used to redraw only when something changed) */
 function payState(id) {
   const b = K._bill; const i = b && b.invoices.find((x) => x.id === id); if (!i) return { k: 'gone' };
@@ -293,7 +305,7 @@ function payState(id) {
   const tab = mm.enabled ? K.ui.payTab || (rej ? 'other' : 'momo') : 'other';
   return { k: 'form', i, tab };
 }
-const payKey = (s) => s.k + '|' + (s.p ? s.p.id + s.p.status : '') + '|' + (s.tab || '') + '|' + (s.i ? s.i.status : '') + '|' + (K.ui.momoBusy || '') + '|' + (K.ui.momoErr ? K.ui.momoErr.at : '');
+const payKey = (s) => s.k + '|' + (s.p ? s.p.id + s.p.status + (s.p.provider_checked_at || '') : '') + '|' + (s.tab || '') + '|' + (s.i ? s.i.status : '') + '|' + (K.ui.momoBusy || '') + '|' + (K.ui.momoErr ? K.ui.momoErr.at : '') + '|' + (K.ui.momoLast ? K.ui.momoLast.at + K.ui.momoLast.status + K.ui.momoLast.error : '') + '|' + (K.ui.momoChecking || '');
 
 function paySummary(i) {
   const b = K._bill; const paid = b.payments.filter((p) => p.invoice_id === i.id && p.status === 'confirmed').reduce((a, p) => a + p.amount, 0);
@@ -319,8 +331,8 @@ function payView(s) {
     return { body: paySummary(i) + '<div class="pay-state" role="status" aria-live="polite"><div class="pay-phone" aria-hidden="true">' + ic('phone') + '<span class="pay-pulse"></span></div><h3>Check your phone</h3>' +
       '<p class="small">Approve <b>' + money0(p.amount, p.currency) + '</b> with your <b>' + esc(net.label) + '</b> PIN' + (p.phone ? ' on <b>+237 ' + esc(momoPretty(p.phone)) + '</b>' : '') + '.</p>' +
       (DIAL[net.code] ? '<p class="small muted">No message? Dial <b>' + DIAL[net.code] + '</b> to see it.</p>' : '') +
-      '<p class="small muted">Changed your mind? Decline it on your phone — this window updates by itself.</p></div>',
-      foot: close + '<button class="btn pri grow" data-a="momoCheck" data-id="' + esc(p.id) + '">I approved — check now</button>' };
+      '<p class="small muted">Changed your mind? Decline it on your phone — this window updates by itself.</p>' + momoSaid(p, net) + '</div>',
+      foot: close + '<button class="btn pri grow" data-a="momoCheck" data-id="' + esc(p.id) + '">' + (K.ui.momoChecking === p.id ? ic('clock', 'sm') + 'Checking…' : 'I approved — check now') + '</button>' };
   }
   // the form: choose how to pay
   const tabs = mm.enabled ? '<div class="pay-tabs" role="tablist" aria-label="How to pay">' +
@@ -366,6 +378,7 @@ function openPay(id) {
     const key = payKey(st); if (!force && key === el._key) return; el._key = key;
     const ref = $('[name="pr_' + id + '"]', el); if (ref) K.ui.payRef = ref.value;
     const vv = payView(st); $('.sh h2', el).textContent = st.k === 'paid' ? 'All paid' : 'Pay your invoice'; $('.sb', el).innerHTML = vv.body; $('.sf', el).innerHTML = vv.foot;
+    if (st.k === 'wait') momoWatch(st.p.id); // waiting for the PIN: check by itself, whichever page is behind the window
   };
   if (s.k === 'wait') momoWatch(s.p.id);
   return el;
@@ -396,7 +409,26 @@ A.momoPay = async (el) => {
   } finally { clearTimeout(slow); K.ui.momoBusy = null; }
   await loadBilling(); payRefresh();
 };
-A.momoCheck = (el) => { if (K._mmw) clearTimeout(K._mmw.t); K._mmw = null; momoWatch(el.dataset.id, 0); return new Promise((r) => setTimeout(r, 1200)); };
+A.momoCheck = async (el) => {
+  const id = el.dataset.id; if (K.ui.momoChecking) return; K.ui.momoChecking = id; payRefresh();
+  try {
+    const p = (await K.store.req('GET', '/api/billing/momo/' + id + '?now=1')).payment; momoNote(p);
+    if (p.status === 'processing') { toast(p.checkError ? 'We could not reach Fapshi — we keep trying' : 'Not confirmed yet — ' + (p.providerStatus === 'PENDING' ? 'the network is still confirming your PIN' : 'approve the request on your phone') + '. We keep checking.', !!p.checkError); }
+    else await momoSettled(p);
+  } catch (e) { toast(e.message, true); }
+  finally { K.ui.momoChecking = null; payRefresh(); momoWatch(id); }
+};
+/** keep what the last check said, for the waiting window */
+const momoNote = (p) => { if (p) K.ui.momoLast = { id: p.id, status: p.providerStatus, error: p.checkError, at: p.checkedAt || new Date().toISOString() }; };
+/** a payment is settled (paid, failed or handed to the team): say so, reload billing and what the plan allows */
+async function momoSettled(p) {
+  if (K._mmw && K._mmw.id === p.id) { clearTimeout(K._mmw.t); K._mmw = null; }
+  const shown = K.sheets.some((x) => x._pay === p.invoiceId); // the modal shows the outcome itself
+  if (p.status === 'confirmed') { if (!shown) toast('Payment received — thank you! Your plan is active.'); await loadBilling(); await refreshEntitlements(); return; }
+  if (p.status === 'failed') { if (!shown) toast(p.failure || 'The payment did not go through', true); }
+  else if (!shown) toast('Payment received — the Aahsso team is checking it');
+  await loadBilling();
+}
 /** check a waiting payment at once: Fapshi told the server (live message), or the payer came back from their phone */
 function momoNow() { if (K._mmw) momoWatch(K._mmw.id, 0); }
 let momoHooked = false;
@@ -414,17 +446,12 @@ function momoWatch(id, first) {
   const w = K._mmw = { id, start: Date.now() };
   const tick = w.tick = async () => {
     if (K._mmw !== w) return;
-    if (!['billing', 'plans'].includes(K.route)) { K._mmw = null; return; }
+    if (!['billing', 'plans'].includes(K.route) && !K.sheets.some((x) => x._pay)) { K._mmw = null; return; }
     try {
       const p = (await K.store.req('GET', '/api/billing/momo/' + id)).payment;
       if (K._mmw !== w) return;
-      if (p.status !== 'processing') {
-        K._mmw = null; const shown = K.sheets.some((x) => x._pay === p.invoiceId); // the modal shows the outcome itself
-        if (p.status === 'confirmed') { if (!shown) toast('Payment received — thank you! Your plan is active.'); await refreshEntitlements(); }
-        else if (p.status === 'failed') { if (!shown) toast(p.failure || 'The payment did not go through', true); }
-        else if (!shown) toast('Payment received — the Aahsso team is checking it');
-        await loadBilling(); return;
-      }
+      if (p.status !== 'processing') { K._mmw = null; await momoSettled(p); return; }
+      momoNote(p); payRefresh();
     } catch (e) { /* network hiccup: keep asking */ }
     w.t = setTimeout(tick, Date.now() - w.start < 180000 ? 5000 : 15000);
   };

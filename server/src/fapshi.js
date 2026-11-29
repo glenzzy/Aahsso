@@ -115,7 +115,7 @@ function verifyWebhook(headers) {
 }
 
 /* ---------- payments ---------- */
-const PAY_COLS = 'id, tenant_id, invoice_id, amount, currency, method, status, provider, provider_ref, network, phone, failure, created_at, decided_at';
+const PAY_COLS = 'id, tenant_id, invoice_id, amount, currency, method, status, provider, provider_ref, network, phone, failure, created_at, decided_at, provider_status, provider_error, provider_checked_at';
 const reload = async (id) => (await q('SELECT ' + PAY_COLS + ' FROM payments WHERE id=$1', [id])).rows[0];
 const fail = (p, msg) => q("UPDATE payments SET status='failed', decided_at=now(), failure=$2 WHERE id=$1 AND status='processing'", [p.id, msg]);
 /** tell the business's open apps that a payment moved on (set by the server: the live stream) — the Pay window updates at once */
@@ -164,20 +164,33 @@ async function applyOne(p, t) {
  * Fapshi allows 6 status checks a minute per transaction, so a payment is checked at most every 12 s
  * (across all server instances: the database decides) unless `force` (the webhook).
  */
-async function refresh(p, { force } = {}) {
+async function refresh(p, { force, soon } = {}) {
   if (!p || p.status !== 'processing' || p.provider !== 'fapshi' || !enabled()) return p;
   if (!force) {
-    const go = await q("UPDATE payments SET provider_checked_at=now() WHERE id=$1 AND (provider_checked_at IS NULL OR provider_checked_at < now() - interval '12 seconds') RETURNING id", [p.id]);
-    if (!go.rowCount) return p;
+    const go = await q("UPDATE payments SET provider_checked_at=now() WHERE id=$1 AND (provider_checked_at IS NULL OR provider_checked_at < now() - ($2 || ' seconds')::interval) RETURNING id", [p.id, soon ? 10 : 12]);
+    if (!go.rowCount) return reload(p.id); // checked a moment ago: what we know
   } else await q('UPDATE payments SET provider_checked_at=now() WHERE id=$1', [p.id]);
+  const said = (t) => q('UPDATE payments SET provider_status=$2, provider_error=NULL WHERE id=$1', [p.id, t ? String(t.status || 'UNKNOWN').slice(0, 20) : 'NOT_FOUND']);
   try {
     if (!p.provider_ref) { // the answer to direct-pay never arrived: look it up by our id
       const t = await findByExternalId(p.tenant_id, p.id);
       if (t && t.transId) { await q('UPDATE payments SET provider_ref=$2 WHERE id=$1 AND provider_ref IS NULL', [p.id, t.transId]); p = Object.assign({}, p, { provider_ref: t.transId }); }
-      return apply(p, t);
+      await said(t); return await apply(p, t);
     }
-    return apply(p, await getStatus(p.provider_ref));
-  } catch (e) { return p; }
+    const t = await getStatus(p.provider_ref); await said(t);
+    if (t && t.externalId && t.externalId !== p.id) console.error('[fapshi] status of', p.id, 'names another payment (externalId)');
+    return await apply(p, t);
+  } catch (e) { // never silent: logged, and shown in the Pay window
+    console.error('[fapshi] status check failed', p.id, e.status || '', e.code || '', String(e.message || '').slice(0, 120));
+    await q('UPDATE payments SET provider_error=$2 WHERE id=$1', [p.id, String(e.message || 'The check failed').slice(0, 200)]).catch(() => {});
+    return reload(p.id);
+  }
+}
+/** a business's mobile money payments still waiting: check them (opening Billing or the app settles a payment whose webhook was lost) */
+async function refreshTenant(tid) {
+  if (!enabled()) return;
+  const rows = (await q("SELECT " + PAY_COLS + " FROM payments WHERE tenant_id=$1 AND provider='fapshi' AND status='processing' AND created_at < now() - interval '15 seconds' AND created_at > now() - interval '7 days' ORDER BY created_at DESC LIMIT 3", [tid])).rows;
+  for (const p of rows) await refresh(p).catch(() => {});
 }
 /** lost webhooks (Fapshi never retries): re-check payments still waiting — every few minutes, and in the daily job */
 async function sweep() {
@@ -199,7 +212,15 @@ function mount(app, { auth, wrap, err, guard }) {
   // Fapshi → us when a transaction becomes SUCCESSFUL, FAILED or EXPIRED. Sent once, never retried:
   // answer 200 quickly; the status is always asked again before anything changes.
   app.post('/api/fapshi/webhook', wrap(async (req, res) => {
-    if (!verifyWebhook(req.headers)) { console.warn('[fapshi] webhook refused: bad secret'); await noteWebhook(false, req.headers['x-wh-secret'] ? 'The secret Fapshi sent does not match FAPSHI_WEBHOOK_SECRET' : 'Fapshi sent no secret: set the same secret on the Fapshi dashboard, or remove FAPSHI_WEBHOOK_SECRET'); return res.status(401).json({ error: 'Unauthorized' }); }
+    if (!verifyWebhook(req.headers)) {
+      console.warn('[fapshi] webhook secret does not match — the payment is still checked with Fapshi');
+      await noteWebhook(false, req.headers['x-wh-secret'] ? 'The secret Fapshi sent does not match FAPSHI_WEBHOOK_SECRET' : 'Fapshi sent no secret: set the same secret on the Fapshi dashboard, or remove FAPSHI_WEBHOOK_SECRET');
+      // the body is never trusted anyway: for a payment we know, ask Fapshi itself (rate-limited) — a wrong secret must not leave a paid customer waiting
+      const tid0 = req.body && typeof req.body.transId === 'string' && /^[A-Za-z0-9_-]{4,64}$/.test(req.body.transId) ? req.body.transId : '';
+      const p0 = tid0 ? (await q('SELECT ' + PAY_COLS + " FROM payments WHERE provider='fapshi' AND provider_ref=$1", [tid0])).rows[0] : null;
+      if (p0) { try { await refresh(p0, { soon: true }); } catch (e) { console.error('[fapshi] webhook check', e.message); } }
+      return res.status(401).json({ error: 'Unauthorized' });
+    }
     await noteWebhook(true);
     const b = req.body || {}; const transId = typeof b.transId === 'string' ? b.transId : '';
     if (!/^[A-Za-z0-9_-]{4,64}$/.test(transId)) return res.status(400).json({ error: 'Invalid payload' });
@@ -272,11 +293,12 @@ function mount(app, { auth, wrap, err, guard }) {
   app.get('/api/billing/momo/:paymentId', auth, guard, wrap(async (req, res) => {
     const p = (await q('SELECT ' + PAY_COLS + " FROM payments WHERE id::text=$1 AND tenant_id=$2 AND provider='fapshi'", [req.params.paymentId, req.user.tenant_id])).rows[0];
     if (!p) return err(res, 404, 'Payment not found');
-    res.json({ payment: view(await refresh(p)) });
+    res.json({ payment: view(await refresh(p, { soon: req.query.now === '1' })) });
   }));
 }
-const view = (p) => p && { id: p.id, invoiceId: p.invoice_id, amount: p.amount, currency: p.currency, method: p.method, network: p.network, status: p.status, failure: p.failure || null, phone: p.phone || null, createdAt: p.created_at };
+const view = (p) => p && { id: p.id, invoiceId: p.invoice_id, amount: p.amount, currency: p.currency, method: p.method, network: p.network, status: p.status, failure: p.failure || null, phone: p.phone || null, createdAt: p.created_at,
+  providerStatus: p.provider_status || null, checkError: p.provider_error || null, checkedAt: p.provider_checked_at || null };
 /** what the Billing page needs to show the mobile money form */
 const publicInfo = () => { const c = cfg(); return { enabled: enabled(), sandbox: enabled() && c.sandbox, networks: NETWORKS.map(({ code, label }) => ({ code, label })), prefix: PREFIX, min: MIN_AMOUNT }; };
 
-module.exports = { onSettled: null, enabled, cfg, NETWORKS, normalizePhone, guessNetwork, friendly, verifyWebhook, directPay, getStatus, findByExternalId, expirePay, apply, refresh, sweep, startSweeper, mount, publicInfo, FapshiError, MSG };
+module.exports = { onSettled: null, enabled, cfg, NETWORKS, normalizePhone, guessNetwork, friendly, verifyWebhook, directPay, getStatus, findByExternalId, expirePay, apply, refresh, refreshTenant, sweep, startSweeper, mount, publicInfo, FapshiError, MSG };
