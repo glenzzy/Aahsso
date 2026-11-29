@@ -1301,6 +1301,8 @@ app.post('/api/menu/:key/orders', menuOrderLimiter, wrap(async (req, res) => {
   const L = await liveMenu(t); const table = menuTable(L.tables, t, req.body); if (!table) return err(res, 400, menuPickOn(t) ? 'Choose your table to order' : 'Scan the QR code on your table to order');
   const r = KC.validateMenuOrder(req.body, L.items, L.st); if (r.error) return err(res, 400, r.error);
   const device = String((req.body || {}).device || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 40);
+  const phone = String((req.body || {}).phone || '').replace(/[^\d+ ]/g, '').trim().slice(0, 20); // the customer's phone: Take payment fills it in
+  if (phone.replace(/\D/g, '').length < 8) return err(res, 400, 'Please type your phone number');
   const area = L.areas.find((a) => a.id === table.areaId) || {};
   const waiters = table.waiterId ? [table.waiterId] : (area.waiterIds || []);
   const now = new Date().toISOString(); let tabId, orderId = 'ro_' + crypto.randomBytes(8).toString('hex'); let num = { no: '', nos: {} };
@@ -1308,10 +1310,10 @@ app.post('/api/menu/:key/orders', menuOrderLimiter, wrap(async (req, res) => {
   await tx(async (c) => {
     await c.query('SELECT pg_advisory_xact_lock(hashtext($1))', [t.tid + ':' + table.id]); // two phones at one table: one tab
     const open = (await c.query("SELECT id, data FROM documents WHERE tenant_id=$1 AND collection='tabs' AND data->>'tableId'=$2 AND data->>'status'='open' LIMIT 1", [t.tid, table.id])).rows[0];
-    if (open) tabId = open.id;
-    else { tabId = 'tb_' + crypto.randomBytes(8).toString('hex'); await putDoc(c, t.tid, 'tabs', tabId, { tableId: table.id, tableLabel: table.label, status: 'open', openedAt: now, customerName: r.name, waiterId: waiters.length === 1 ? waiters[0] : '', source: 'qr' }, 'QR menu'); }
+    if (open) { tabId = open.id; if (!open.data.customerPhone || !open.data.customerName) await putDoc(c, t.tid, 'tabs', tabId, Object.assign({}, open.data, { customerName: open.data.customerName || r.name, customerPhone: open.data.customerPhone || phone }), 'QR menu'); } // the first name and phone on the table's bill stay
+    else { tabId = 'tb_' + crypto.randomBytes(8).toString('hex'); await putDoc(c, t.tid, 'tabs', tabId, { tableId: table.id, tableLabel: table.label, status: 'open', openedAt: now, customerName: r.name, customerPhone: phone, waiterId: waiters.length === 1 ? waiters[0] : '', source: 'qr' }, 'QR menu'); }
     num = await orderNos(c, t.tid, r.lines);
-    await putDoc(c, t.tid, 'rorders', orderId, { no: num.no, nos: num.nos, tabId, tableId: table.id, tableLabel: table.label, areaId: table.areaId || '', source: 'qr', customerName: r.name, note: r.note, device, waiterIds: waiters, waiterId: waiters.length === 1 ? waiters[0] : '', status: 'new', lines: r.lines, createdAt: now }, 'QR menu · ' + r.name);
+    await putDoc(c, t.tid, 'rorders', orderId, { no: num.no, nos: num.nos, tabId, tableId: table.id, tableLabel: table.label, areaId: table.areaId || '', source: 'qr', customerName: r.name, customerPhone: phone, note: r.note, device, waiterIds: waiters, waiterId: waiters.length === 1 ? waiters[0] : '', status: 'new', lines: r.lines, createdAt: now }, 'QR menu · ' + r.name);
   });
   broadcast(t.tid, 'tabs', tabId); broadcast(t.tid, 'rorders', orderId);
   res.json({ ok: true, no: KC.orderNoText(num), orderId, total: r.lines.reduce((a, l) => a + l.qty * l.price, 0) });

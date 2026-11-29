@@ -311,7 +311,7 @@ function payFields(defAmount, opts = {}) {
       '<div class="grid2">' + field('Withdrawal / MoMo charges (' + sym + ')', inp('payFee', sug || '', 'inputmode="decimal" id="payFee" placeholder="0"')) +
         field(sale ? 'Customer sends' : 'You send', '<div class="inp" id="payGross" style="display:flex;align-items:center;background:var(--bg, #f6f6f6)">' + money(num(defAmount) + sug, cur) + '</div>') + '</div>' +
     '</div>' +
-    (sale ? '<div class="' + (defMethod === 'Cash' ? 'hide' : '') + '" id="pmExtra">' + momoBox(opts.where || 'sales', { net }) + '</div>'
+    (sale ? '<div class="' + (defMethod === 'Cash' ? 'hide' : '') + '" id="pmExtra">' + momoBox(opts.where || 'sales', { net, phone: opts.phone || '' }) + '</div>'
       : '<div class="grid2' + (defMethod === 'Cash' ? ' hide' : '') + '" id="pmExtra">' + field('Paid to (number / account)', inp('payAccount', opts.account || '', 'placeholder="Optional"')) +
         field('Transaction ID', inp('payRef', '', 'id="payRef" placeholder="' + (mm ? 'Required — ' + esc(defMethod) + ' txn ID' : 'Optional ref') + '"')) + '</div>') + '</div>';
 }

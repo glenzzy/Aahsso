@@ -403,7 +403,11 @@ A.tabPay = (el) => billSheet(el.dataset.id);
 function billSheet(tabId) {
   const tab0 = (K.raw.tabs || []).find((x) => x.id === tabId); if (!tab0) return;
   const svcPct = has('tabsPlus') ? num(S().serviceCharge) : 0; const loyal = has('loyalty') && S().loyaltyOn;
-  const ui = { pick: null, split: 1, cust: null, spend: 0, tip: 0, qc: {} };
+  // who ordered (from the QR menu, or typed by the waiter): name and phone are filled in for the payment
+  const who = (() => { const os = tabOrders(tab0).slice().reverse(); const o = os.find((x) => x.customerPhone) || os.find((x) => x.customerName) || {};
+    return { name: tab0.customerName || o.customerName || '', phone: tab0.customerPhone || o.customerPhone || '' }; })();
+  const known = who.phone && typeof custByPhone === 'function' ? custByPhone(who.phone) : null; // already a customer: theirs
+  const ui = { pick: null, split: 1, cust: has('loyalty') && S().loyaltyOn ? known : null, spend: 0, tip: 0, qc: { name: (known && known.name) || who.name, phone: who.phone } };
   const sh = openSheet({ title: 'Bill · ' + (tab0.tableLabel || 'Counter'), wide: true, body: '' });
   if (!$('.sf', sh)) { const f = document.createElement('div'); f.className = 'sf'; sh.querySelector('.sheet').appendChild(f); }
   sh._refresh = () => {
@@ -431,11 +435,11 @@ function billSheet(tabId) {
       (loyal ? '' : custQuick(ui.qc.name, ui.qc.phone)) +
       (tab.deposit && num(tab.deposit.amount) > 0 && !tab.depositUsed ? '<div class="alert ok mb">Deposit from the reservation: ' + F(tab.deposit.amount) + ' (' + esc(tab.deposit.method || 'Cash') + ') — counted in this bill.</div>' : '') +
       (can('discount') ? field('Discount (optional)', inp('disc', '', 'inputmode="numeric" placeholder="0"')) : '') +
-      payFields(Math.max(0, Math.round((ui.split > 1 ? Math.ceil((total + ui.tip) / ui.split) : total + ui.tip) - (tab.deposit && !tab.depositUsed ? num(tab.deposit.amount) : 0))), { kind: 'sale', where: 'resto' }));
+      payFields(Math.max(0, Math.round((ui.split > 1 ? Math.ceil((total + ui.tip) / ui.split) : total + ui.tip) - (tab.deposit && !tab.depositUsed ? num(tab.deposit.amount) : 0))), { kind: 'sale', where: 'resto', phone: ui.qc.phone || who.phone }));
     sh._total = total; sh._dep = tab.deposit && !tab.depositUsed ? num(tab.deposit.amount) : 0;
     syncPayCharges(sh);
     $('.sf', sh).innerHTML = '<button class="btn grow" data-a="sheetClose">Later</button><button class="btn pri grow" id="bpGo"' + (chosen.length ? '' : ' disabled') + '>' + ic('check') + 'Take payment</button>';
-    $('#bpGo', sh).onclick = async () => { const done = await paySale(tab, chosen, { svc, spend, spendVal, cust: ui.cust, total }); if (done) { ui.pick = null; ui.spend = 0; ui.tip = 0; ui.qc = {}; if (K.sheets.includes(sh)) sh._refresh(); } }; // the rest: whole bill again
+    $('#bpGo', sh).onclick = async () => { const done = await paySale(tab, chosen, { svc, spend, spendVal, cust: ui.cust, total }); if (done) { ui.pick = null; ui.spend = 0; ui.tip = 0; if (K.sheets.includes(sh)) sh._refresh(); } }; // the rest: whole bill again
   };
   sh.addEventListener('click', async (e) => {
     const m = e.target.closest('[data-bm]'); if (m) { ui.pick = m.dataset.bm === 'pick' ? {} : null; sh._refresh(); return; }
