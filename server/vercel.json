@@ -47,6 +47,14 @@
       "destination": "/shop.html"
     },
     {
+      "source": "/m/:key",
+      "destination": "/menu.html"
+    },
+    {
+      "source": "/t/:key/:token",
+      "destination": "/menu.html"
+    },
+    {
       "source": "/api/:path*",
       "destination": "/api"
     },
