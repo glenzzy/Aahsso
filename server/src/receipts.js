@@ -106,8 +106,9 @@ Rules:
 - One entry in "receipts" per receipt or invoice. Several photos or pages of the same receipt are one entry.
 - One line per item bought. Skip totals, payment lines, change given, loyalty points and adverts.
 - Never guess. A value you cannot read is null (numbers) or empty (text), with an entry in that line's "checks" saying which field and why. Also add a check when you read a value but are not sure of it.
+- Receipts print their columns in different orders (e.g. Qty · Description · Price · Tax · Total, or Description · Total · Tax). Read each value by its column heading, never by its position: the tax column is never the line total.
 - quantity, unitPrice, lineTotal: as printed. lineTotal is quantity × unit price before tax. If only one of unitPrice / lineTotal is printed, give that one and leave the other null.
-- taxPct / taxAmount: only when the receipt shows tax for that line (or one rate for the whole receipt, e.g. TVA 19.25 %). Otherwise null.
+- taxPct / taxAmount: only when the receipt shows tax for that line (or one rate for the whole receipt, e.g. TVA 19.25 %). Otherwise null. When the receipt shows only one tax amount for the whole receipt, put it in the receipt's "tax" and leave the lines' tax null: it is shared over the lines by their cost.
 - description: the item as a person would name it, expanding obvious abbreviations; keep sizes ("65cl", "5L", "25kg"). If you expanded a cryptic abbreviation, add a check.
 - brand and model: only when they are clear from the receipt.
 - category: pick from the business categories given, or leave empty.

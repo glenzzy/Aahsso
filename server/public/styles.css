@@ -669,7 +669,7 @@ table.pu-t2 th{font-size:10.5px}
 table.pu-t2 td{padding:6px;vertical-align:middle}
 table.pu-t2 .inp{min-height:40px;padding:8px 10px;font-size:12.5px}
 table.pu-t2 .inp.r{text-align:right}
-table.pu-t2 td:nth-child(2){width:90px} table.pu-t2 td:nth-child(3){width:140px} table.pu-t2 td:nth-child(4){width:130px} table.pu-t2 td:nth-child(5){width:84px}
+table.pu-t2 td:nth-child(2){width:90px} table.pu-t2 td:nth-child(3){width:140px} table.pu-t2 td:nth-child(4){width:130px} table.pu-t2 td.pu-ltot{width:84px} table.pu-t2 td.pu-ltax{width:76px}
 table.pu-t2 tr.pu-more td{background:var(--bg);padding:12px}
 .pu-ltot b{display:block;font-size:12.5px}
 .pu-tx{display:block;font-size:10px;color:var(--ink3);white-space:nowrap}
@@ -2466,3 +2466,11 @@ button,input,select,textarea{font-family:inherit;letter-spacing:inherit}
 .itip-b a{color:inherit;text-decoration:underline}.itip-b b{color:inherit}
 .itip.open .itip-b{display:block}
 .set-head{margin-bottom:14px;padding-bottom:12px}
+
+/* purchase lines: Tax in its own column after Total (the line's share of the receipt tax) */
+.pu-ltax .money{display:block;font-size:12px;color:var(--ink2);white-space:nowrap}
+@media (min-width:700px){table.pu-t2 tr[data-r] td.pu-ltax{padding-top:16px}}
+@media (max-width:699px){
+  .ed-store table.pu-t2 tr[data-r] td.pu-ltax{grid-column:1/3;display:flex;align-items:center;gap:6px;font-size:11.5px}
+  .ed-store table.pu-t2 tr[data-r] td.pu-ltax::before{content:'Tax';display:inline;margin:0;font-size:10.5px;color:var(--ink3);font-weight:500}
+}

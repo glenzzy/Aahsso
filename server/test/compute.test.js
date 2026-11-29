@@ -600,3 +600,11 @@ test('Staff control: clock in only at work, who must clock in, stock caps per ro
   const raw = { settings: { barHandover: true }, menu: [{ id: 'beer', uses: [{ productId: 'p', qty: 1 }] }], tabs: [{ id: 't', status: 'open', saleIds: [] }], rorders: [Object.assign({ tabId: 't' }, sv)], sales: [], lots: [{ id: 'l', productId: 'p', qty: 10, unitCost: 1, inWarehouse: true, sourceType: 'Local (Cameroon)' }], products: [{ id: 'p', name: 'Beer' }] };
   const C = KC.computeAll(raw); assert.equal(C.prodX.p.inService, 2); assert.equal(C.prodX.p.available, 8);
 });
+
+test('Receipt tax is shared over the lines by cost (weighted): Mangos 50, Mambo 30, Flakes 20, tax 3', () => {
+  const lines = [{ unitCost: 50, qty: 1 }, { unitCost: 30, qty: 1 }, { unitCost: 20, qty: 1 }];
+  assert.deepEqual(KC.allocTax(lines, 3), [1.5, 0.9, 0.6]); // Mangos: 50 / (50 + 30 + 20) × 3
+  assert.deepEqual(KC.allocTax([{ unitCost: 25, qty: 2 }, { unitCost: 10, qty: 3 }, { unitCost: 20, qty: 1 }], 3), [1.5, 0.9, 0.6]); // by line value (price × qty)
+  const odd = KC.allocTax([{ unitCost: 1, qty: 1 }, { unitCost: 1, qty: 1 }, { unitCost: 1, qty: 1 }], 1); // cents never lost
+  assert.equal(Math.round(odd.reduce((a, v) => a + v, 0) * 100) / 100, 1);
+});
