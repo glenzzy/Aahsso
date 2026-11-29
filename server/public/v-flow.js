@@ -426,9 +426,10 @@ function parsePurchaseRows(rows) {
     regularPrice: num(pickCol(r, ['Regular Price', 'Shelf Price', 'Retail Price', 'MSRP', 'Unit Retail', 'Ext Retail'])) || '', unitCost: pickCol(r, ['Price Paid', 'Price Each', 'Unit Cost', 'Unit Price', 'Cost', 'Price'], /shelf|retail|regular|msrp|total|tax|ext|amount/i), qty: Math.floor(num(pickCol(r, ['Quantity', 'Qty', 'Units']))) || 1,
     expiry: xlDate(pickCol(r, ['Expiry Date', 'Expiry', 'Expiration'])), barcode: String(pickCol(r, ['Barcode', 'UPC', 'EAN'])), notes: String(pickCol(r, ['Notes'])),
     unit: String(pickCol(r, ['Unit', 'Sold By'])), size: num(pickCol(r, ['Size'])) || null, weight: num(pickCol(r, ['Weight (kg)', 'Weight Kg', 'Weight', 'Kg'])) || '', sizeUnit: String(pickCol(r, ['Size Unit', 'Weight Unit'])), packOf: Math.max(1, Math.floor(num(pickCol(r, ['Pack Of', 'Units Per Pack', 'Pack'])) || 1)),
-    tax: pickCol(r, ['Tax %', 'Tax Rate', 'Tax', 'VAT %', 'VAT Rate'], /total|amount|amt/i), currency: String(pickCol(r, ['Currency'])).trim().toUpperCase(), group: r.__scanGroup == null ? '' : String(r.__scanGroup),
+    tax: pickCol(r, ['Tax %', 'Tax Rate', 'Tax', 'VAT %', 'VAT Rate'], /total|amount|amt|line|receipt/i), currency: String(pickCol(r, ['Currency'])).trim().toUpperCase(), group: r.__scanGroup == null ? '' : String(r.__scanGroup),
     total: pickCol(r, ['Total', 'Line Total', 'Total Price', 'Amount', 'Ext Price', 'Extended Price'], /tax|sub|grand|retail/i), // price × qty, before tax
-    taxAmt: pickCol(r, ['Total Tax', 'Tax Amount', 'Tax Total', 'Line Tax', 'VAT Amount'], /^$/), // the receipt's tax in money (see below)
+    taxAmt: pickCol(r, ['Receipt Tax', 'Total Tax', 'Tax Total'], /^$/), // the receipt's tax in money (see below)
+    lineTax: pickCol(r, ['Line Tax', 'Tax Amount', 'VAT Amount'], /^$/), // a line's own tax in money (the template's worked-out share, or a receipt that prints tax per line)
   })).filter((l) => l.name);
   lines.forEach((l) => {
     const u = String(l.unit || '').trim().toLowerCase(); // each / ea / pcs → piece; pk → pack…
@@ -443,7 +444,7 @@ function parsePurchaseRows(rows) {
       const calc = num(l.unitCost) * q, ok = (v) => Math.abs(v - tot) <= Math.max(Number.isInteger(tot) ? 0.5 : 0.011, q * 0.005); // rounding: to the franc (whole totals), or half a cent a unit
       if (!ok(calc) && !(num(l.taxPct) && ok(calc * (1 + num(l.taxPct) / 100)))) ck.push('CHECK [Total]: price × qty is ' + r2(calc) + ', the file says ' + tot); // a total with tax in it is fine
     }
-    l._lineV = num(l.unitCost) * q; l._tAmt = tAmt;
+    l._lineV = num(l.unitCost) * q; l._tAmt = tAmt; l._lAmt = String(l.lineTax ?? '').trim() === '' ? null : num(l.lineTax);
     l.check = ck.join('; ');
     if (!KC.SIZE_UNITS[l.sizeUnit]) { const mm = { kgs: 'kg', lbs: 'lb', ounce: 'oz', liter: 'L', litre: 'L', l: 'L', ml: 'mL', gallon: 'gal', floz: 'fl oz' }[String(l.sizeUnit).toLowerCase().replace(/[^a-z]/g, '')]; l.sizeUnit = mm || ''; }
     if (!catOpts().includes(l.category)) { l.notes = [l.notes, l.category && 'Cat: ' + l.category].filter(Boolean).join(' · '); l.category = /tv|speaker|audio|laptop|phone|electr|computer|tablet/i.test(l.name + l.category) ? (catOpts().includes('Electronics') ? 'Electronics' : defCat()) : (catOpts().includes('Other') ? 'Other' : defCat()); l.subcategory = subOpts(l.category)[0] || ''; }
@@ -454,17 +455,19 @@ function parsePurchaseRows(rows) {
   const r2 = (v) => Math.round(v * 100) / 100, near = (a, b) => Math.abs(a - b) <= (Number.isInteger(b) ? 0.5 : 0.011);
   const addCk = (l, m) => { l.check = [l.check, m].filter(Boolean).join('; '); };
   receiptGroups(lines).forEach((g, gi) => {
-    const given = g.filter((l) => l._tAmt != null); if (!given.length) return;
+    const perLine = (l, amt) => {
+      if (!(l._lineV > 0)) return;
+      if (l.taxPct === '') l.taxPct = String(Math.round(amt / l._lineV * 1e6) / 1e4);
+      else { const calc = r2(l._lineV * num(l.taxPct) / 100); if (!near(calc, amt)) addCk(l, 'CHECK [Tax]: ' + l.taxPct + '% of ' + r2(l._lineV) + ' is ' + calc + ', the file says ' + amt); }
+    };
+    const given = g.filter((l) => l._tAmt != null);
+    if (!given.length) { g.filter((l) => l._lAmt != null).forEach((l) => perLine(l, l._lAmt)); return; } // no receipt tax: each line's own
     const sub = g.reduce((a, l) => a + l._lineV, 0);
     if (given.every((l) => l._tAmt === given[0]._tAmt)) {
       const T = given[0]._tAmt;
       if (g.some((l) => l.taxPct !== '')) { const calc = r2(g.reduce((a, l) => a + l._lineV * num(l.taxPct) / 100, 0)); if (!near(calc, T)) addCk(g[0], 'CHECK [Tax]: the lines\' tax adds up to ' + calc + ', the receipt says ' + T); }
       else if (sub > 0) g.forEach((l) => { l.receiptTax = T; l.receiptKey = gi; l.taxPct = String(Math.round(T / sub * 1e8) / 1e6); }); // the rate: used when several receipts share one purchase
-    } else given.forEach((l) => {
-      if (!(l._lineV > 0)) return;
-      if (l.taxPct === '') l.taxPct = String(Math.round(l._tAmt / l._lineV * 1e6) / 1e4);
-      else { const calc = r2(l._lineV * num(l.taxPct) / 100); if (!near(calc, l._tAmt)) addCk(l, 'CHECK [Tax]: ' + l.taxPct + '% of ' + r2(l._lineV) + ' is ' + calc + ', the file says ' + l._tAmt); }
-    });
+    } else given.forEach((l) => perLine(l, l._tAmt)); // older files: a different amount on each line = that line's own tax
   });
   return lines;
 }
@@ -582,22 +585,26 @@ function puFill(sh, lines, intro) {
   const checks = lines.filter((l) => l.check).length;
   toast((intro || '') + lines.length + ' line' + (lines.length === 1 ? '' : 's') + ' imported' + (noPrice ? ' · ' + noPrice + ' without a price' : '') + (checks ? ' · ' + checks + ' to check (⚠)' : '') + ' — check them, then save');
 }
-/* the template: Total = Price Each × Quantity and Total Tax = the line's tax, as formulas that update while typing */
+/* the template: Total = Price Each × Quantity, then Line Tax = the line's share of the Receipt Tax by cost — formulas that update while typing */
 A.tplPurch = () => {
   const ex = [
     { Date: todayStr(), 'Bought From': 'Store', Seller: 'Costco', Receipt: '', Description: 'Quaker Oats Old Fashioned 2x2.6kg', Category: 'Food & Snacks', Subcategory: 'Cereal & Oats', Brand: 'Quaker', Model: 'Old Fashioned', Condition: 'New', 'Shelf Price': 12.99, 'Price Each': 9.98, Quantity: 10, 'Pack Of': 1, Unit: 'pack', Size: 2.6, 'Size Unit': 'kg', 'Expiry Date': '2027-06-30', Barcode: '', 'Weight (kg)': 2.6, 'Total Tax': 18.13, Notes: '' },
     { Date: todayStr(), 'Bought From': 'Store', Seller: 'Costco', Receipt: '', Description: 'Kirkland Olive Oil 2L', Category: 'Food & Snacks', Subcategory: '', Brand: 'Kirkland', Model: '', Condition: 'New', 'Shelf Price': 24.99, 'Price Each': 19.99, Quantity: 6, 'Pack Of': 1, Unit: 'bottle', Size: 2, 'Size Unit': 'L', 'Expiry Date': '', Barcode: '', 'Weight (kg)': 2, 'Total Tax': '', Notes: '' },
   ];
   const r2 = (v) => Math.round(v * 100) / 100;
-  const rows = ex.map((r) => { const o = {}; Object.entries(r).forEach(([k, v]) => { if (k === 'Total Tax') return; o[k] = v; if (k === 'Quantity') { o.Total = r2(r['Price Each'] * r.Quantity); o['Total Tax'] = r['Total Tax'] ?? ''; } }); return o; });
+  const sub = ex.reduce((a, r) => a + r['Price Each'] * r.Quantity, 0); const T = ex.reduce((a, r) => a + (num(r['Total Tax']) || 0), 0); // the example is one receipt
+  const rows = ex.map((r) => { const o = {}; Object.entries(r).forEach(([k, v]) => { if (k === 'Total Tax') return; o[k] = v;
+    if (k === 'Quantity') { const tot = r2(r['Price Each'] * r.Quantity); o.Total = tot; o['Line Tax'] = sub ? r2(tot / sub * T) : ''; o['Receipt Tax'] = r['Total Tax'] ?? ''; } }); return o; });
   const how = [
     { Column: 'One row per item', 'How to fill it': 'Rows with the same Date, Seller and Receipt are one receipt (one purchase).' },
     { Column: 'Total', 'How to fill it': 'Price Each × Quantity, worked out for you. If the receipt only shows the line total, type it here and leave Price Each empty.' },
-    { Column: 'Total Tax', 'How to fill it': 'The tax printed on the receipt, in money, typed once on the receipt\'s first row. It is shared over the receipt\'s items by their cost.' },
+    { Column: 'Line Tax', 'How to fill it': 'Worked out for you: this line\'s share of the receipt tax, by cost. Line Total ÷ all the receipt\'s Totals × Receipt Tax (e.g. 50 ÷ (50 + 30 + 20) × 3 = 1.50).' },
+    { Column: 'Receipt Tax', 'How to fill it': 'The tax printed on the receipt, in money, typed once on the receipt\'s first row.' },
     { Column: 'Notes', 'How to fill it': 'Anything to remember. "CHECK [Field]: reason" marks the line ⚠ Check.' },
   ];
   xlsxDownload('Purchase-template.xlsx', { Purchases: rows, 'How to fill': how }, { _blank: 50, Purchases: {
     Total: 'IF(OR({Price Each}="",{Quantity}=""),"",ROUND({Price Each}*{Quantity},2))',
+    'Line Tax': 'IF({Total}="","",IFERROR(ROUND({Total}/SUMIFS({@Total},{@Date},{Date}&"",{@Seller},{Seller}&"",{@Receipt},{Receipt}&"")*SUMIFS({@Receipt Tax},{@Date},{Date}&"",{@Seller},{Seller}&"",{@Receipt},{Receipt}&""),2),0))',
   } });
 };
 
