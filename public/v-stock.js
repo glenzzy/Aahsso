@@ -17,7 +17,7 @@ function stockList() {
     if (f === 'expiring') return x.available > 0 && x.nextExpiry && daysUntil(x.nextExpiry) <= w;
     if (f === 'out') return x.available <= 0 && x.transit + x.us <= 0;
     if (f === 'problems') return x.oversold > 0;
-    if (f === 'kitchen') return !!p.ingredient;
+    if (f === 'kitchen') return KC.kitchenOnly(p);
     return true;
   }).filter((p) => !cat || p.category === cat).filter((p) => !q || (p.name + ' ' + (p.subcategory || '') + ' ' + (p.barcode || '') + ' ' + (p.brand || '') + ' ' + (p.model || '')).toLowerCase().includes(q))
     .sort((a, b) => f === 'expiring' ? (K.C.prodX[a.id].nextExpiry || '').localeCompare(K.C.prodX[b.id].nextExpiry || '') : a.name.localeCompare(b.name));
@@ -30,7 +30,7 @@ VIEWS.stock = {
     return tabs + VIEWS.stock.items();
   },
   items() {
-    const F_ = isStore() ? [['all', 'In stock'], ['low', 'Low stock'], ['out', 'Sold out'], ['every', 'All items']].concat(K.raw.products.some((p) => p.ingredient) ? [['kitchen', 'Ingredients']] : []) : [['all', 'In stock'], ['transit', 'Incoming'], ['low', 'Low stock'], ['expiring', 'Expiring'], ['out', 'Sold out'], ['every', 'All items'], ['archived', 'Archived']].concat(K.raw.products.some((p) => (K.C.prodX[p.id] || {}).oversold > 0) ? [['problems', '⚠ Oversold']] : []);
+    const F_ = isStore() ? [['all', 'In stock'], ['low', 'Low stock'], ['out', 'Sold out'], ['every', 'All items']].concat(K.raw.products.some((p) => KC.kitchenOnly(p)) ? [['kitchen', 'Ingredients']] : []) : [['all', 'In stock'], ['transit', 'Incoming'], ['low', 'Low stock'], ['expiring', 'Expiring'], ['out', 'Sold out'], ['every', 'All items'], ['archived', 'Archived']].concat(K.raw.products.some((p) => (K.C.prodX[p.id] || {}).oversold > 0) ? [['problems', '⚠ Oversold']] : []);
     const list = stockList();
     const tot = K.raw.products.reduce((a, p) => { const x = K.C.prodX[p.id]; a.u += x.available; a.c += x.stockValue; a.r += x.retailValue; a.t += x.transit + x.us; return a; }, { u: 0, c: 0, r: 0, t: 0 });
     return (seeCost() && isStore() && !stockCapped() ? '<div class="kpis mb">' + kpi('Units in stock', fmt(tot.u), '', true) + kpi('Worth (at cost)', F(tot.c), 'sells for ' + fmt(tot.r)) + '</div>' : seeCost() ? '<div class="kpis mb">' + kpi('Units in stock', fmt(tot.u), fmt(tot.t) + ' incoming', true) + kpi('Stock at cost', F(tot.c)) + kpi('Stock at selling price', F(tot.r)) + kpi('Potential profit', F(tot.r - tot.c), tot.c ? pct((tot.r - tot.c) / tot.c * 100) + ' markup' : '') + '</div>' : '') +
@@ -53,7 +53,7 @@ function stockRows(list) {
     expand: { key: (p) => 'p' + p.id, html: (p) => productExpand(p) },
     cols: [
       { k: 'photo', label: 'Photo', core: true, cls: 'thumbc', v: () => '', html: (p) => thumb(p, 36, 9) },
-      { k: 'name', label: 'Item', core: true, v: (p) => p.name, html: (p) => '<b>' + esc(p.name) + '</b>' + (p.brand || p.model ? '<div class="tiny muted">' + esc([p.brand, p.model].filter(Boolean).join(' · ')) + '</div>' : '') },
+      { k: 'name', label: 'Item', core: true, v: (p) => p.name, html: (p) => '<b>' + esc(p.name) + '</b>' + (KC.kitchenOnly(p) ? ' <span class="badge kit-b" title="Kitchen ingredient: used in dishes, not sold">Kitchen</span>' : '') + (p.brand || p.model ? '<div class="tiny muted">' + esc([p.brand, p.model].filter(Boolean).join(' · ')) + '</div>' : '') },
       { k: 'cat', label: 'Category', core: true, st: false, v: (p) => p.category || '' },
       { k: 'sub', label: 'Subcategory', v: (p) => p.subcategory || '', cls: 'mut' },
       { k: 'cond', label: 'Condition', v: (p) => p.condition || 'New' },
@@ -155,7 +155,7 @@ A.mvRecord = () => {
   openSheet({ title: 'Record a stock movement', body: '<div class="mv-opts">' +
     opt('mvBuy', 'buy', 'Purchase', 'Stock bought — goes to Buy', can('purchases')) +
     opt('mvLoss', 'alert', 'Loss / wastage', 'Broken, expired, stolen, given away… (with photo, a manager approves)', can('lossReport') || can('stockEdit')) +
-    opt('mvUse', 'chef', 'Kitchen use', 'Ingredients used outside a recipe (staff meal, preparation…)', can('stockEdit') && K.raw.products.some((p) => p.ingredient)) +
+    opt('mvUse', 'chef', 'Kitchen use', 'Ingredients used outside a recipe (staff meal, preparation…)', can('stockEdit') && K.raw.products.some((p) => KC.kitchenOnly(p))) +
     opt('mvCount', 'check', 'Count correction', 'The shelf count differs from the system', can('stockEdit')) +
     opt('mvMove', 'truck', 'Transfer', 'Move stock to another location', can('stockEdit') && allLocs().length > 1) +
     '</div><p class="hint mt">Served orders and sales are recorded on their own.</p>', foot: '<button class="btn grow" data-a="sheetClose">Cancel</button>' });
@@ -165,7 +165,7 @@ A.mvLoss = (el) => { closeSheet(); A.lossNew(el); };
 A.mvMove = () => { closeSheet(); if (A.newTransfer) A.newTransfer(); };
 /** ingredients used in the kitchen outside a dish's recipe: they leave stock with a reason */
 A.mvUse = () => {
-  closeSheet(); const prods = K.raw.products.filter((p) => !p.archived && p.ingredient && (K.C.prodX[p.id] || {}).available > 0).sort((a, b) => a.name.localeCompare(b.name));
+  closeSheet(); const prods = K.raw.products.filter((p) => !p.archived && KC.kitchenOnly(p) && (K.C.prodX[p.id] || {}).available > 0).sort((a, b) => a.name.localeCompare(b.name));
   if (!prods.length) return toast('No ingredients in stock — buy some first', true);
   const rows = [{ p: '', q: '' }];
   const sh = openSheet({ title: 'Kitchen use', body: '', foot: '<button class="btn grow" data-a="sheetClose">Cancel</button><button class="btn pri grow" id="kuGo">Save</button>' });
@@ -209,6 +209,8 @@ A.exportStock = () => {
 A.editProduct = (el) => editProduct(el.dataset.id);
 /** Bar & Resto: a price is set in one place, the menu (per bottle and per crate) — Stock shows it */
 const barPrices = () => typeof isResto === 'function' && isResto() && typeof menuPricesOf === 'function';
+/** menu items that sell this stock item as itself (a bottle, a glass) — not dishes that use it as an ingredient */
+const rMenuUses = (pid) => (K.raw.menu || []).filter((m) => m.name && ['stock', 'portion'].includes(KC.menuKind(m)) && (m.uses || []).some((u) => u.productId === pid)).map((m) => m.name);
 function editProduct(id) {
   const p = byId('products', id); const x = K.C.prodX[id];
   const sh = openSheet({
@@ -220,7 +222,8 @@ function editProduct(id) {
       field('Markup % (max price)', inp('markup', p.markup ?? '', 'inputmode="decimal" placeholder="Default ' + S().defaultMarkup + '"')) + field('Min markup % (bulk)', inp('minMarkup', p.minMarkup ?? '', 'inputmode="decimal" placeholder="Default ' + S().minMarkup + '"')) +
       field('Fixed max price (' + baseSym() + ')', inp('priceMax', p.priceMax || '', 'inputmode="numeric" placeholder="Auto: ' + fmt(x.priceMax) + '"')) + field('Fixed min price (' + baseSym() + ')', inp('priceMin', p.priceMin || '', 'inputmode="numeric" placeholder="Auto: ' + fmt(x.priceMin) + '"')) + '</div>' +
       '<h3 class="mt">Wholesale / bulk</h3><div class="tiny muted mb">Used automatically for Wholesale & Reseller customers, or when a line reaches the bulk quantity.</div><div class="grid3">' + field('Wholesale markup %', inp('wholesaleMarkup', p.wholesaleMarkup ?? '', 'inputmode="decimal" placeholder="Default ' + S().wholesaleMarkup + '"')) + field('Fixed wholesale price', inp('priceWholesale', p.priceWholesale || '', 'inputmode="numeric" placeholder="Auto: ' + fmt(x.priceWholesale) + '"')) + field('Bulk from qty', inp('bulkQty', p.bulkQty || '', 'inputmode="numeric" placeholder="' + (S().bulkQty ? 'Default ' + S().bulkQty : 'Off') + '"')) + '</div></div>') +
-      field('Notes', '<textarea class="inp" name="notes">' + esc(p.notes || '') + '</textarea>') + '<label class="toggle"><input type="checkbox" name="archived" ' + (p.archived ? 'checked' : '') + '>Archive (hide from lists)</label></div>',
+      field('Notes', '<textarea class="inp" name="notes">' + esc(p.notes || '') + '</textarea>') + (typeof isResto === 'function' && isResto() ? '<label class="toggle"><input type="checkbox" name="kitchen"' + (KC.kitchenOnly(p) ? ' checked' : '') + '>Kitchen ingredient — used in dishes, not sold</label>' : '') +
+      '<label class="toggle"><input type="checkbox" name="archived" ' + (p.archived ? 'checked' : '') + '>Archive (hide from lists)</label></div>',
     foot: '<button class="btn grow" data-a="sheetClose">Cancel</button><button class="btn pri grow" id="pSave">Save</button>',
   });
   $('#pCat', sh).onchange = (e) => ($('#pSub', sh).innerHTML = subOpts(e.target.value).map((s) => '<option>' + esc(s) + '</option>').join(''));
@@ -230,6 +233,7 @@ function editProduct(id) {
     ['priceMax', 'priceMin', 'priceWholesale', 'bulkQty'].forEach((k) => { if (k in v) v[k] = v[k] === '' ? null : num(v[k]); });
     if (v.barcode && K.raw.products.some((o) => o.id !== id && o.barcode === v.barcode)) return toast('Another item already uses this barcode', true);
     v.size = v.size === '' ? null : num(v.size);
+    if ('kitchen' in v) { v.kitchen = !!v.kitchen; if (v.kitchen && rMenuUses(id).length) return toast(p.name + ' is on the menu as itself (' + rMenuUses(id).join(', ') + ') — take it off the menu first, or keep it for sale', true); }
     const packs = readPacks(sh, p); if (typeof packs === 'string') return toast(packs, true); v.packs = packs; ['pkName0', 'pkSize0', 'pkPrice0', 'pkName1', 'pkSize1', 'pkPrice1', 'pkName2', 'pkSize2', 'pkPrice2'].forEach((k) => delete v[k]);
     if (sh._photo) { try { v.image = await storePhoto(sh._photo); } catch (e) { toast(e.message, true); } }
     if (await save('products', withPriceLog(p, Object.assign({}, p, v), 'Edit item'))) { closeSheet(); scheduleRender(); refreshSheets(); toast('Saved'); }
@@ -457,6 +461,7 @@ async function savePurchaseLines(h, lines) {
     if (num(l.pack) > 1 && !KC.packsOf(r.p).some((k) => k.size === num(l.pack))) { r.p = Object.assign({}, r.p, { packs: ((r.p.packs || []).concat([{ name: l.packName || 'pack', size: Math.floor(num(l.pack)), price: null }])).slice(0, 3) }); r.changed = true; } // bought by the pack: sell by the pack too
     else if (!r.p.size && l.size) { r.p = Object.assign({}, r.p, { size: l.size, sizeUnit: l.sizeUnit, unit: r.p.unit || l.unit }); r.changed = true; }
     if (l.photo) { try { r.p = Object.assign({}, r.p, { image: await storePhoto(l.photo) }); r.changed = true; } catch (e) { toast('Photo not saved: ' + e.message, true); } }
+    if (l.kitchen !== undefined && typeof isResto === 'function' && isResto() && KC.kitchenOnly(r.p) !== !!l.kitchen) { r.p = Object.assign({}, r.p, { kitchen: !!l.kitchen }); r.changed = true; } // Bar & Resto: for sale, or kept in the kitchen
     if (r.isNew || r.changed) { await save('products', r.p); }
     const local = h.shipmentId === '__local' || h.sourceType === 'Local (Cameroon)';
     await save('lots', { id: uid('l_'), by: K.me.name || K.info.userLabel || '', productId: r.p.id, purchaseDate: l.purchaseDate || h.purchaseDate || todayStr(), sourceType: l.sourceType || h.sourceType, vendor: l.vendor || h.vendor || '', vendorPhone: h.vendorPhone || '', weightKg: num(l.weightKg) || null, poNumber: l.poNumber || h.poNumber || '', lotNumber: l.lotNumber || h.lotNumber || '', currency: h.currency || 'USD', regularPrice: l.regularPrice, unitCost: l.unitCost, unitTax: num(l.unitTax) || 0, qty: l.qty, expiry: l.expiry || '', condition: l.condition || 'New', working: l.working || 'Working', collected: h.puCollected !== 'no', shipmentId: local ? '' : (l.shipmentId || h.shipmentId || ''), inWarehouse: local, locationId: local ? K.loc : '', reservedFor: l.reservedFor || '', notes: l.notes || '', purchaseTxnId: h.purchaseTxnId || '' });

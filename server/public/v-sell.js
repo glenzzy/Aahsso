@@ -28,7 +28,7 @@ const cartCount = () => K.cart.lines.reduce((a, l) => a + num(l.qty), 0);
 
 function posProducts() {
   const q = K.ui.posQ.toLowerCase(), cat = K.ui.posCat;
-  return K.raw.products.filter((p) => !p.archived && (availFor(p.id) > 0 || cartQty(p.id) > 0))
+  return K.raw.products.filter((p) => !p.archived && !KC.kitchenOnly(p) && (availFor(p.id) > 0 || cartQty(p.id) > 0))
     .filter((p) => !cat || p.category === cat)
     .filter((p) => !q || (p.name + ' ' + (p.subcategory || '') + ' ' + (p.barcode || '') + ' ' + (p.category || '')).toLowerCase().includes(q))
     .sort((a, b) => a.name.localeCompare(b.name));

@@ -62,6 +62,14 @@ VIEWS.buy = {
 
 /* ----- New purchase: seller, items (with tax shared over them), payment ----- */
 const defCat = () => (catOpts().includes('Food & Snacks') ? 'Food & Snacks' : catOpts()[0] || 'Other');
+/** Bar & Resto: is this purchase line a kitchen ingredient? (its own choice, else the item's, else: on the ingredients list) */
+function puKitchen(r) {
+  if (r.kitchen !== undefined && r.kitchen !== '') return !!r.kitchen;
+  const p = r.name && K.raw.products.find((x) => !x.archived && x.name.toLowerCase() === String(r.name).trim().toLowerCase());
+  if (p) return KC.kitchenOnly(p);
+  return typeof Drinks !== 'undefined' && Drinks.ready() && Drinks.byName(r.name) ? false : typeof Ingredients !== 'undefined' && !!Ingredients.byName(r.name);
+}
+A.puUse = (el) => { const sh = puSheet(el); const r = sh._rows[+el.dataset.i]; r.kitchen = el.dataset.v === 'kitchen'; sh._draw(); };
 const puRow = (o) => Object.assign({ brand: '', model: '', taxPct: '', check: '', hint: '', dk: '', perCase: 0, packName: '', unitName: '', name: '', category: defCat(), subcategory: '', qty: '1', unitCost: '', weight: '', condition: 'New', working: 'Working', regularPrice: '', packOf: '1', expiry: '', barcode: '', reservedFor: '', notes: '', unit: '', size: null, sizeUnit: '', photo: null, open: false }, o || {});
 const SELLER_SUP_TYPE = { Store: 'Store / wholesaler', Online: 'Store / wholesaler', Auction: 'Auction (B-Stock…)', 'Local (Cameroon)': 'Store / wholesaler' };
 A.newPurchase = () => purchaseForm();
@@ -75,11 +83,11 @@ const plural3 = (w, n) => (n === 1 ? w : /(s|x|ch|sh)$/.test(w) ? w + 'es' : w +
 const catItem = (sku) => (/^ING-/.test(sku || '') ? Ingredients.bySku(sku) : typeof Drinks !== 'undefined' ? Drinks.bySku(sku) : null);
 function puDrink(r, d, keepBy) {
   if (/^ING-/.test(d.sku)) { // an ingredient: counted by its unit (kg, bunch, cube…); eggs bought by the tray
-    Object.assign(r, { dk: d.sku, perCase: d.pack ? d.pack.size : 0, packName: d.pack ? d.pack.name : '', unitName: d.unit, unit: d.unit, category: d.cat, subcategory: '' });
+    Object.assign(r, { dk: d.sku, perCase: d.pack ? d.pack.size : 0, packName: d.pack ? d.pack.name : '', unitName: d.unit, unit: d.unit, category: d.cat, subcategory: '', kitchen: true });
     if (!keepBy) r.packOf = d.pack && d.pack.default ? String(d.pack.size) : '1';
     r.hint = ''; return r;
   }
-  Object.assign(r, { dk: d.sku, perCase: d.perCase > 1 ? d.perCase : 0, packName: d.returnable ? 'crate' : 'case', unitName: d.pack === 'Can' ? 'can' : d.pack === 'Carton' ? 'carton' : 'bottle', category: d.cat, subcategory: d.sub || '' });
+  Object.assign(r, { kitchen: false, dk: d.sku, perCase: d.perCase > 1 ? d.perCase : 0, packName: d.returnable ? 'crate' : 'case', unitName: d.pack === 'Can' ? 'can' : d.pack === 'Carton' ? 'carton' : 'bottle', category: d.cat, subcategory: d.sub || '' });
   if (!keepBy) r.packOf = r.perCase && CASE_CATS.includes(d.cat) ? String(r.perCase) : '1';
   r.hint = d.cost && seeCost() ? '≈ ' + fmt(d.cost * Math.max(1, num(r.packOf))) : '';
   return r;
@@ -96,7 +104,7 @@ A.buyIngredients = () => Ingredients.picker({
   title: 'Buy ingredients', many: true,
   note: (d) => { const n = Ingredients.inStock(d); return n ? fmt(n) + ' ' + d.unit + ' in stock' : Ingredients.productOf(d) ? 'Out of stock' : ''; },
   action: (n) => (n ? 'Buy ' + n + ' ingredient' + (n === 1 ? '' : 's') : 'Choose ingredients'),
-  onOwn: (q) => setTimeout(() => purchaseForm({ rows: [{ name: q, unit: 'kg' }] }), 0),
+  onOwn: (q) => setTimeout(() => purchaseForm({ rows: [{ name: q, unit: 'kg', kitchen: true }] }), 0),
   onPick: (list) => { setTimeout(() => purchaseForm({ rows: list.map((d) => puDrink(puRow({ name: d.name, qty: '' }), d)) }), 0); },
 });
 /** from the menu ("Buy it first"): the picker over the menu closes, Buy drinks opens */
@@ -204,6 +212,7 @@ function purchaseForm(pre) {
   const phUrl = (r) => { if (!r.photo) return ''; if (r._phFor !== r.photo) { if (r._phUrl) URL.revokeObjectURL(r._phUrl); r._phUrl = URL.createObjectURL(r.photo); r._phFor = r.photo; } return r._phUrl; };
   const phBtn = (r, i) => !has('photos') ? '' : '<button type="button" class="pu-phb' + (r.photo ? ' has' : '') + '" data-a="puPhoto" data-i="' + i + '" title="' + (r.photo ? 'Change the photo' : 'Add a photo') + '" aria-label="' + (r.photo ? 'Change the photo' : 'Add a photo') + '">' + (r.photo ? '<img src="' + phUrl(r) + '" alt="">' : ic('cam', 'sm')) + '</button>';
   const rowHtml = (r, i) => '<tr data-r="' + i + '"><td><div class="pu-nm"><input class="inp" data-f="name" value="' + esc(r.name) + '" placeholder="' + (typeof isResto === 'function' && isResto() ? 'Search a drink or item' : 'Item name') + '" autocomplete="off" autocapitalize="words" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-label="Item">' + phBtn(r, i) + '</div>' + byHtml(r, i) +
+      (rs && r.name ? '<button type="button" class="pu-kit' + (puKitchen(r) ? ' on' : '') + '" data-a="puUse" data-i="' + i + '" data-v="' + (puKitchen(r) ? 'sale' : 'kitchen') + '" title="Tap to change">' + (puKitchen(r) ? '🍳 Kitchen ingredient' : '🏷 For sale') + '</button>' : '') +
       (r.brand || r.model ? '<div class="pu-bm">' + esc([r.brand, r.model].filter(Boolean).join(' · ')) + '</div>' : '') +
       (r.check ? '<div class="pu-check" title="' + esc(r.check) + '">⚠ Check: ' + esc([...new Set((r.check.match(/\[([^\]]+)\]/g) || []).map((x) => x.slice(1, -1)))].join(', ') || 'see notes') + '</div>' : '') + '</td>' +
     '<td data-l="' + qtyL(r) + '"><div class="pu-qw' + (unitTag(r) ? ' has-u' : '') + '"><input class="inp r" data-f="qty" inputmode="decimal" value="' + esc(r.qty) + '" placeholder="' + (r.perCase || r.unitName ? '0' : '') + '" aria-label="' + qtyL(r) + '">' + unitTag(r) + '</div></td>' +
@@ -220,7 +229,8 @@ function purchaseForm(pre) {
       (r.perCase ? '' : field('Pack of', '<input class="inp" data-f="packOf" inputmode="numeric" value="' + esc(r.packOf) + '" title="Units you will sell for each one bought">')) +
       (rs ? '' : field('Shelf price each', '<input class="inp" data-f="regularPrice" inputmode="decimal" value="' + esc(r.regularPrice) + '" placeholder="Optional">')) + field('Expiry date', '<input class="inp" type="date" data-f="expiry" value="' + esc(r.expiry) + '">') + field('Barcode', '<input class="inp" data-f="barcode" value="' + esc(r.barcode) + '" placeholder="Optional">') +
       (rs ? '' : field('Bought for a client?', sel('res_' + i, custOpts(), r.reservedFor, 'data-f="reservedFor"'))) +
-      '</div><div class="row mt wrap"><input class="inp grow" data-f="notes" value="' + esc(r.notes) + '" placeholder="Notes (optional)" aria-label="Notes"></div></td></tr>' : '');
+      '</div>' + (rs ? '<div class="pu-use mt"><span class="lbl">Used for</span><div class="seg sm" role="group" aria-label="Used for"><button type="button" data-a="puUse" data-i="' + i + '" data-v="sale"' + (puKitchen(r) ? '' : ' class="on"') + '>Selling (menu / bar)</button><button type="button" data-a="puUse" data-i="' + i + '" data-v="kitchen"' + (puKitchen(r) ? ' class="on"' : '') + '>Kitchen ingredient</button></div><span class="hint">' + (puKitchen(r) ? 'Stays in the kitchen for cooking — never sold on its own or put on the menu.' : 'Can be put on the menu and sold.') + '</span></div>' : '') +
+      '<div class="row mt wrap"><input class="inp grow" data-f="notes" value="' + esc(r.notes) + '" placeholder="Notes (optional)" aria-label="Notes"></div></td></tr>' : '');
   sh._draw = () => { $('#puRows', sh).innerHTML = sh._rows.map(rowHtml).join(''); totals(); };
   // seller dropdown: sellers used before + "+ New seller"
   const drawSellers = (keep) => {
@@ -303,7 +313,7 @@ function purchaseForm(pre) {
     const shares = lineTax() ? rows.map((r) => Math.round(num(r.qty) * num(r.unitCost) * num(r.taxPct)) / 100) : KC.allocTax(rows.map((r) => ({ unitCost: num(r.unitCost), qty: num(r.qty) })), s.tax);
     const lines = rows.map((r, i) => {
       const pack = Math.max(1, Math.floor(num(r.packOf) || 1)); const qty = Math.floor(num(r.qty)) * pack;
-      return { name: r.name.trim(), brand: String(r.brand || '').trim(), model: String(r.model || '').trim(), category: r.category, subcategory: r.subcategory || subOpts(r.category)[0] || '', condition: r.condition, working: r.working, unit: r.unit, size: r.size, sizeUnit: r.sizeUnit,
+      return { kitchen: typeof isResto === 'function' && isResto() ? puKitchen(r) : undefined, name: r.name.trim(), brand: String(r.brand || '').trim(), model: String(r.model || '').trim(), category: r.category, subcategory: r.subcategory || subOpts(r.category)[0] || '', condition: r.condition, working: r.working, unit: r.unit, size: r.size, sizeUnit: r.sizeUnit,
         regularPrice: num(r.regularPrice) ? num(r.regularPrice) / pack : null, unitCost: num(r.unitCost) / pack, unitTax: qty ? shares[i] / qty : 0, qty, weightKg: num(r.weight) ? num(r.weight) / pack : null, boughtQty: Math.floor(num(r.qty)), weightEach: num(r.weight) || 0, pack, packName: pack > 1 ? r.packName || '' : '', unitName: r.unitName || '',
         expiry: r.expiry, barcode: r.barcode, reservedFor: r.reservedFor || '', notes: [r.notes, pack > 1 ? 'Bought ' + Math.floor(num(r.qty)) + ' ' + (r.packName ? plural3(r.packName, Math.floor(num(r.qty))) : 'pack(s)') + ' of ' + pack : ''].filter(Boolean).join(' · '), photo: r.photo };
     });

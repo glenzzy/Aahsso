@@ -23,7 +23,7 @@ function posItems() {
   return ps;
 }
 function posCats() {
-  const inStock = K.raw.products.filter((p) => !p.archived && availFor(p.id) > 0);
+  const inStock = K.raw.products.filter((p) => !p.archived && !KC.kitchenOnly(p) && availFor(p.id) > 0);
   const cats = [...new Set(inStock.map((p) => p.category || 'Other'))].sort();
   return (posPopular().length ? [['★', 'Popular']] : []).concat([['', 'All']], cats.map((c) => [c, c]));
 }

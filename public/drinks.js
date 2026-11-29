@@ -74,7 +74,7 @@ const Drinks = (() => {
   /** units of this drink in stock now (0 when it was never bought) */
   const inStock = (d) => { const p = productOf(d); return p ? Math.max(0, Math.floor((K.C.prodX[p.id] || {}).available || 0)) : 0; };
   /** on the menu only what can be served: drinks in stock, and what is prepared to order (fresh juice, palm wine) */
-  const servable = (d) => d.pack === 'Served' || inStock(d) > 0;
+  const servable = (d) => { const p = productOf(d); return !!p && !KC.kitchenOnly(p) && inStock(d) > 0; }; // only drinks that were bought (and are not kept for the kitchen)
   const productOf = (d) => K.raw.products.find((p) => !p.archived && p.drink && p.drink.sku === d.sku) || K.raw.products.find((p) => !p.archived && norm(p.name) === d._n) || null;
   /** add the drinks' categories to the business's stock categories (so filters and the item editor know them) */
   async function addStockCats(list) {

@@ -608,3 +608,14 @@ test('Receipt tax is shared over the lines by cost (weighted): Mangos 50, Mambo 
   const odd = KC.allocTax([{ unitCost: 1, qty: 1 }, { unitCost: 1, qty: 1 }, { unitCost: 1, qty: 1 }], 1); // cents never lost
   assert.equal(Math.round(odd.reduce((a, v) => a + v, 0) * 100) / 100, 1);
 });
+
+test('Bar & Resto: kitchen ingredients stay in the kitchen — never sold as themselves, still used by dishes', () => {
+  assert.equal(KC.kitchenOnly({ ingredient: { sku: 'ING-1' } }), true); assert.equal(KC.kitchenOnly({ kitchen: true }), true);
+  assert.equal(KC.kitchenOnly({ ingredient: { sku: 'ING-1' }, kitchen: false }), false); assert.equal(KC.kitchenOnly({ name: 'Castel' }), false);
+  const raw = { products: [{ id: 'onion', name: 'Onion', kitchen: true }, { id: 'beer', name: 'Castel' }], lots: [{ id: 'l1', productId: 'onion', qty: 10, unitCost: 1, inWarehouse: true, sourceType: 'Local (Cameroon)' }, { id: 'l2', productId: 'beer', qty: 10, unitCost: 1, inWarehouse: true, sourceType: 'Local (Cameroon)' }], sales: [] };
+  const sell = (pid) => KC.validateSale(raw, { id: 's1', lines: [{ productId: pid, qty: 1, alloc: [{ lotId: pid === 'onion' ? 'l1' : 'l2', qty: 1 }] }] });
+  assert.ok(sell('onion').some((m) => /kitchen ingredient/.test(m)), 'an ingredient cannot be sold on its own');
+  assert.deepEqual(sell('beer'), []);
+  assert.deepEqual(KC.validateSale(raw, { id: 's2', lines: [{ menuId: 'mn_soup', productId: 'onion', qty: 1, alloc: [{ lotId: 'l1', qty: 1 }] }] }), [], 'a dish line using it is fine');
+  const C = KC.computeAll(raw); assert.deepEqual(KC.shopCatalog(raw, C).map((x) => x.id).filter((x) => x === 'onion'), [], 'not in the online shop');
+});
