@@ -168,7 +168,7 @@ function menuCard() {
   if (!S().menuKey || !(can('tables') || can('settings') || can('menu'))) return '';
   const on = menuOrdersOn(); const pickOn = on && S().pickTable !== false; const link = menuLink();
   const lead = !on ? 'Customers can see your menu here. Ordering from the phone is off.' : pickOn ? 'Customers open this link, choose their table and order. You accept each order.' : 'Customers see the menu here; they order by scanning the QR code on their table.';
-  return '<div class="shop-link mb"><div class="lbl">Customer menu</div><div class="hint">' + lead + '</div><div class="shop-url">' + esc(menuLinkShort()) + '</div><div class="shop-acts">' +
+  return '<div class="shop-link mb"><div class="lbl">Customer menu ' + infoTip(esc(lead), 'About the customer menu') + '</div><div class="shop-url">' + esc(menuLinkShort()) + '</div><div class="shop-acts">' +
     '<a class="btn sm" target="_blank" rel="noopener" href="' + esc(link) + '">Open menu</a><button class="btn sm" data-a="mnLink">' + ic('copy', 'sm') + 'Copy link</button>' +
     '<a class="btn sm" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent('See our menu' + (pickOn ? ' and order from your table' : '') + ': ' + link) + '">' + ic('wa', 'sm') + 'Share</a>' +
     '<button class="btn sm" data-a="qrMenuPrint">' + ic('dl', 'sm') + 'QR poster</button>' + (rTables().length && on ? '<button class="btn sm" data-a="qrPrint">' + ic('dl', 'sm') + 'Table QR codes</button>' : '') +
