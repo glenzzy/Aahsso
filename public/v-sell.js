@@ -567,7 +567,7 @@ function receiptText(s) {
   const st = S(), t = K.C.saleX[s.id] || KC.saleTotals(s);
   const L = ['*' + st.businessName + '*'];
   if (st.phone) L.push('Tel: ' + st.phone);
-  L.push('', 'Receipt: ' + s.no, 'Date: ' + fmtDate(saleDate(s)), 'Customer: ' + s.customerName, '');
+  L.push('', 'Receipt: ' + s.no, 'Date: ' + fmtDate(saleDate(s))); if (receiptName(s)) L.push('Customer: ' + receiptName(s)); L.push('');
   (s.lines || []).forEach((l) => L.push('• ' + l.name + (itemNote(l) ? ' (' + itemNote(l) + ')' : '') + '\n   ' + KC.lineQtyText(l, fmt) + ' = ' + F(l.qty * l.unitPrice)));
   L.push('');
   if (t.discount) L.push('Subtotal: ' + F(t.subtotal), 'Discount: −' + F(t.discount));
@@ -591,7 +591,7 @@ function receiptHTML(s) {
   const st = S(), t = K.C.saleX[s.id] || KC.saleTotals(s);
   return '<div class="receipt" id="rcpt"><div class="rh"><div class="rlogo">' + (st.logo ? '<img src="' + esc(st.logo) + '">' : esc(initials(st.businessName).slice(0, 2))) + '</div><div class="b" style="font-size:14.5px">' + esc(st.businessName) + '</div>' +
     (st.tagline ? '<div class="tiny muted">' + esc(st.tagline) + '</div>' : '') + '<div class="tiny muted">' + esc([st.address, st.phone].filter(Boolean).join(' · ')) + '</div></div>' +
-    '<div class="row between small"><span class="muted">Receipt</span><b>' + esc(s.no) + '</b></div><div class="row between small"><span class="muted">Date</span><span>' + fmtDate(saleDate(s)) + '</span></div><div class="row between small mb"><span class="muted">Customer</span><span class="b">' + esc(s.customerName) + '</span></div>' +
+    '<div class="row between small"><span class="muted">Receipt</span><b>' + esc(s.no) + '</b></div><div class="row between small"><span class="muted">Date</span><span>' + fmtDate(saleDate(s)) + '</span></div>' + (receiptName(s) ? '<div class="row between small mb"><span class="muted">Customer</span><span class="b">' + esc(receiptName(s)) + '</span></div>' : '<div class="mb"></div>') +
     '<table>' + (s.lines || []).map((l) => { const rq = (l.returns || []).reduce((a, r) => a + num(r.qty), 0); return '<tr><td><div class="b">' + esc(l.name) + '</div><div class="tiny muted">' + KC.lineQtyText(l, fmt) + (l.promoName ? ' · ' + esc(l.promoName) : '') + (itemNote(l) ? ' · ' + esc(itemNote(l)) : '') + (rq ? ' · ' + rq + ' returned' : '') + '</div></td><td class="right money nowrap">' + fmt(l.qty * l.unitPrice) + '</td></tr>'; }).join('') +
     (t.discount ? '<tr><td class="muted">Discount</td><td class="right money">−' + fmt(t.discount) + '</td></tr>' : '') + (t.returned ? '<tr><td class="muted">Returns</td><td class="right money">−' + fmt(t.returned) + '</td></tr>' : '') +
     '<tr class="tot"><td>TOTAL</td><td class="right money">' + F(t.net) + '</td></tr>' + (t.deliveryFee > 0 ? '<tr><td class="muted">Delivery fee</td><td class="right money">' + F(t.deliveryFee) + '</td></tr>' : '') + (t.tip > 0 ? '<tr><td class="muted">Tip</td><td class="right money">' + F(t.tip) + '</td></tr>' : '') + (t.deliveryFee > 0 || t.tip > 0 ? '<tr class="tot"><td>TOTAL TO PAY</td><td class="right money">' + F(t.due) + '</td></tr>' : '') + '<tr><td class="muted">Paid</td><td class="right money">' + F(t.paid) + '</td></tr>' +
@@ -651,7 +651,7 @@ function receiptPDF(s) {
   [st.tagline, st.address, st.phone].filter(Boolean).forEach((x) => { doc.text(String(x), c, y, { align: 'center' }); y += 4; });
   y += 2; doc.line(5, y, 75, y); y += 5;
   doc.text('Receipt: ' + s.no, 5, y); doc.text(fmtDate(saleDate(s)), 75, y, { align: 'right' }); y += 4;
-  doc.text('Customer: ' + s.customerName, 5, y); y += 6;
+  if (receiptName(s)) { doc.text('Customer: ' + receiptName(s), 5, y); y += 6; } else y += 2;
   lines.forEach((l) => {
     doc.setFont('helvetica', 'bold'); doc.text(doc.splitTextToSize(l.name, 50)[0], 5, y);
     doc.text(fmt(l.qty * l.unitPrice), 75, y, { align: 'right' }); y += 4;

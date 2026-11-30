@@ -128,6 +128,8 @@ function tipHints(root) {
 const myStockCap = () => (K.member ? KC.stockCapOf(S(), K.member.role) : null);
 const stockCapped = () => myStockCap() !== null;
 /** a stock count as this person may see it: "1,000 left" for a manager, "30+ left" or "In stock" for others */
+/** the customer's name on a receipt: none for a walk-in, a guest at a table or the counter */
+function receiptName(s) { const n = String((s && s.customerName) || '').trim(); return !n || (s.noName && !s.customerId) || n === 'Walk-in customer' ? '' : n; }
 function qtyTxt(n, suffix) { const s = KC.stockShown(num(n), myStockCap()); return s !== null ? s + (myStockCap() === 0 ? '' : suffix || '') : fmt(n) + (suffix || ''); }
 /** staff who must clock in first see only the clock-in screen (the owner never) */
 const clockLocked = () => !!(K.member && KC.mustClock(S(), K.member.role) && has('attendance') && typeof meStaffId === 'function' && !KC.isClockedIn(K.raw, meStaffId(), new Date().toISOString(), S()));

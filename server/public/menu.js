@@ -185,8 +185,8 @@
       ls.map((l) => '<div class="m-ln"><div class="grow"><div>' + esc(l.it.name) + '</div><div class="m-muted">' + money(l.it.priceNow * l.q) + '</div></div>' + stepper(l.it.id, l.q) + '</div>').join('') +
       '<div class="m-sum"><span>Total</span><span>' + money(total()) + '</span></div>' +
       (S.d.table ? '' : '<label class="m-f">Your table<select data-f="table"><option value="">Choose your table…</option>' + S.d.tables.map((x) => '<option value="' + esc(x.id) + '"' + (x.id === S.tableId ? ' selected' : '') + '>' + esc(x.label) + (x.area ? ' · ' + esc(x.area) : '') + '</option>').join('') + '</select></label>') +
-      '<div class="m-2"><label class="m-f">Your name<input data-f="name" value="' + esc(S.name) + '" placeholder="So the waiter knows who ordered" autocomplete="name" maxlength="60"></label>' +
-      '<label class="m-f">Your phone<input data-f="phone" value="' + esc(S.phone) + '" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" placeholder="6 77 12 34 56"></label></div>' +
+      '<div class="m-2"><label class="m-f"><span>Name <span class="m-opt">(optional)</span></span><input data-f="name" value="' + esc(S.name) + '" placeholder="Your name" autocomplete="name" maxlength="60"></label>' +
+      '<label class="m-f"><span>Phone <span class="m-opt">(optional)</span></span><input data-f="phone" value="' + esc(S.phone) + '" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" placeholder="6 77 12 34 56"></label></div>' +
       '<label class="m-f">Note for the kitchen (optional)<input data-f="note" value="' + esc(S.note) + '" placeholder="No ice, well done…" maxlength="200"></label>' +
       '<div class="m-err" data-err></div>' +
       '<button class="m-send" data-send' + (S.sending ? ' disabled' : '') + '>' + (S.sending ? 'Sending…' : 'Send order · ' + money(total())) + '</button>' +
@@ -238,8 +238,8 @@
     const box = btn.closest('.m-card, .m-pane'); const err = (t) => { const e = $('[data-err]', box); if (e) e.textContent = t; };
     if (away()) return sendAway(btn, box, err);
     const tb = $('[data-f=table]', box); if (tb) { if (!tb.value) return err('Please choose your table'); if (tb.value !== S.tableId) pick(tb.value); }
-    const name = S.name.trim(); if (name.length < 2) { err('Please type your name'); const n = $('[data-f=name]', box); if (n) n.focus(); return; }
-    if (String(S.phone).replace(/\D/g, '').length < 8) { err('Please type your phone number'); const p = $('[data-f=phone]', box); if (p) p.focus(); return; }
+    const name = S.name.trim(); // name and phone are optional at the table
+    if (S.phone && String(S.phone).replace(/\D/g, '').length < 8) { err('Check your phone number, or leave it empty'); const p = $('[data-f=phone]', box); if (p) p.focus(); return; }
     store.set('aahsso-menu-name', name); store.set('aahsso-menu-phone', S.phone); S.sending = true; btn.disabled = true; btn.textContent = 'Sending…';
     try {
       const r = await req('POST', '/orders', { ...tbody(), name, phone: S.phone, note: S.note, device: DEV, items: lines().map((l) => ({ menuId: l.it.id, qty: l.q })) });

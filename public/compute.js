@@ -741,6 +741,7 @@
     b = b || {}; const cut = (v, n) => String(v || '').trim().slice(0, n);
     const mode = b.mode === 'pickup' ? 'pickup' : b.mode === 'delivery' ? 'delivery' : '';
     if (!cfg.on || !mode || (mode === 'delivery' && !cfg.delivery) || (mode === 'pickup' && !cfg.pickup)) return { error: mode === 'delivery' ? 'Delivery is not available right now' : 'Pickup is not available right now' };
+    if (cut(b.name, 60).length < 2) return { error: 'Please type your name' }; // delivery / pickup: we call you by name
     const phone = cut(b.phone, 30).replace(/[^\d+]/g, ''); if (phone.replace(/\D/g, '').length < 8) return { error: 'Type your phone number so we can call you' };
     const info = { mode, phone, when: /^\d{1,2}:\d{2}$/.test(String(b.when || '')) ? String(b.when) : 'asap' };
     let fee = 0;
@@ -1743,7 +1744,7 @@
   /** a customer's order from the QR menu: checked against the live menu (prices from the server, never the phone) */
   function validateMenuOrder(body, menu, S, now) {
     const b = body && typeof body === 'object' ? body : {};
-    const name = cut(b.name, 60); if (name.length < 2) return { error: 'Please type your name' };
+    const name = cut(b.name, 60); // optional at the table: the restaurant shows "Guest"
     const items = Array.isArray(b.items) ? b.items : []; if (!items.length) return { error: 'Your order is empty' };
     if (items.length > 30) return { error: 'Too many different items in one order' };
     const byId = new Map(menu.map((m) => [m.id, m])); const lines = [];

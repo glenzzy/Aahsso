@@ -47,7 +47,7 @@ const Printer = (() => {
     const meta = { meta: true };
     two('Receipt', s.no || '', meta); two('Date', fmtDate(saleDate(s)) + (s.createdAt ? ' ' + new Date(s.createdAt).toTimeString().slice(0, 5) : ''), meta);
     if (d.showStaff && s.createdBy) two('Served by', s.createdBy, meta);
-    if (d.showCustomer && s.customerName && s.customerName !== 'Walk-in customer') two('Customer', s.customerName, meta);
+    if (d.showCustomer && receiptName(s)) two('Customer', receiptName(s), meta);
     rule();
     // one item: the name, and under it the quantity × price with the amount on the right
     (s.lines || []).forEach((l) => { const q = KC.lineQtyText(l, fmt), amt = fmt(num(l.qty) * num(l.unitPrice)), sp = W - 2 - q.length - amt.length;
