@@ -831,3 +831,34 @@ A.syncIssues = () => {
     $('#fxList', sh).innerHTML = draw();
   });
 };
+/* ---------- one value per table cell ----------
+ * Every table (app, sheets, admin) shows one thing per cell: a cell built with extra lines under its value
+ * (a sub-text, a note, a second number) keeps only its first line; the rest goes in the cell's hover text.
+ * Cells with inputs (forms), detail rows (colspan) and tables marked data-multi are left as they are. */
+(function () {
+  const BLOCK = /^(DIV|P|UL|OL|TABLE|SECTION|H[1-6])$/;
+  const empty = (n) => n.nodeType === 3 ? !n.textContent.trim() : n.nodeType === 8;
+  const isBreak = (n) => n.nodeType === 1 && (BLOCK.test(n.tagName) || n.tagName === 'BR');
+  const hasBlockKids = (el) => [...el.childNodes].some(isBreak);
+  function tidy(td) {
+    if (td.dataset.one || td.colSpan > 1 || td.closest('[data-multi], .dt-detail') || td.querySelector('input, select, textarea')) return;
+    td.dataset.one = '1';
+    let box = td;
+    for (let i = 0; i < 4; i++) { // step into a single wrapper (e.g. the clamp span, a row div) to find the lines
+      const kids = [...box.childNodes].filter((n) => !empty(n));
+      if (kids.length === 1 && kids[0].nodeType === 1 && !kids[0].matches('.badge, a, button') && hasBlockKids(kids[0])) box = kids[0]; else break;
+    }
+    const lines = [[]];
+    [...box.childNodes].forEach((n) => { if (n.nodeType === 1 && n.tagName === 'BR') lines.push([]); else if (isBreak(n)) { lines.push([n]); lines.push([]); } else lines[lines.length - 1].push(n); });
+    const real = lines.filter((l) => l.some((n) => !empty(n)));
+    if (real.length < 2) return;
+    if (real.slice(1).some((l) => l.some((n) => n.nodeType === 1 && (n.matches('button, a, [data-a]') || n.querySelector('button, a, [data-a]'))))) return; // actions: keep them all
+    const extra = real.slice(1).map((l) => l.map((n) => n.textContent.trim()).join(' ').trim()).filter(Boolean);
+    [...box.childNodes].forEach((n) => { if (!real[0].includes(n)) n.remove(); });
+    if (extra.length && !td.title) td.title = extra.join(' · ');
+  }
+  function sweep(root) { if (root.nodeType !== 1) return; if (root.tagName === 'TD') tidy(root); root.querySelectorAll && root.querySelectorAll('td').forEach(tidy); }
+  window.oneValueCells = sweep;
+  const start = () => { sweep(document.body); new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach(sweep))).observe(document.body, { childList: true, subtree: true }); };
+  if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
+})();
