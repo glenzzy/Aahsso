@@ -2637,6 +2637,7 @@ body.lp-lock{overflow:hidden}
 .lp-dlg .auth-go{border-radius:999px;min-height:50px;font-size:15px}
 .lp-dlg .auth-switch{color:var(--lp-ink2);font-size:13.5px;margin-top:18px}
 .lp-dlg .auth-link{color:var(--lp-teal);text-decoration-color:rgba(13,92,99,.3)} .lp-dlg .auth-link:hover{text-decoration-color:var(--lp-teal)}
+.lp-dlg .auth-forgot{margin-top:12px}
 .lp-dlg .auth-forgot .auth-link{font-size:13px}
 /* phones and tablets */
 @media (max-width:960px){
