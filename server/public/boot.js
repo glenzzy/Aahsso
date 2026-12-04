@@ -1,13 +1,90 @@
-/* Aahsso — startup, access gate, login (SaaS mode) */
+/* Aahsso — startup, access gate, landing page and sign-in / sign-up (SaaS mode) */
+const LP_MARK = '<svg class="lp-mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#0D5C63"/><circle cx="14.6" cy="17.4" r="6" fill="none" stroke="#fff" stroke-width="3"/><path d="M20.6 11.2v12.4" stroke="#fff" stroke-width="3" stroke-linecap="round"/><circle cx="24.4" cy="8.2" r="2.6" fill="#E8A33D"/></svg>';
+const lpLogo = (cls) => '<span class="lp-logo ' + (cls || '') + '">' + LP_MARK + '<span class="lp-word">aahsso</span></span>';
+/** the public page people see before they sign in */
+function renderLanding() {
+  document.title = 'Aahsso — Buy, stock & sell, from your phone';
+  document.body.className = 'lp-body';
+  const yr = new Date().getFullYear();
+  const kinds = [
+    ['ship', 'Import & sell', 'Buy abroad, ship, receive and sell — with the landed cost of every item.'],
+    ['sell', 'Shops & stores', 'Sell at the till and always know what is on the shelf.'],
+    ['glass', 'Bars & restaurants', 'QR menu at the table, kitchen and bar screens, table bills.'],
+  ];
+  const feats = [
+    ['sell', 'Sell in seconds', 'Receipts by WhatsApp, PDF or print.'],
+    ['stock', 'Stock you trust', 'Counts, losses and transfers, by branch.'],
+    ['chart', 'Real profit', 'Every sale, after every cost.'],
+    ['users', 'Your team', 'Roles, clock-in, shifts and payroll.'],
+    ['wallet', 'Mobile Money', 'Cash and Mobile Money, fees worked out.'],
+    ['phone', 'Works offline', 'Keeps selling when the network drops.'],
+  ];
+  document.body.innerHTML =
+    '<header class="lp-nav" id="lpNav"><div class="lp-wrap lp-navin">' + lpLogo() +
+      '<nav class="lp-links" aria-label="Page"><a href="#features" data-lp="features">Features</a><a href="#for" data-lp="for">Who it\'s for</a></nav>' +
+      '<div class="lp-navcta"><button type="button" class="lp-btn ghost" data-auth="login">Sign in</button><button type="button" class="lp-btn pri" data-auth="signup">Get started</button></div></div></header>' +
+    '<main>' +
+      '<section class="lp-hero"><div class="lp-wrap lp-heroin">' +
+        '<div class="lp-copy"><span class="lp-pill">' + ic('check', 'sm') + '5-day free trial · no card needed</span>' +
+          '<h1>Buy. Stock. Sell.<br><span>Know your profit.</span></h1>' +
+          '<p class="lp-lead">Your stock, sales, team and money in one simple app — on your phone, even offline.</p>' +
+          '<div class="lp-ctas"><button type="button" class="lp-btn pri lg" data-auth="signup">Start free' + ic('chev', 'sm') + '</button><button type="button" class="lp-btn soft lg" data-auth="login">Sign in</button></div></div>' +
+        '<div class="lp-art" aria-hidden="true"><div class="lp-glow"></div>' +
+          '<figure class="lp-phone back"><img src="lp-reports.webp" alt="" width="640" height="1385" loading="eager"></figure>' +
+          '<figure class="lp-phone front"><img src="lp-home.webp" alt="" width="640" height="1385" fetchpriority="high"></figure></div>' +
+      '</div></section>' +
+      '<section class="lp-sec" id="for"><div class="lp-wrap"><h2>Made for your kind of business</h2>' +
+        '<div class="lp-kinds">' + kinds.map(([i, t, d]) => '<article class="lp-kind"><span class="lp-ic">' + ic(i) + '</span><h3>' + t + '</h3><p>' + d + '</p></article>').join('') + '</div></div></section>' +
+      '<section class="lp-sec" id="features"><div class="lp-wrap lp-split">' +
+        '<div class="lp-feathead"><h2>Everything you need.<br>Nothing you don\'t.</h2><figure class="lp-phone solo" aria-hidden="true"><img src="lp-menu.webp" alt="" width="640" height="1385" loading="lazy"></figure></div>' +
+        '<div class="lp-feats">' + feats.map(([i, t, d]) => '<div class="lp-feat"><span class="lp-ic sm">' + ic(i) + '</span><div><h3>' + t + '</h3><p>' + d + '</p></div></div>').join('') + '</div></div></section>' +
+      '<section class="lp-sec"><div class="lp-wrap"><div class="lp-final"><h2>Ready when you are.</h2><p>Set up in a minute. Free for 5 days.</p><button type="button" class="lp-btn amber lg" data-auth="signup">Create your business</button></div></div></section>' +
+    '</main>' +
+    '<footer class="lp-foot"><div class="lp-wrap lp-footin">' + lpLogo('sm') + '<span>© ' + yr + ' Aahsso</span><button type="button" class="lp-a" data-auth="login">Sign in</button></div></footer>';
+  document.body.addEventListener('click', (e) => {
+    const a = e.target.closest('[data-auth]'); if (a) { e.preventDefault(); openAuth(a.dataset.auth === 'signup'); return; }
+    const s = e.target.closest('[data-lp]'); if (s) { e.preventDefault(); const t = document.getElementById(s.dataset.lp); if (t) window.scrollTo({ top: t.getBoundingClientRect().top + window.scrollY - 72, behavior: 'smooth' }); }
+  });
+  const nav = $('#lpNav'); const onScroll = () => nav.classList.toggle('up', window.scrollY > 8); window.addEventListener('scroll', onScroll, { passive: true }); onScroll();
+}
+/** a centred dialog over the landing page */
+let lpLastFocus = null;
+function lpModal(html, wide) {
+  closeLpModal(true);
+  lpLastFocus = document.activeElement;
+  const ov = document.createElement('div'); ov.className = 'lp-ov'; ov.id = 'lpOv';
+  ov.innerHTML = '<div class="lp-dlg' + (wide ? ' wide' : '') + '" role="dialog" aria-modal="true" aria-labelledby="aTitle"><button type="button" class="lp-x" id="lpX" aria-label="Close">' + ic('x') + '</button>' + lpLogo('dlg') + html + '</div>';
+  document.body.appendChild(ov); document.body.classList.add('lp-lock');
+  requestAnimationFrame(() => ov.classList.add('on'));
+  $('#lpX').onclick = () => closeLpModal();
+  ov.addEventListener('mousedown', (e) => { if (e.target === ov) closeLpModal(); });
+  ov.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); closeLpModal(); }
+    if (e.key === 'Tab') { // keep the keyboard inside the dialog
+      const f = $$('button:not([disabled]), input:not([type=hidden]):not(.hide), [tabindex="0"]', ov).filter((x) => x.offsetParent !== null); if (!f.length) return;
+      if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); } else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
+    }
+  });
+  return ov;
+}
+function closeLpModal(quiet) {
+  const ov = $('#lpOv'); if (!ov) return;
+  ov.parentNode.removeChild(ov); document.body.classList.remove('lp-lock');
+  if (!quiet) { document.title = 'Aahsso — Buy, stock & sell, from your phone'; if (/^#(login|signup)$/.test(location.hash) || location.search) history.replaceState(null, '', location.pathname); if (lpLastFocus && lpLastFocus.focus) lpLastFocus.focus(); }
+}
+const authDone = (token) => { localStorage.setItem('aahsso-token', token); try { localStorage.setItem('aahsso-returning', '1'); } catch (e) { } history.replaceState(null, '', location.pathname); location.reload(); return new Promise(() => { }); };
+/** landing page, with the sign-in dialog open for people who signed in on this phone before */
 function renderLogin() {
+  renderLanding();
   const resetToken = new URLSearchParams(location.search).get('reset');
   if (resetToken) return renderAuthAlt('reset', resetToken);
+  let back = false; try { back = !!localStorage.getItem('aahsso-returning'); } catch (e) { }
+  if (location.hash === '#signup') openAuth(true); else if (location.hash === '#login' || back) openAuth(false);
+}
+function openAuth(startReg) {
   document.title = 'Sign in · Aahsso';
-  document.body.className = 'auth-body';
   const pw = (name, ac) => '<div class="auth-pw"><input class="inp" name="' + name + '" type="password" autocomplete="' + ac + '"><button type="button" class="auth-eye" id="pwEye" aria-label="Show password">Show</button></div>';
-  document.body.innerHTML = '<main class="auth"><div class="auth-in">' +
-    '<div class="auth-brand"><div class="auth-mark" aria-hidden="true">A</div><div class="auth-name">Aahsso</div><div class="auth-tag">Buy, stock &amp; sell</div></div>' +
-    '<form class="auth-card" id="aForm" novalidate>' +
+  const ov = lpModal('<form class="auth-card" id="aForm" novalidate>' +
       '<h1 id="aTitle">Welcome back</h1><p class="auth-sub" id="aSub">Sign in to your business account.</p>' +
       '<div id="fReg" class="auth-fields hide">' + field('Business name', inp('businessName', '', 'autocomplete="organization"')) + '<div class="grid2 auth-2">' + field('First name', inp('firstName', '', 'autocomplete="given-name" autocapitalize="words"')) + field('Last name', inp('lastName', '', 'autocomplete="family-name" autocapitalize="words"')) + '</div>' + '</div>' +
       '<div class="auth-fields" id="fCore">' + field('Email or phone', inp('login', '', 'autocomplete="username" autocapitalize="off" spellcheck="false"')) + field('Password', pw('password', 'current-password')) + '</div>' +
@@ -15,10 +92,10 @@ function renderLogin() {
       '<div class="auth-forgot" id="fgRow"><button type="button" class="auth-link" id="tForgot">Forgot password?</button></div>' +
       '<div class="auth-err hide" id="err" role="alert"></div>' +
       '<button type="submit" class="btn pri lg block auth-go" id="go">Sign in</button>' +
-    '</form>' +
-    '<div class="auth-switch"><span id="swLogin">New to Aahsso? <button type="button" class="auth-link" id="tReg">Create a business</button></span>' +
+      '<div class="auth-switch"><span id="swLogin">New to Aahsso? <button type="button" class="auth-link" id="tReg">Create a business</button></span>' +
       '<span id="swReg" class="hide">Already have an account? <button type="button" class="auth-link" id="tLogin">Sign in</button></span></div>' +
-  '</div><footer class="auth-foot">© ' + new Date().getFullYear() + ' Aahsso</footer></main>';
+    '</form>');
+  const dlg = $('.lp-dlg', ov);
   let reg = false, step = 1, eds = null, edPick = '';
   const err = (m) => { const e = $('#err'); e.textContent = m || ''; e.classList.toggle('hide', !m); };
   const apiBase = () => (window.AAHSSO_CONFIG.api || location.origin).replace(/\/$/, '');
@@ -43,7 +120,7 @@ function renderLogin() {
     ['#fReg', '#fCore'].forEach((s) => $(s).classList.toggle('hide', two)); $('#fEd').classList.toggle('hide', !two);
     $('#aTitle').textContent = two ? 'What do you run?' : 'Create your business';
     $('#aSub').textContent = two ? 'Pick one — we set Aahsso up for it.' : 'Takes a minute. You will be the owner.'; $('#aSub').classList.remove('hide');
-    $('#aForm').classList.toggle('auth-wide', two);
+    dlg.classList.toggle('wide', two); $('#swReg').parentNode.classList.toggle('hide', two);
     $('#go').textContent = two ? 'Create account' : (eds && eds.length > 1 ? 'Continue' : 'Create account');
     if (two) { drawEds(); const f = $('#fEd [data-ed]'); if (f) f.focus(); } else $('[name=businessName]').focus();
   };
@@ -64,7 +141,7 @@ function renderLogin() {
   $('#aForm').onsubmit = (e) => { e.preventDefault(); $('#go').click(); }; // Enter key: same path as clicking (loading state included)
   $('#go').onclick = async (e) => {
     e.preventDefault(); err('');
-    const v = formVals(document.body); const api = (window.AAHSSO_CONFIG.api || location.origin).replace(/\/$/, '');
+    const v = formVals($('#aForm')); const api = apiBase();
     const need = (reg ? [['businessName', 'your business name'], ['firstName', 'your first name'], ['lastName', 'your last name']] : []).concat([['login', 'your email or phone'], ['password', 'your password']]);
     const miss = need.find(([k]) => !String(v[k] || '').trim());
     if (miss) { err('Please enter ' + miss[1] + '.'); if (step === 2) goStep(1); $('[name=' + miss[0] + ']').focus(); return; }
@@ -80,35 +157,30 @@ function renderLogin() {
       if (reg) { try { localStorage.setItem('aahsso-choose-plan', '1'); } catch (e) { } } // a new business goes straight to Choose your plan
       const r = await fetch(api + (reg ? '/api/auth/register' : '/api/auth/login'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(v) });
       const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Something went wrong. Please try again.');
-      localStorage.setItem('aahsso-token', j.token); location.reload();
-      return new Promise(() => { }); // keep the button loading until the page reloads into the app
+      return authDone(j.token); // keep the button loading until the page reloads into the app
     } catch (e2) { err(e2 instanceof TypeError ? 'Cannot reach the server. Check your connection.' : e2.message); }
   };
-  $('[name=login]').focus();
+  if (startReg) sw(true); else $('[name=login]').focus();
 }
 /** "Forgot password" (ask for a link by email) and "Choose a new password" (open from that link). */
 function renderAuthAlt(mode, token, login) {
   const forgot = mode === 'forgot';
   document.title = (forgot ? 'Reset password' : 'New password') + ' · Aahsso';
-  document.body.className = 'auth-body';
-  document.body.innerHTML = '<main class="auth"><div class="auth-in">' +
-    '<div class="auth-brand"><div class="auth-mark" aria-hidden="true">A</div><div class="auth-name">Aahsso</div></div>' +
-    '<form class="auth-card" id="aForm" novalidate>' +
-      '<h1>' + (forgot ? 'Forgot your password?' : 'Choose a new password') + '</h1>' +
+  lpModal('<form class="auth-card" id="aForm" novalidate>' +
+      '<h1 id="aTitle">' + (forgot ? 'Forgot your password?' : 'Choose a new password') + '</h1>' +
       '<p class="auth-sub">' + (forgot ? 'Type the email or phone you sign in with. If your account has an email address, we will send you a link to choose a new password.' : 'At least 6 characters. You will be signed in right after.') + '</p>' +
       '<div class="auth-fields" id="afBody">' + (forgot ? field('Email or phone', inp('login', login || '', 'autocomplete="username" autocapitalize="off" spellcheck="false"'))
         : field('New password', inp('password', '', 'type="password" autocomplete="new-password"')) + field('Type it again', inp('password2', '', 'type="password" autocomplete="new-password"'))) + '</div>' +
       '<div class="auth-err hide" id="err" role="alert"></div><div class="auth-ok hide" id="ok" role="status"></div>' +
       '<button type="submit" class="btn pri lg block auth-go" id="go">' + (forgot ? 'Send me a link' : 'Save and sign in') + '</button>' +
-    '</form>' +
-    '<div class="auth-switch"><button type="button" class="auth-link" id="tBack">Back to sign in</button></div>' +
-  '</div><footer class="auth-foot">© ' + new Date().getFullYear() + ' Aahsso</footer></main>';
+      '<div class="auth-switch"><button type="button" class="auth-link" id="tBack">Back to sign in</button></div>' +
+    '</form>');
   const err = (m) => { const e = $('#err'); e.textContent = m || ''; e.classList.toggle('hide', !m); };
-  $('#tBack').onclick = () => { if (!forgot) history.replaceState(null, '', location.pathname); renderLogin(); };
+  $('#tBack').onclick = () => { if (!forgot) history.replaceState(null, '', location.pathname); openAuth(false); };
   $('#aForm').onsubmit = (e) => { e.preventDefault(); $('#go').click(); };
   $('#go').onclick = async (e) => {
     e.preventDefault(); err('');
-    const v = formVals(document.body); const api = (window.AAHSSO_CONFIG.api || location.origin).replace(/\/$/, '');
+    const v = formVals($('#aForm')); const api = (window.AAHSSO_CONFIG.api || location.origin).replace(/\/$/, '');
     if (forgot && !String(v.login || '').trim()) { err('Please enter your email or phone.'); return $('[name=login]').focus(); }
     if (!forgot && String(v.password || '').length < 6) { err('Use at least 6 characters.'); return $('[name=password]').focus(); }
     if (!forgot && v.password !== v.password2) { err('The two passwords are not the same.'); return $('[name=password2]').focus(); }
@@ -121,8 +193,7 @@ function renderAuthAlt(mode, token, login) {
         const ok = $('#ok'); ok.textContent = 'Check your inbox (and spam folder). If this account has an email address, a link is on its way — it works for 1 hour. No email? Ask the business owner to set a new password for you.'; ok.classList.remove('hide');
         return;
       }
-      localStorage.setItem('aahsso-token', j.token); location.replace(location.pathname);
-      return new Promise(() => { });
+      return authDone(j.token);
     } catch (e2) { err(e2 instanceof TypeError ? 'Cannot reach the server. Check your connection.' : e2.message); }
     $('#go').disabled = false;
   };
