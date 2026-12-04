@@ -34,7 +34,7 @@ const PORT = process.env.PORT || 8080;
 const SECRET = process.env.JWT_SECRET;
 if (!SECRET || SECRET.length < 16) { console.error('Set JWT_SECRET (16+ chars) in .env'); process.exit(1); }
 
-const COLLECTIONS = ['settings', 'products', 'lots', 'shipments', 'customers', 'sales', 'adjustments', 'expenses', 'locations', 'transfers', 'handovers', 'suppliers', 'bills', 'reminders', 'audits', 'assets', 'funders', 'loans', 'capital', 'orders', 'promos', 'staff', 'attendance', 'leaves', 'payroll', 'tills', 'losses', 'claims', 'menu', 'areas', 'tables', 'tabs', 'rorders', 'reservations'];
+const COLLECTIONS = ['settings', 'products', 'lots', 'shipments', 'customers', 'sales', 'adjustments', 'expenses', 'locations', 'transfers', 'handovers', 'suppliers', 'bills', 'reminders', 'audits', 'assets', 'funders', 'loans', 'capital', 'orders', 'promos', 'staff', 'attendance', 'rota', 'leaves', 'payroll', 'tills', 'losses', 'claims', 'menu', 'areas', 'tables', 'tabs', 'rorders', 'reservations'];
 // Which permissions allow writing each collection (any one of them). Permission model lives in compute.js.
 const WRITE_PERMS = {
   settings: ['settings'], products: ['stockEdit', 'purchases'], lots: ['purchases', 'containers'], shipments: ['containers'],
@@ -44,14 +44,14 @@ const WRITE_PERMS = {
   funders: ['capital'], loans: ['capital'], capital: ['capital'], // owners, lenders, loans, starting capital
   orders: ['sell', 'payments'], // online-shop orders: staff confirm / reject them
   promos: ['stockEdit'], // promotions: whoever sets prices
-  staff: ['hr', 'payroll'], payroll: ['payroll'], tills: ['payments', 'handover'],
+  staff: ['hr', 'payroll'], rota: ['hr'], payroll: ['payroll'], tills: ['payments', 'handover'],
   losses: ['lossReport', 'stockEdit'], // staff report losses; a manager approves them (checked below)
   claims: ['suppliers', 'purchases', 'containers', 'stockEdit'], // returns to suppliers and claims: money owed back
   attendance: null, leaves: null, // everyone clocks in and asks for leave for themselves (checked below)
   // Bar & Resto
   menu: ['menu'], areas: ['tables'], tables: ['tables', 'serve', 'bills'], tabs: ['serve', 'bills'], rorders: ['serve', 'bills', 'kds'], reservations: ['reservations'],
 };
-const DELETE_PERMS = { menu: ['menu'], areas: ['tables'], tables: ['tables'], reservations: ['reservations'], products: ['stockEdit'], lots: ['purchases'], shipments: ['containers'], adjustments: ['stockEdit'], expenses: ['expenses'], customers: ['customers'], bills: ['suppliers'], suppliers: ['suppliers'], assets: ['assets'], funders: ['capital'], loans: ['capital'], capital: ['capital'], orders: ['cancel'], promos: ['stockEdit'], staff: ['hr'], attendance: ['hr'], leaves: ['hr'], payroll: ['payroll'] };
+const DELETE_PERMS = { rota: ['hr'], menu: ['menu'], areas: ['tables'], tables: ['tables'], reservations: ['reservations'], products: ['stockEdit'], lots: ['purchases'], shipments: ['containers'], adjustments: ['stockEdit'], expenses: ['expenses'], customers: ['customers'], bills: ['suppliers'], suppliers: ['suppliers'], assets: ['assets'], funders: ['capital'], loans: ['capital'], capital: ['capital'], orders: ['cancel'], promos: ['stockEdit'], staff: ['hr'], attendance: ['hr'], leaves: ['hr'], payroll: ['payroll'] };
 const grp = (n) => String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ','); // 25,000
 const perms = (u) => {
   const f = u.features || {};
@@ -592,6 +592,13 @@ async function clockGate(c, u) {
   const nowIso = now.toISOString(); const working = rows.some((r) => { const st = KC.dayState(r.data, nowIso, S); return st.state === 'in' && (Date.now() - Date.parse(st.since)) < 20 * 3600e3; });
   return working ? null : 'Clock in first — Aahsso is locked until you start work';
 }
+/** the shift someone is planned for on a day (rota entry, else usual shift, else working hours), read from the stored documents */
+async function planFor(c, tid, S, staffId, date) {
+  const rows = (await c.query("SELECT collection, id, data FROM documents WHERE tenant_id=$1 AND ((collection='rota' AND id=$2) OR (collection='staff' AND id=$3))", [tid, KC.rotaId(date, staffId), staffId])).rows;
+  const of = (col) => rows.filter((r) => r.collection === col).map((r) => Object.assign({}, r.data, { id: r.id })); // the id is the row's, not in the data
+  const raw = { rota: of('rota'), staff: of('staff') };
+  return KC.plannedShift(raw, S, staffId, date);
+}
 async function staffRules(c, u, P, col, id, body, old) {
   const me = KC.staffIdOf(u.id); const nowIso = new Date().toISOString(); const no = (status, error) => ({ status, error });
   if (col === 'attendance') {
@@ -627,7 +634,27 @@ async function staffRules(c, u, P, col, id, body, old) {
     if (!P.hr) {
       if (body.staffId !== me) return no(403, 'You can only clock in and out for yourself');
       body.userId = u.id; body.staffName = u.name; body.note = old ? old.note : body.note;
+      // the shift the day is measured against comes from the rota, never from the phone
+      if (old && old.shift !== undefined) { body.shift = old.shift; body.extra = old.extra; }
+      else {
+        const S = await settingsOf(c, u.tenant_id); const plan = await planFor(c, u.tenant_id, S, body.staffId, body.date);
+        body.shift = plan || null; body.extra = !plan;
+        const firstIn = body.events.find((e) => e.t === 'in');
+        if (plan && firstIn && !(before.length)) {
+          // in the venue's time zone (the server's own clock may be in another)
+          const vc = KC.venueClock(S, new Date(firstIn.at)); const hm = (x) => { const [h, m] = String(x).split(':').map(Number); return h * 60 + m; };
+          if (vc) {
+            const at = vc.mins + (vc.date === body.date ? 0 : vc.date > body.date ? 1440 : -1440); const opens = hm(plan.start) - Number(KC.staffRules(S).earlyMin || 0);
+            if (at < opens) { const o = (opens + 1440) % 1440; return no(403, 'Your ' + plan.name + ' shift starts at ' + plan.start + ' — you can clock in from ' + String(Math.floor(o / 60)).padStart(2, '0') + ':' + String(o % 60).padStart(2, '0')); }
+          }
+        }
+      }
     }
+  }
+  if (col === 'rota') {
+    if (!P.hr) return no(403, 'Only managers can plan shifts');
+    if (!body.staffId || !/^\d{4}-\d{2}-\d{2}$/.test(body.date || '') || id !== KC.rotaId(body.date, body.staffId)) return no(400, 'Invalid rota entry');
+    body.shiftId = String(body.shiftId || '').slice(0, 40); body.by = u.name; body.at = nowIso;
   }
   if (col === 'leaves') {
     if (!body.staffId || !body.from || (body.to && body.to < body.from)) return no(400, 'Choose the first and last day');
@@ -742,7 +769,7 @@ app.put('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, res) 
       if (body.status === 'closed' && (!o || o.status !== 'closed')) Object.assign(body, { closedAt: new Date().toISOString(), closedBy: u.name });
     }
     const planErr = await planGuard(c, u, col, body, prev ? prev.data : null); if (planErr) return planErr;
-    if (['attendance', 'leaves', 'tills', 'staff'].includes(col)) { const why = await staffRules(c, u, P, col, id, body, prev ? prev.data : null); if (why) return why; }
+    if (['attendance', 'rota', 'leaves', 'tills', 'staff'].includes(col)) { const why = await staffRules(c, u, P, col, id, body, prev ? prev.data : null); if (why) return why; }
     if (col === 'settings') {
       const old = prev ? prev.data : {};
       if (body.shopSlug === undefined) { if (old.shopSlug) body.shopSlug = old.shopSlug; } // an older copy of the settings doesn't drop the address

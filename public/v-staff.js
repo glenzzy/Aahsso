@@ -36,25 +36,43 @@ const leaveType = (t) => (KC.LEAVE_TYPES.find((x) => x[0] === t) || [t, t])[1];
 const stateBadge = (st, lv) => st.open ? '<span class="badge bad">Did not clock out</span>' : st.state === 'in' ? '<span class="badge ok">Working</span>' : st.state === 'break' ? '<span class="badge warn">On break</span>' : st.state === 'done' ? '<span class="badge">Left</span>' : lv ? '<span class="badge info">On leave</span>' : '<span class="badge">Not in</span>';
 const statChips = (list) => '<div class="st-chips">' + list.map(([l, v, cls]) => '<div class="st-chip' + (cls ? ' ' + cls : '') + '"><div class="st-v">' + v + '</div><div class="st-l">' + l + '</div></div>').join('') + '</div>';
 
+/* ================= shifts ================= */
+/** the shift someone is planned for on a day (rota → usual shift → working hours), or null for a day off */
+const planOn = (sid, d) => KC.plannedShift(K.raw, S(), sid, d);
+/** the shift a day's record is measured against: the one kept on the record at clock-in, else today's plan */
+const planFor = (a, sid, d) => (a && a.shift !== undefined ? a.shift : planOn(sid, d));
+const stOf = (a, sid, d) => KC.dayState(a, nowIso(), S(), planFor(a, sid, d));
+const shTime = (p) => p.start + '–' + p.end;
+const shChip = (p, cls) => p ? '<span class="sh-chip' + (cls ? ' ' + cls : '') + '" style="--c:' + esc(p.color || '#5B6B7A') + '" title="' + esc(p.name + ' ' + shTime(p)) + '"><b>' + esc(p.name) + '</b> <span class="sh-t">' + shTime(p) + '</span></span>' : '<span class="sh-chip off">Day off</span>';
+/** started and not here: "Not in yet" (or "Absent" once the shift is over) */
+function missing(p, d, st, lv) {
+  if (!p || lv || st.firstIn) return '';
+  const T = KC.shiftTimes(d, p); const now = Date.now();
+  if (now > T.end) return 'absent'; if (now > T.start + KC.staffRules(S()).lateGraceMin * 60e3) return 'notin'; return '';
+}
+
 /* ================= clock in / break / back / clock out ================= */
-/** Your record for today — or yesterday's if you are still working past midnight. */
+/** Your record for today — or yesterday's if you are still working past midnight (a night shift, or you forgot to clock out). */
 function myOpenDay() {
   const sid = meStaffId(); const t = todayStr();
-  const td = byId('attendance', attId(t, sid)); if (td) return td;
   const yd = byId('attendance', attId(KC.addDays(t, -1), sid));
-  if (yd) { const st = KC.dayState(yd, null, S()); if (st.state === 'in' || st.state === 'break') return yd; }
-  return null;
+  const ydOn = yd && ['in', 'break'].includes(stOf(yd, sid, yd.date).state);
+  const td = byId('attendance', attId(t, sid));
+  if (ydOn && !(td && (td.events || []).length)) return yd;
+  return td || null;
 }
 const CLOCK_BTN = { in: ['pri', 'Clock in', 'check'], break: ['', 'Start break', 'clock'], back: ['pri', 'Back to work', 'check'], out: ['', 'Clock out', 'back'] };
 function clockCard(compact) {
-  const day = myOpenDay(); const st = KC.dayState(day, nowIso(), S()); const lv = leaveOn(meStaffId(), todayStr());
-  const line = st.state === 'in' ? 'Working since ' + hm(st.since) + ' · ' + dur(st.workedMin) + ' today'
+  const sid = meStaffId(); const day = myOpenDay(); const cd = day ? { date: day.date, plan: planFor(day, sid, day.date) } : KC.clockDayFor(K.raw, S(), sid, nowIso());
+  const st = KC.dayState(day, nowIso(), S(), cd.plan); const lv = leaveOn(sid, todayStr()); const p = st.extra ? null : cd.plan;
+  const pl = p && p.id ? 'Your ' + p.name + ' shift ' + shTime(p) : p ? 'Work hours ' + shTime(p) : '';
+  const line = st.state === 'in' ? 'Working since ' + hm(st.since) + ' · ' + dur(st.workedMin) + (pl ? ' · ' + p.name + ' ends ' + p.end : ' today')
     : st.state === 'break' ? 'On break since ' + hm(st.since) + ' · ' + dur(st.workedMin) + ' worked'
     : st.state === 'done' ? 'Left at ' + hm(st.lastOut) + ' · ' + dur(st.workedMin) + ' worked' + (st.breakMin ? ', ' + dur(st.breakMin) + ' break' : '')
-    : lv ? 'You are on leave today (' + leaveType(lv.type).toLowerCase() + ')' : 'Tap Clock in when you start work';
+    : lv ? 'You are on leave today (' + leaveType(lv.type).toLowerCase() + ')' : pl ? pl + ' · tap Clock in when you start' : 'Day off today · tap Clock in if you are working';
   const title = { off: 'Not clocked in', in: 'Working', break: 'On break', done: 'Clocked out' }[st.state];
   return '<div class="card clock-card' + (compact ? ' compact' : '') + '" id="clockCard"><div class="clock-ic ' + st.state + '">' + ic('clock') + '</div>' +
-    '<div class="grow"><div class="b">' + title + (st.late ? ' <span class="badge warn">Late ' + dur(st.lateMin) + '</span>' : '') + '</div><div class="small muted">' + line + '</div></div>' +
+    '<div class="grow"><div class="b">' + title + (st.late ? ' <span class="badge warn">Late ' + dur(st.lateMin) + '</span>' : '') + (st.early ? ' <span class="badge warn">Left ' + dur(st.earlyMin) + ' early</span>' : '') + (st.extra && st.state !== 'off' ? ' <span class="badge info">Extra day</span>' : '') + '</div><div class="small muted">' + line + '</div></div>' +
     '<div class="clock-btns">' + KC.clockNext(st.state).map((t) => { const [cls, l, i] = CLOCK_BTN[t]; return '<button class="btn ' + cls + '" data-a="clock" data-t="' + t + '">' + ic(i) + l + '</button>'; }).join('') + '</div></div>';
 }
 /** Settings → Clock-in & location */
@@ -71,6 +89,21 @@ function herePos() {
 const myWorkLoc = () => (K.member && K.member.locationId) || K.loc || 'main';
 A.clock = async (el) => {
   const t = el.dataset.t; const sid = meStaffId();
+  let day = myOpenDay(); let plan;
+  if (t === 'in') {
+    const cd = KC.clockDayFor(K.raw, S(), sid, nowIso());
+    if (day && day.date !== cd.date) day = null; // a new day
+    if (!day) day = byId('attendance', attId(cd.date, sid)) || null;
+    plan = cd.plan;
+    if (!day || !(day.events || []).length) {
+      if (plan) {
+        const opens = KC.shiftTimes(cd.date, plan).start - KC.staffRules(S()).earlyMin * 60e3;
+        if (Date.now() < opens && !can('hr')) return toast('Your ' + plan.name + ' shift starts at ' + plan.start + ' — you can clock in from ' + hm(new Date(opens).toISOString()), true);
+      } else if (!leaveOn(sid, cd.date) && !(await confirmBox('You are not on the rota today. Clock in for an extra day?', 'Clock in'))) return;
+      else if (leaveOn(sid, cd.date) && !(await confirmBox('You are on leave today. Clock in anyway?', 'Clock in'))) return;
+    }
+    if (!day) day = { id: attId(cd.date, sid), staffId: sid, userId: K.me.id, staffName: K.me.name || 'Me', date: cd.date, locationId: myWorkLoc(), events: [], shift: plan || null, extra: !plan };
+  }
   let geo = null;
   if (t === 'in' && KC.clockPlace(S(), myWorkLoc())) { // clock in only at work
     el.disabled = true; const prev = el.innerHTML; el.innerHTML = 'Checking your location…';
@@ -79,14 +112,13 @@ A.clock = async (el) => {
     const why = KC.clockWhere(S(), myWorkLoc(), pos); if (why) return toast(why + (pos.acc > 30 ? ' (location accurate to ±' + pos.acc + ' m)' : ''), true);
     geo = Object.assign({}, pos, { dist: Math.round(KC.geoDistance(KC.clockPlace(S(), myWorkLoc()), pos)) });
   }
-  let day = myOpenDay();
-  if (t === 'in' && day && day.date !== todayStr()) day = null; // a new day
   if (t === 'out' && can('payments')) {
     const d0 = day ? day.date : todayStr(); const held = KC.collectedBy(K.raw, K.me.id, d0);
     if (Math.abs(held.total) >= 1 && !byId('handovers', hoId(d0, K.me.id)) && !(await confirmBox('You still hold ' + F(held.total) + ' from today. Hand the till to a colleague, or close your day in Cash handover. Clock out anyway?', 'Clock out anyway'))) return;
   }
   const d = day ? day.date : todayStr();
-  const cur = day || { id: attId(d, sid), staffId: sid, userId: K.me.id, staffName: K.me.name || 'Me', date: d, locationId: myWorkLoc(), events: [] };
+  const cur = day || { id: attId(d, sid), staffId: sid, userId: K.me.id, staffName: K.me.name || 'Me', date: d, locationId: myWorkLoc(), events: [], shift: planOn(sid, d), extra: !planOn(sid, d) };
+  if (cur.shift === undefined) { cur.shift = planOn(sid, d); cur.extra = !cur.shift; }
   const at = nowIso();
   if (await save('attendance', Object.assign({}, cur, { events: (cur.events || []).concat([Object.assign({ t, at }, geo ? { geo } : {})]) }))) {
     setTimeout(() => render(true), 50); // unlock (or lock) the app at once
@@ -95,7 +127,7 @@ A.clock = async (el) => {
 };
 /** the only screen for staff who must clock in first */
 function clockLockView() {
-  const pl = KC.clockPlace(S(), myWorkLoc()); const day = myOpenDay(); const st = KC.dayState(day, nowIso(), S());
+  const pl = KC.clockPlace(S(), myWorkLoc()); const day = myOpenDay(); const st = day ? stOf(day, day.staffId, day.date) : KC.dayState(null, nowIso(), S());
   return '<div class="lock-wrap"><div class="lock-card card"><div class="lock-ic">' + ic('clock') + '</div><h2>' + (st.state === 'break' ? 'You are on a break' : 'Hello ' + esc((K.me.name || '').split(' ')[0] || '') + ', clock in to start') + '</h2>' +
     '<p class="muted">' + (st.state === 'break' ? 'Tap Back to work to use Aahsso again.' : 'Aahsso opens once you have clocked in' + (pl ? ' at <b>' + esc(locName(myWorkLoc())) + '</b> (within ' + pl.radius + ' m).' : '.')) + '</p>' + clockCard() +
     '<div class="row wrap mt" style="justify-content:center"><button class="btn ghost" data-a="go" data-r="profile">' + ic('user', 'sm') + 'My profile</button><button class="btn ghost" data-a="logoutAsk">' + ic('logout', 'sm') + 'Log out</button></div></div></div>';
@@ -110,22 +142,40 @@ VIEWS.staff = {
     if (can('settings') && !Object.keys(S().clockGeo || {}).length) html += '<div class="alert warn mt mb">' + ic('alert', 'sm') + '<div class="grow"><b>Staff can clock in from anywhere.</b> Set the work location so they can clock in only when they are at work.</div><button class="btn sm pri" data-a="goClockSet">Set the location</button></div>';
     else if (can('settings')) html += '<div class="tiny muted mt mb">Clock-in only at work: ' + Object.entries(S().clockGeo).map(([k, g]) => esc(locName(k)) + ' (' + g.radius + ' m)').join(', ') + ' · ' + (S().clockRequired ? 'staff must clock in to use Aahsso' : 'staff can use Aahsso without clocking in') + ' <button class="btn sm ghost" data-a="goClockSet">Change</button></div>';
     if (!can('hr')) return html + myAttendance();
-    const rows = roster().map((f) => { const a = byId('attendance', attId(d, f.id)); return { f, a, st: KC.dayState(a, nowIso(), S()), lv: leaveOn(f.id, d) }; });
-    const inNow = rows.filter((r) => r.st.state === 'in').length, brk = rows.filter((r) => r.st.state === 'break').length, late = rows.filter((r) => r.st.late).length, off = rows.filter((r) => r.lv).length;
-    html += '<div class="row wrap between mb mt2"><h2>' + (d === todayStr() ? 'Team today' : 'Team · ' + fmtDate(d)) + '</h2><div class="row wrap"><input type="date" class="inp" style="width:auto" value="' + d + '" max="' + todayStr() + '" data-c="attDate"><button class="btn" data-a="attAdd">' + ic('edit') + 'Correct or record time</button></div></div>' +
-      (d === todayStr() ? statChips([['Working', inNow, 'ok'], ['On break', brk, brk ? 'warn' : ''], ['Late', late, late ? 'warn' : ''], ['On leave', off]]) : '') +
+    const tab = K.ui.attTab || 'today';
+    html += '<div class="seg mt2" role="tablist">' + [['today', 'Today'], ['rota', 'Shifts & rota'], ['month', 'Month']].map(([k, l]) => '<button data-a="attTab" data-v="' + k + '" class="' + (tab === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div>';
+    if (tab === 'rota') return html + rotaView();
+    if (tab === 'month') return html + attMonthView();
+    const td = d === todayStr();
+    const rows = roster().map((f) => {
+      let a = byId('attendance', attId(d, f.id)); let ad = d;
+      if (td && !(a && (a.events || []).length)) { const y = byId('attendance', attId(KC.addDays(d, -1), f.id)); if (y && ['in', 'break'].includes(stOf(y, f.id, y.date).state)) { a = y; ad = y.date; } } // still on last night's shift
+      const p = planFor(a, f.id, ad); const st = KC.dayState(a, nowIso(), S(), p); const lv = leaveOn(f.id, d);
+      return { f, a, ad, p: st.extra ? null : p, st, lv, miss: td || d < todayStr() ? missing(p, ad, st, lv) : '' };
+    });
+    const inNow = rows.filter((r) => r.st.state === 'in').length, brk = rows.filter((r) => r.st.state === 'break').length, late = rows.filter((r) => r.st.late).length, off = rows.filter((r) => r.lv).length, notin = rows.filter((r) => r.miss === 'notin').length;
+    html += '<div class="row wrap between mb mt2"><h2>' + (td ? 'Team today' : 'Team · ' + fmtDate(d)) + '</h2><div class="row wrap"><input type="date" class="inp" style="width:auto" value="' + d + '" max="' + todayStr() + '" data-c="attDate"><button class="btn" data-a="attAdd">' + ic('edit') + 'Correct or record time</button></div></div>' +
+      (td ? statChips([['Working', inNow, 'ok'], ['On break', brk, brk ? 'warn' : ''], ['Late', late, late ? 'warn' : ''], ['Not in yet', notin, notin ? 'bad' : ''], ['On leave', off]]) : '') +
       '<div class="mb">' + dataTable({
         id: 'attBoard', rows, noun: 'person', empty: 'No staff yet. People with a login appear here; add others in <b>Employees</b>.',
-        rowAttr: (r) => ' data-a="attEdit" data-s="' + r.f.id + '" data-d="' + d + '"',
+        rowAttr: (r) => ' data-a="attEdit" data-s="' + r.f.id + '" data-d="' + r.ad + '"',
         cols: [
           { k: 'name', label: 'Name', core: true, v: (r) => r.f.name },
-          { k: 'st', label: 'Status', core: true, v: (r) => r.st.state, html: (r) => stateBadge(r.st, r.lv) },
-          { k: 'in', label: 'Arrived', core: true, v: (r) => r.st.firstIn || '', html: (r) => r.st.firstIn ? hm(r.st.firstIn) + (r.st.late ? ' <span class="tiny late-t">+' + dur(r.st.lateMin) + '</span>' : '') : '—' },
-          { k: 'out', label: 'Left', core: true, v: (r) => r.st.lastOut || '', html: (r) => hm(r.st.lastOut) },
+          { k: 'sh', label: 'Shift', core: true, v: (r) => r.p ? r.p.start + r.p.name : '', html: (r) => r.st.extra && r.st.state !== 'off' ? '<span class="sh-chip off">Extra day</span>' : r.lv && !r.st.firstIn ? '<span class="sh-chip off">Leave</span>' : shChip(r.p) },
+          { k: 'st', label: 'Status', core: true, v: (r) => r.miss || r.st.state, html: (r) => r.miss === 'absent' ? '<span class="badge bad">Absent</span>' : r.miss === 'notin' ? '<span class="badge bad">Not in yet</span>' : stateBadge(r.st, r.lv) },
+          { k: 'in', label: 'Arrived', core: true, v: (r) => r.st.firstIn || '', html: (r) => r.st.firstIn ? hm(r.st.firstIn) + (r.st.late ? ' <span class="tiny late-t">+' + dur(r.st.lateMin) + ' late</span>' : '') : '—' },
+          { k: 'out', label: 'Left', core: true, v: (r) => r.st.lastOut || '', html: (r) => r.st.lastOut ? hm(r.st.lastOut) + (r.st.early ? ' <span class="tiny late-t">' + dur(r.st.earlyMin) + ' early</span>' : '') : '—' },
           { k: 'brk', label: 'Breaks', v: (r) => r.st.breakMin, html: (r) => r.st.breaks ? dur(r.st.breakMin) + ' (' + r.st.breaks + ')' : '—' },
           { k: 'wk', label: 'Worked', core: true, num: true, v: (r) => r.st.workedMin, html: (r) => r.st.workedMin ? dur(r.st.workedMin) : '—' },
-          { k: 'ed', label: 'Note', v: (r) => r.a ? [r.a.editedBy ? 'corrected by ' + r.a.editedBy : '', (r.a.events || []).some((e) => e.syncedAt || e.fixed) ? 'sent late (offline)' : '', r.a.note || ''].filter(Boolean).join(' · ') : '', cls: 'mut' },
+          { k: 'ot', label: 'Overtime', num: true, v: (r) => r.st.overtimeMin, html: (r) => r.st.overtimeMin ? dur(r.st.overtimeMin) : '—' },
+          { k: 'ed', label: 'Note', v: (r) => r.a ? [r.ad !== d ? 'shift began ' + fmtDate(r.ad) : '', r.a.editedBy ? 'corrected by ' + r.a.editedBy : '', (r.a.events || []).some((e) => e.syncedAt || e.fixed) ? 'sent late (offline)' : '', r.a.note || ''].filter(Boolean).join(' · ') : '', cls: 'mut' },
         ] }) + '</div>';
+    return html;
+  },
+};
+A.attTab = (el) => { K.ui.attTab = el.dataset.v; render(true); };
+function attMonthView() {
+    let html = '';
     const m = K.ui.attMonth || monthStr();
     const ms = roster().map((f) => ({ f, x: KC.staffMonth(K.raw, f, m, S(), nowIso()) }));
     html += '<div class="row wrap between mb mt2"><h2>Month · ' + monthLabel(m) + '</h2><input type="month" class="inp" style="width:auto" value="' + m + '" max="' + monthStr() + '" data-c="attMonth"></div>' +
@@ -135,14 +185,76 @@ VIEWS.staff = {
           { k: 'name', label: 'Name', core: true, v: (r) => r.f.name },
           { k: 'wd', label: 'Days worked', core: true, num: true, v: (r) => r.x.worked, html: (r) => r.x.worked + ' / ' + r.x.scheduled },
           { k: 'h', label: 'Hours', core: true, num: true, v: (r) => r.x.hours },
-          { k: 'late', label: 'Late', core: true, num: true, v: (r) => r.x.late, html: (r) => r.x.late ? '<span class="late-t">' + r.x.late + '</span>' : '0' },
+          { k: 'late', label: 'Late', core: true, num: true, v: (r) => r.x.late, html: (r) => r.x.late ? '<span class="late-t" title="' + dur(r.x.lateMin) + ' late in all">' + r.x.late + '</span>' : '0' },
+          { k: 'early', label: 'Left early', num: true, v: (r) => r.x.early, html: (r) => r.x.early ? '<span class="late-t">' + r.x.early + '</span>' : '0' },
+          { k: 'ex', label: 'Extra days', num: true, v: (r) => r.x.extra },
           { k: 'ab', label: 'Absent', core: true, num: true, v: (r) => r.x.absent, html: (r) => r.x.tracked || r.x.absent < r.x.scheduled ? (r.x.absent ? '<span class="bad-t">' + r.x.absent + '</span>' : '0') : '<span class="faint" title="Never clocked in this month">—</span>' },
           { k: 'lv', label: 'Leave days', num: true, v: (r) => r.x.paidLeave + r.x.unpaidLeave },
           { k: 'ot', label: 'Overtime (h)', num: true, v: (r) => r.x.overtimeH },
           { k: 'op', label: 'No clock-out', num: true, v: (r) => r.x.open },
         ] });
     return html;
-  },
+}
+
+/* ================= SHIFTS & ROTA (who works which shift, week by week) ================= */
+const DOW_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+function rotaView() {
+  const wk = K.ui.rotaWeek || KC.weekOf(todayStr()); const days = [0, 1, 2, 3, 4, 5, 6].map((i) => KC.addDays(wk, i)); const list = KC.shiftsOf(S());
+  const people = roster();
+  const cell = (f, d) => {
+    const r = byId('rota', KC.rotaId(d, f.id)); const p = planOn(f.id, d); const lv = leaveOn(f.id, d);
+    const inner = lv ? '<span class="sh-chip off">Leave</span>' : shChip(p, r ? '' : 'usual');
+    return '<td class="rota-c' + (d === todayStr() ? ' today' : '') + '"><button type="button" class="rota-btn" data-a="rotaCell" data-s="' + f.id + '" data-d="' + d + '" aria-label="' + esc(f.name + ', ' + fmtDate(d)) + '">' + inner + '</button></td>';
+  };
+  const hours = (f) => Math.round(days.reduce((s, d) => { const p = planOn(f.id, d); return s + (p && !leaveOn(f.id, d) ? p.paidMin : 0); }, 0) / 6) / 10;
+  return '<div class="row wrap between mb mt2"><h2>Week of ' + fmtDate(wk) + '</h2><div class="row wrap">' +
+      '<button class="btn sm" data-a="rotaWk" data-n="-7" aria-label="Previous week">' + ic('back', 'sm') + '</button><button class="btn sm" data-a="rotaWk" data-n="0">This week</button><button class="btn sm" data-a="rotaWk" data-n="7" aria-label="Next week">' + ic('chev', 'sm') + '</button>' +
+      '<button class="btn sm" data-a="rotaCopy">' + ic('copy', 'sm') + 'Copy last week</button></div></div>' +
+    '<div class="row wrap mb sh-legend">' + list.map((s) => shChip(planOf0(s))).join('') + (can('settings') ? '<button class="btn sm ghost" data-a="goShiftSet">' + ic('edit', 'sm') + 'Edit shifts</button>' : '') + '</div>' +
+    (people.length ? '<div class="card tw rota-wrap"><table class="t rota"><thead><tr><th>Name</th>' + days.map((d) => '<th class="' + (d === todayStr() ? 'today' : '') + '">' + DOW_SHORT[KC.dowOf(d)] + ' ' + Number(d.slice(8)) + '</th>').join('') + '<th class="r">Hours</th></tr></thead><tbody>' +
+      people.map((f) => '<tr><td class="b">' + esc(f.name) + '</td>' + days.map((d) => cell(f, d)).join('') + '<td class="r">' + hours(f) + '</td></tr>').join('') + '</tbody></table></div>' : '<div class="empty muted">No staff yet. Add people in <b>Employees</b>.</div>') +
+    '<p class="hint mt">Tap a day to change someone\'s shift. Faded shifts come from the person\'s usual shift (set it in <b>Employees</b>); bold ones were planned here. Lateness, early leaving, overtime and absences follow this plan.</p>';
+}
+const planOf0 = (s) => KC.planOf(s, 'rota');
+A.rotaWk = (el) => { const n = Number(el.dataset.n); K.ui.rotaWeek = n ? KC.addDays(K.ui.rotaWeek || KC.weekOf(todayStr()), n) : KC.weekOf(todayStr()); render(true); };
+A.goShiftSet = () => { go('settings'); setTimeout(() => A.setGo({ dataset: { v: 'staff' } }), 350); };
+/** after the plan for a day changes, a day already started is measured against the new shift */
+async function syncAttShift(sid, d) {
+  const a = byId('attendance', attId(d, sid)); if (!a) return;
+  const p = planOn(sid, d); await save('attendance', Object.assign({}, a, { shift: p || null, extra: !p, editedBy: K.me.name || 'Manager', editedAt: nowIso(), note: a.note || 'shift changed' }));
+}
+async function setRota(sid, d, shiftId) {
+  const id = KC.rotaId(d, sid);
+  if (shiftId === null) { if (byId('rota', id)) await remove('rota', id); }
+  else if (!(await save('rota', { id, staffId: sid, staffName: staffName(sid), date: d, shiftId, shiftName: shiftId ? (KC.shiftsOf(S()).find((s) => s.id === shiftId) || {}).name || '' : '' }))) return false;
+  await syncAttShift(sid, d); return true;
+}
+A.rotaCell = (el) => {
+  const sid = el.dataset.s, d = el.dataset.d; const r = byId('rota', KC.rotaId(d, sid)); const cur = planOn(sid, d); const list = KC.shiftsOf(S());
+  const usual = (() => { const keep = K.raw.rota; K.raw.rota = keep.filter((x) => x.id !== KC.rotaId(d, sid)); const p = planOn(sid, d); K.raw.rota = keep; return p; })();
+  const sh = openSheet({ title: staffName(sid) + ' · ' + DOW_SHORT[KC.dowOf(d)] + ' ' + fmtDate(d), body: '', foot: '<button class="btn grow" data-a="sheetClose">Cancel</button>' });
+  const opt = (v, label, sub, on) => '<button type="button" class="opt-row' + (on ? ' on' : '') + '" data-rv="' + esc(v) + '"><span class="grow">' + label + '</span><span class="tiny muted">' + sub + '</span></button>';
+  setSheetBody(sh, '<div class="col">' +
+    (leaveOn(sid, d) ? '<div class="alert info">' + ic('info', 'sm') + 'On leave this day (' + esc(leaveType(leaveOn(sid, d).type).toLowerCase()) + ').</div>' : '') +
+    list.map((s) => opt(s.id, shChip(planOf0(s)), dur(planOf0(s).paidMin) + ' paid', r && cur && cur.id === s.id)).join('') +
+    opt('', '<span class="sh-chip off">Day off</span>', '', r && !r.shiftId) +
+    (r ? opt('__usual', 'Back to usual', usual ? esc(usual.name + ' ' + shTime(usual)) : 'Day off', false) : '') +
+    '<label class="toggle"><input type="checkbox" id="rotaWeek">Same for every day this week</label></div>');
+  sh.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-rv]'); if (!b) return;
+    const v = b.dataset.rv; const all = $('#rotaWeek', sh).checked; const wk = KC.weekOf(d);
+    const dates = all ? [0, 1, 2, 3, 4, 5, 6].map((i) => KC.addDays(wk, i)) : [d];
+    for (const x of dates) if ((await setRota(sid, x, v === '__usual' ? null : v)) === false) return;
+    closeSheet(); scheduleRender(); toast(all ? 'Week planned' : 'Shift saved');
+  });
+};
+A.rotaCopy = async () => {
+  const wk = K.ui.rotaWeek || KC.weekOf(todayStr()); const prev = KC.addDays(wk, -7); const end = KC.addDays(wk, -1);
+  const src = K.raw.rota.filter((r) => r.date >= prev && r.date <= end);
+  if (!src.length) return toast('Nothing was planned by hand last week — everyone is on their usual shift', true);
+  if (!(await confirmBox('Copy ' + src.length + ' planned shift' + (src.length === 1 ? '' : 's') + ' from last week to the week of ' + fmtDate(wk) + '? Days already planned this week are replaced.', 'Copy'))) return;
+  for (const r of src) if ((await setRota(r.staffId, KC.addDays(r.date, 7), r.shiftId || '')) === false) return;
+  scheduleRender(); toast('Last week copied');
 };
 CH.attDate = (el) => { K.ui.attDate = el.value || todayStr(); render(true); };
 CH.attMonth = (el) => { K.ui.attMonth = el.value || monthStr(); render(true); };
@@ -150,15 +262,18 @@ function myAttendance() {
   const sid = meStaffId(); const me = byId('staff', sid) || { id: sid };
   const x = KC.staffMonth(K.raw, me, monthStr(), S(), nowIso());
   const days = K.raw.attendance.filter((a) => a.staffId === sid).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 31);
-  return '<h2 class="mb mt2">My month · ' + monthLabel(monthStr()) + '</h2>' + statChips([['Days worked', x.worked], ['Hours', x.hours], ['Late arrivals', x.late, x.late ? 'warn' : ''], ['Overtime (h)', x.overtimeH]]) +
+  const next = [0, 1, 2, 3, 4, 5, 6].map((i) => KC.addDays(todayStr(), i));
+  return '<h2 class="mb mt2">My shifts · next 7 days</h2><div class="my-shifts">' + next.map((d) => { const lv = leaveOn(sid, d); return '<div class="my-sh' + (d === todayStr() ? ' today' : '') + '"><div class="tiny muted">' + (d === todayStr() ? 'Today' : DOW_SHORT[KC.dowOf(d)] + ' ' + Number(d.slice(8))) + '</div>' + (lv ? '<span class="sh-chip off">Leave</span>' : shChip(planOn(sid, d))) + '</div>'; }).join('') + '</div>' +
+    '<h2 class="mb mt2">My month · ' + monthLabel(monthStr()) + '</h2>' + statChips([['Days worked', x.worked], ['Hours', x.hours], ['Late arrivals', x.late, x.late ? 'warn' : ''], ['Left early', x.early, x.early ? 'warn' : ''], ['Overtime (h)', x.overtimeH]]) +
     '<div class="mt">' + dataTable({
       id: 'myAtt', rows: days, noun: 'day', empty: 'No clock-ins yet.',
       cols: [
         { k: 'd', label: 'Day', core: true, v: (a) => a.date, html: (a) => fmtDate(a.date) },
-        { k: 'in', label: 'Arrived', core: true, v: (a) => KC.dayState(a, nowIso(), S()).firstIn || '', html: (a) => { const s = KC.dayState(a, nowIso(), S()); return hm(s.firstIn) + (s.late ? ' <span class="tiny late-t">late</span>' : ''); } },
-        { k: 'out', label: 'Left', core: true, v: (a) => KC.dayState(a, nowIso(), S()).lastOut || '', html: (a) => hm(KC.dayState(a, nowIso(), S()).lastOut) },
-        { k: 'b', label: 'Breaks', v: (a) => KC.dayState(a, nowIso(), S()).breakMin, html: (a) => dur(KC.dayState(a, nowIso(), S()).breakMin) },
-        { k: 'w', label: 'Worked', core: true, num: true, v: (a) => KC.dayState(a, nowIso(), S()).workedMin, html: (a) => dur(KC.dayState(a, nowIso(), S()).workedMin) },
+        { k: 'sh', label: 'Shift', v: (a) => (a.shift && a.shift.name) || '', html: (a) => a.extra ? '<span class="sh-chip off">Extra day</span>' : shChip(planFor(a, sid, a.date)) },
+        { k: 'in', label: 'Arrived', core: true, v: (a) => stOf(a, sid, a.date).firstIn || '', html: (a) => { const s = stOf(a, sid, a.date); return hm(s.firstIn) + (s.late ? ' <span class="tiny late-t">+' + dur(s.lateMin) + ' late</span>' : ''); } },
+        { k: 'out', label: 'Left', core: true, v: (a) => stOf(a, sid, a.date).lastOut || '', html: (a) => { const s = stOf(a, sid, a.date); return hm(s.lastOut) + (s.early ? ' <span class="tiny late-t">' + dur(s.earlyMin) + ' early</span>' : ''); } },
+        { k: 'b', label: 'Breaks', v: (a) => stOf(a, sid, a.date).breakMin, html: (a) => dur(stOf(a, sid, a.date).breakMin) },
+        { k: 'w', label: 'Worked', core: true, num: true, v: (a) => stOf(a, sid, a.date).workedMin, html: (a) => dur(stOf(a, sid, a.date).workedMin) },
       ] }) + '</div><p class="hint mt">A time is wrong? Ask your manager to correct it.</p>';
 }
 /* a manager corrects a day, or records time for someone without a login */
@@ -169,13 +284,17 @@ function attSheet(sid0, d0) {
   let ev = ((rec() || {}).events || []).slice().sort((a, b) => String(a.at).localeCompare(String(b.at))).map((e) => ({ t: e.t, time: hm(e.at) }));
   const sh = openSheet({ title: sid ? staffName(sid) + ' · ' + fmtDate(d) : 'Correct or record time', body: '',
     foot: (rec() ? '<button class="btn danger" id="atDel" title="Delete this day">' + ic('trash') + '</button>' : '') + '<button class="btn grow" data-a="sheetClose">Cancel</button><button class="btn pri grow" id="atSave">Save</button>' });
+  const plan = () => (sid ? planFor(rec(), sid, d) : null);
+  /** typed times → moments; on an overnight shift a time earlier than the one before it is the next morning */
+  const toEvents = () => { const p = plan(); const night = p && KC.isOvernight(p); let day = d, prev = -1; return ev.filter((e) => e.time).map((e) => { const m = Number(e.time.slice(0, 2)) * 60 + Number(e.time.slice(3, 5)); if (night && prev >= 0 && m < prev) day = KC.addDays(day, 1); prev = m; return { t: e.t, at: new Date(day + 'T' + e.time).toISOString() }; }); };
   const draw = () => {
-    const a = rec(); const preview = KC.dayState({ date: d, events: ev.filter((e) => e.time).map((e) => ({ t: e.t, at: new Date(d + 'T' + e.time).toISOString() })) }, null, S());
+    const a = rec(); const p = plan(); const preview = KC.dayState({ date: d, events: toEvents(), shift: a && a.shift !== undefined ? a.shift : p, extra: a ? a.extra : !p }, null, S());
     setSheetBody(sh, '<div class="col">' + (!sid0 ? '<div class="grid2">' + field('Who', sel('atWho', [['', 'Choose…']].concat(roster().map((f) => [f.id, f.name])), sid || '', 'id="atWho"')) + field('Day', '<input type="date" class="inp" id="atDay" value="' + d + '" max="' + todayStr() + '">') + '</div>' : '') +
+      (sid ? '<div class="row between small"><span class="muted">Shift</span>' + (a && a.extra ? '<span class="sh-chip off">Extra day</span>' : shChip(p)) + '</div>' + (p && KC.isOvernight(p) ? '<div class="tiny muted">Overnight shift: times after midnight count on the next morning.</div>' : '') : '') +
       (a && a.editedBy ? '<div class="tiny muted">Last corrected by ' + esc(a.editedBy) + ' · ' + esc(fmtDT(a.editedAt)) + '</div>' : '') +
       '<div class="at-rows">' + (ev.length ? ev.map((e, i) => '<div class="at-row"><select class="inp" data-ati="' + i + '" data-k="t">' + Object.entries(KC.CLOCK).map(([k, l]) => '<option value="' + k + '"' + (k === e.t ? ' selected' : '') + '>' + l + '</option>').join('') + '</select><input type="time" class="inp" data-ati="' + i + '" data-k="time" value="' + esc(e.time) + '"><button type="button" class="btn ghost sm" data-atrm="' + i + '" aria-label="Remove">' + ic('x', 'sm') + '</button></div>').join('') : '<div class="muted small">No times recorded for this day.</div>') + '</div>' +
       '<div class="row wrap">' + [['in', 'Arrived'], ['break', 'Break'], ['back', 'Back'], ['out', 'Left']].map(([t, l]) => '<button type="button" class="btn sm" data-atadd="' + t + '">' + ic('plus', 'sm') + l + '</button>').join('') + '</div>' +
-      '<div class="card pad small"><div class="row between"><span>Worked</span><b>' + dur(preview.workedMin) + '</b></div><div class="row between"><span>Breaks</span><span>' + dur(preview.breakMin) + '</span></div>' + (preview.late ? '<div class="row between"><span>Late</span><span class="late-t">' + dur(preview.lateMin) + '</span></div>' : '') + '</div>' +
+      '<div class="card pad small"><div class="row between"><span>Worked</span><b>' + dur(preview.workedMin) + '</b></div><div class="row between"><span>Breaks</span><span>' + dur(preview.breakMin) + '</span></div>' + (preview.late ? '<div class="row between"><span>Late</span><span class="late-t">' + dur(preview.lateMin) + '</span></div>' : '') + (preview.early ? '<div class="row between"><span>Left early</span><span class="late-t">' + dur(preview.earlyMin) + '</span></div>' : '') + (preview.overtimeMin ? '<div class="row between"><span>Overtime</span><span>' + dur(preview.overtimeMin) + '</span></div>' : '') + '</div>' +
       field('Why it was corrected (optional)', inp('atNote', (a && a.note) || '', 'placeholder="e.g. forgot to clock out, phone was off"')) + '</div>');
   };
   draw();
@@ -185,15 +304,15 @@ function attSheet(sid0, d0) {
   });
   sh.addEventListener('click', (e) => {
     const add = e.target.closest('[data-atadd]'); const rm = e.target.closest('[data-atrm]');
-    if (add) { const last = ev.length ? ev[ev.length - 1].time : ''; ev.push({ t: add.dataset.atadd, time: add.dataset.atadd === 'in' && !last ? S().staffRules?.workStart || '08:00' : last }); draw(); }
+    if (add) { const last = ev.length ? ev[ev.length - 1].time : ''; ev.push({ t: add.dataset.atadd, time: add.dataset.atadd === 'in' && !last ? (plan() || {}).start || KC.staffRules(S()).workStart : last || (add.dataset.atadd === 'out' && plan() ? plan().end : '') }); draw(); }
     if (rm) { ev.splice(Number(rm.dataset.atrm), 1); draw(); }
   });
   $('#atSave', sh).onclick = async () => {
     if (!sid) return toast('Choose who', true);
     if (ev.some((e) => !e.time)) return toast('Fill in every time', true);
     const f = staffFile(sid) || {}; const a = rec();
-    const events = ev.map((e) => ({ t: e.t, at: new Date(d + 'T' + e.time).toISOString() })).sort((x, y) => x.at.localeCompare(y.at));
-    const doc = Object.assign({ id: attId(d, sid), staffId: sid, userId: f.userId || '', staffName: f.name || staffName(sid), date: d, locationId: f.locationId || K.loc }, a || {}, { events, note: formVals(sh).atNote, editedBy: K.me.name || 'Manager', editedAt: nowIso() });
+    const events = toEvents().sort((x, y) => x.at.localeCompare(y.at)); const p = plan();
+    const doc = Object.assign({ id: attId(d, sid), staffId: sid, userId: f.userId || '', staffName: f.name || staffName(sid), date: d, locationId: f.locationId || K.loc, shift: p || null, extra: !p }, a || {}, { events, note: formVals(sh).atNote, editedBy: K.me.name || 'Manager', editedAt: nowIso() });
     if (await save('attendance', doc)) { closeSheet(); scheduleRender(); toast('Time saved'); }
   };
   if ($('#atDel', sh)) $('#atDel', sh).onclick = async () => { if (await confirmBox('Delete all times for ' + staffName(sid) + ' on ' + fmtDate(d) + '?', 'Delete', true)) { await remove('attendance', attId(d, sid)); closeSheet(); scheduleRender(); } };
@@ -325,6 +444,10 @@ function empSheet(f0) {
       '<div class="grid2" id="pEveryW">' + everyHtml(p.type) + '<span></span></div>' +
       '<div class="grid2">' + field('Hours in a normal day', inp('pHours', p.hoursPerDay || '', 'inputmode="decimal" placeholder="' + R.hoursPerDay + '"')) + field('Overtime pay rate', inp('pOtRate', p.overtimeRate || '', 'inputmode="decimal" placeholder="× ' + R.overtimeRate + '"')) + '</div>' +
       '<label class="toggle"><input type="checkbox" name="pOt"' + (p.overtime ? ' checked' : '') + '>Pay overtime (hours beyond a normal day)</label></div>' : '') +
+    (() => { const us = f.shift || {}; const days = Array.isArray(us.days) && us.days.length ? us.days.map(Number) : R.workWeek;
+      return '<div class="card pad"><h3 class="mb">Usual shift</h3>' + field('Shift', sel('eShift', [['', 'Business working hours (' + R.workStart + '–' + R.workEnd + ')']].concat(KC.shiftsOf(S()).map((s) => [s.id, s.name + ' · ' + s.start + '–' + s.end])), us.id || '')) +
+        '<div class="tiny muted mb">On these days</div><div class="row wrap">' + [1, 2, 3, 4, 5, 6, 0].map((i) => '<label class="toggle"><input type="checkbox" name="eSd' + i + '"' + (days.includes(i) ? ' checked' : '') + '>' + DOW_SHORT[i] + '</label>').join('') + '</div>' +
+        '<div class="hint mt">Change single days in Attendance → Shifts &amp; rota.</div></div>'; })() +
     field('Paid vacation days per year', inp('eLeave', f.leavePerYear || '', 'inputmode="decimal" placeholder="' + R.leavePerYear + ' (business default)"')) +
     field('Notes', inp('eNotes', f.notes || '')) +
     (!(f._new && f._manual) ? '<label class="toggle"><input type="checkbox" name="eActive"' + (f.active === false ? '' : ' checked') + '>Still works here</label>' : '') + '</div>');
@@ -334,6 +457,9 @@ function empSheet(f0) {
     if (!name) return toast('Type a name', true);
     const doc = Object.assign({}, f, { name, title: v.eTitle, phone: v.ePhone, startDate: v.eStart, locationId: v.eLoc || f.locationId || 'main', leavePerYear: v.eLeave === '' ? null : num(v.eLeave), notes: v.eNotes, active: v.eActive === undefined ? true : v.eActive });
     if (can('payroll')) doc.pay = { type: v.pType, every: v.pType === 'weekly' ? 'week' : v.pType === 'monthly' ? 'month' : v.pEvery || 'month', rate: num(v.pRate), hoursPerDay: v.pHours === '' ? null : num(v.pHours), overtime: !!v.pOt, overtimeRate: v.pOtRate === '' ? null : num(v.pOtRate.replace(/[^\d.]/g, '')) };
+    const sdays = [0, 1, 2, 3, 4, 5, 6].filter((i) => v['eSd' + i]);
+    if (v.eShift && !sdays.length) return toast('Choose the days of their usual shift', true);
+    doc.shift = v.eShift ? { id: v.eShift, days: sdays } : null;
     delete doc._new; delete doc._manual;
     if (await save('staff', doc)) { closeSheet(); scheduleRender(); toast('Saved'); }
   };

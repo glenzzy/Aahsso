@@ -409,8 +409,34 @@ function staffRulesCard() {
     '<h3>Working days</h3><div class="wd-row">' + [1, 2, 3, 4, 5, 6, 0].map((d) => '<label class="wd"><input type="checkbox" name="srD' + d + '"' + (R.workWeek.includes(d) ? ' checked' : '') + '><span>' + DN[d] + '</span></label>').join('') + '</div>' +
     '<div class="set-grid mt">' + sf('Work starts', '<input class="inp" type="time" name="srStart" value="' + esc(R.workStart) + '">', 'Clocking in later than this counts as late.') + sf('Work ends', '<input class="inp" type="time" name="srEnd" value="' + esc(R.workEnd) + '">') +
     sf('Late after', unitIn('srGrace', R.lateGraceMin, 'min', 'inputmode="numeric"'), 'Minutes of grace before someone is marked late.') + sf('Normal working day', unitIn('srHours', R.hoursPerDay, 'hours', 'inputmode="decimal"'), 'Hours beyond this are overtime.') +
-    sf('Overtime pay', unitIn('srOT', R.overtimeRate, '× normal', 'inputmode="decimal"'), 'Only for people whose file says overtime is paid.') + sf('Paid vacation per year', unitIn('srLeave', R.leavePerYear, 'days', 'inputmode="decimal"'), 'Can be changed per person in Employees.') + '</div>' +
+    sf('Overtime pay', unitIn('srOT', R.overtimeRate, '× normal', 'inputmode="decimal"'), 'Only for people whose file says overtime is paid.') + sf('Paid vacation per year', unitIn('srLeave', R.leavePerYear, 'days', 'inputmode="decimal"'), 'Can be changed per person in Employees.') +
+    sf('Clock in early', unitIn('srEarly', R.earlyMin, 'min', 'inputmode="numeric"'), 'How long before their shift starts staff can clock in.') + '</div>' +
+    '<h3 class="mt2">Shifts</h3><p class="hint">Give each person a usual shift in Employees, and change single days in Attendance → Shifts &amp; rota. Lateness, leaving early and overtime are measured against the shift. A shift that ends before it starts (22:00–06:00) runs overnight.</p>' +
+    '<div id="shList" class="col">' + KC.shiftsOf(S()).map((s, i) => shiftRow(s, i)).join('') + '</div>' +
+    '<button type="button" class="btn sm mt" data-a="shAdd">' + ic('plus', 'sm') + 'Add a shift</button>' +
     '<button type="button" class="btn pri lg block mt2" data-a="saveSettings">' + ic('check') + 'Save settings</button>');
+}
+const SHIFT_COLORS = ['#E8A33D', '#2F6FB3', '#7A4FB5', '#14202E', '#0D5C63', '#C2410C', '#2E7D32', '#B83280'];
+function shiftRow(s, i) {
+  s = s || {}; const id = s.id || uid('sh_');
+  return '<div class="sh-row" data-shrow="' + esc(id) + '"><input type="color" class="sh-col" value="' + esc(s.color || SHIFT_COLORS[i % SHIFT_COLORS.length]) + '" aria-label="Colour" data-shk="color">' +
+    '<input class="inp sh-name" data-shk="name" value="' + esc(s.name || '') + '" placeholder="Name, e.g. Morning" aria-label="Shift name" maxlength="30">' +
+    '<input class="inp" type="time" data-shk="start" value="' + esc(s.start || '08:00') + '" aria-label="Starts">' +
+    '<span class="muted">–</span><input class="inp" type="time" data-shk="end" value="' + esc(s.end || '16:00') + '" aria-label="Ends">' +
+    unitIn('shB_' + id, s.breakMin ?? 30, 'min break', 'inputmode="numeric" data-shk="breakMin" aria-label="Unpaid break"') +
+    '<button type="button" class="btn ghost sm" data-a="shDel" aria-label="Delete shift">' + ic('trash', 'sm') + '</button></div>';
+}
+A.shAdd = () => { $('#shList').insertAdjacentHTML('beforeend', shiftRow(null, $$('#shList [data-shrow]').length)); $$('#shList [data-shk="name"]').pop().focus(); setDirty(); };
+A.shDel = async (el) => {
+  const row = el.closest('[data-shrow]'); const id = row.dataset.shrow;
+  const days = K.raw.rota.filter((r) => r.shiftId === id && r.date >= todayStr()).length; const ppl = (K.raw.staff || []).filter((f) => f.shift && f.shift.id === id).length;
+  if ((days || ppl) && !(await confirmBox('This shift is in use' + (ppl ? ' — the usual shift of ' + ppl + (ppl === 1 ? ' person' : ' people') : '') + (days ? (ppl ? ' and' : ' —') + ' planned on ' + days + ' coming day' + (days === 1 ? '' : 's') : '') + '. Without it, those people work the business hours and those days become days off. Delete it?', 'Delete', true))) return;
+  row.parentNode.removeChild(row); setDirty();
+};
+function readShifts() {
+  if (!$('#shList')) return S().shifts;
+  const out = $$('#shList [data-shrow]').map((r) => { const g = (k) => ($('[data-shk="' + k + '"]', r) || {}).value || ''; return { id: r.dataset.shrow, name: g('name').trim().slice(0, 30), start: g('start'), end: g('end'), breakMin: Math.max(0, Math.round(num(g('breakMin')))), color: g('color') }; });
+  return out.filter((s) => s.name && s.start && s.end && s.start !== s.end);
 }
 /** clock in: required before using the app, and only at work (a point + a distance per branch) */
 function clockSettings() {
@@ -466,7 +492,7 @@ async function saveSettings(patch) {
 function readStaffRules(v) {
   const R = KC.staffRules(S()); const wk = [0, 1, 2, 3, 4, 5, 6].filter((d) => v['srD' + d]);
   if (v.srStart === undefined) return S().staffRules || null;
-  return { workWeek: wk.length ? wk : R.workWeek, workStart: v.srStart || R.workStart, workEnd: v.srEnd || R.workEnd, lateGraceMin: Math.max(0, num(v.srGrace)), hoursPerDay: num(v.srHours) || R.hoursPerDay, overtimeRate: num(v.srOT) || R.overtimeRate, leavePerYear: v.srLeave === '' ? R.leavePerYear : num(v.srLeave) };
+  return { workWeek: wk.length ? wk : R.workWeek, workStart: v.srStart || R.workStart, workEnd: v.srEnd || R.workEnd, lateGraceMin: Math.max(0, num(v.srGrace)), hoursPerDay: num(v.srHours) || R.hoursPerDay, overtimeRate: num(v.srOT) || R.overtimeRate, leavePerYear: v.srLeave === '' ? R.leavePerYear : num(v.srLeave), earlyMin: v.srEarly === '' || v.srEarly === undefined ? R.earlyMin : Math.max(0, Math.round(num(v.srEarly))) };
 }
 A.saveSettings = async () => {
   const v = formVals($('#setForm'));
@@ -480,7 +506,7 @@ A.saveSettings = async () => {
   const curInfo = KC.CURRENCIES.find((c) => c[0] === v.baseCurrency) || [v.baseCurrency, v.baseCurrency];
   const patch = { currency: v.baseCurrency || 'XAF', currencySymbol: v.currencySymbol || curInfo[1], fxRates: rates, fxRate: rates.USD || num(S().fxRate) || 600, businessName: v.businessName || 'My Business', tagline: v.tagline, phone: v.phone, address: v.address, receiptFooter: v.receiptFooter, socials: Object.fromEntries(KC.SOCIALS.map(([k]) => [k, String(v['so_' + k] || '').trim().slice(0, 120)]).filter((x) => x[1])), tipsOn: !!v.tipsOn,  defaultMarkup: num(v.defaultMarkup), minMarkup: num(v.minMarkup), roundTo: num(v.roundTo), lowStock: num(v.lowStock), expiryWarnDays: num(v.expiryWarnDays), wholesaleMarkup: num(v.wholesaleMarkup), bulkQty: num(v.bulkQty), creditDays: num(v.creditDays) || 14, reminderTemplate: v.reminderTemplate, reminderEvery: num(v.reminderEvery) || 7, defaultCreditLimit: v.defaultCreditLimit === '' ? null : num(v.defaultCreditLimit),
     ...(v.clockCardOn ? { clockRequired: !!v.clockRequired, clockGeo: readClockGeo(v) } : {}),
-    ...(K.info.mode === 'saas' && v.apDiscountPct !== undefined ? { approvals: { discountPct: v.apDiscountPct === '' ? null : Math.max(0, Math.min(100, num(v.apDiscountPct))), refundAbove: v.apRefundAbove === '' ? null : Math.max(0, num(v.apRefundAbove)), cancel: !!v.apCancel } } : {}), momoAccounts: mm, momoFeeTables, vendors: K.ui.storeDraft.slice(), shopAgencies: (K.ui.agDraft || []).slice(0, 30), staffRules: readStaffRules(v), categories: Object.keys(cats).length ? cats : KC.CATEGORIES };
+    ...(K.info.mode === 'saas' && v.apDiscountPct !== undefined ? { approvals: { discountPct: v.apDiscountPct === '' ? null : Math.max(0, Math.min(100, num(v.apDiscountPct))), refundAbove: v.apRefundAbove === '' ? null : Math.max(0, num(v.apRefundAbove)), cancel: !!v.apCancel } } : {}), momoAccounts: mm, momoFeeTables, vendors: K.ui.storeDraft.slice(), shopAgencies: (K.ui.agDraft || []).slice(0, 30), staffRules: readStaffRules(v), shifts: readShifts(), categories: Object.keys(cats).length ? cats : KC.CATEGORIES };
   if (await saveSettings(patch)) {
     // items that used a renamed category / subcategory follow the new name
     for (const pr of cd.items) { const m = cd.moves.find((x) => (pr.category || 'Other') === x.from && (x.sub === undefined || (pr.subcategory || '') === x.sub)); await save('products', Object.assign({}, pr, { category: m.to }, m.toSub !== undefined ? { subcategory: m.toSub } : {})); }

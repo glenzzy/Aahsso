@@ -396,10 +396,10 @@
   // which feature each kind of record belongs to (writes are refused when all of them are off)
   const COLLECTION_FEATURE = { lots: ['buy', 'ship', 'receive'], shipments: ['ship', 'receive'], sales: ['sell'], customers: ['customers'], orders: ['onlineShop'], promos: ['promos'],
     audits: ['stockCount'], transfers: ['transfers'], expenses: ['expenses'], handovers: ['cashHandover'], tills: ['tills'], suppliers: ['suppliers'], bills: ['suppliers'], assets: ['assets'], funders: ['capital'], loans: ['capital'], capital: ['capital'],
-    attendance: ['attendance'], leaves: ['leave'], payroll: ['payroll'], staff: ['attendance', 'leave', 'payroll'], reminders: ['reminders'],
+    attendance: ['attendance'], rota: ['attendance'], leaves: ['leave'], payroll: ['payroll'], staff: ['attendance', 'leave', 'payroll'], reminders: ['reminders'],
     tables: ['tables'], areas: ['tables'], reservations: ['reservations'], menu: ['tables', 'payFirst', 'qrOrders'], tabs: ['tables', 'payFirst', 'qrOrders'], rorders: ['tables', 'payFirst', 'qrOrders'] };
   // records hidden entirely when their feature is off (the core ones — items, stock, sales — are still needed to compute stock)
-  const HIDDEN_WHEN_OFF = ['orders', 'promos', 'audits', 'transfers', 'expenses', 'handovers', 'tills', 'suppliers', 'bills', 'assets', 'funders', 'loans', 'capital', 'attendance', 'leaves', 'payroll', 'staff', 'reminders', 'reservations'];
+  const HIDDEN_WHEN_OFF = ['orders', 'promos', 'audits', 'transfers', 'expenses', 'handovers', 'tills', 'suppliers', 'bills', 'assets', 'funders', 'loans', 'capital', 'attendance', 'rota', 'leaves', 'payroll', 'staff', 'reminders', 'reservations'];
   /** permissions after the plan: a permission whose feature is off is false */
   function permsWithFeatures(perms, features) { const out = Object.assign({}, perms); Object.keys(out).forEach((p) => { if (out[p] && !permFeatureOn(features, p)) out[p] = false; }); return out; }
 
@@ -1068,7 +1068,47 @@
   const LEAVE_TYPES = [['vacation', 'Paid vacation', true], ['sick', 'Sick leave (paid)', true], ['unpaid', 'Unpaid leave', false], ['other', 'Other paid leave', true]];
   const LEAVE_STATUS = [['requested', 'Waiting'], ['approved', 'Approved'], ['rejected', 'Declined'], ['cancelled', 'Cancelled']];
   const CLOCK = { in: 'Clocked in', break: 'Break', back: 'Back from break', out: 'Clocked out' };
-  const STAFF_DEFAULTS = { workWeek: [1, 2, 3, 4, 5, 6], workStart: '08:00', workEnd: '18:00', lateGraceMin: 10, hoursPerDay: 8, overtimeRate: 1.5, leavePerYear: 18 };
+  const STAFF_DEFAULTS = { workWeek: [1, 2, 3, 4, 5, 6], workStart: '08:00', workEnd: '18:00', lateGraceMin: 10, hoursPerDay: 8, overtimeRate: 1.5, leavePerYear: 18, earlyMin: 60 };
+  /* ---------- shifts ----------
+     A shift is a template (Morning 06:00–14:00…). Who works which shift on a day: the rota entry for that day, else the person's usual
+     shift on their usual days, else the business's working hours (workStart–workEnd on working days — the behaviour before shifts).
+     An overnight shift (Night 22:00–06:00) belongs to the day it starts. */
+  const DEFAULT_SHIFTS = [
+    { id: 'morning', name: 'Morning', start: '06:00', end: '14:00', breakMin: 30, color: '#E8A33D' },
+    { id: 'day', name: 'Day', start: '08:00', end: '17:00', breakMin: 60, color: '#2F6FB3' },
+    { id: 'evening', name: 'Evening', start: '14:00', end: '22:00', breakMin: 30, color: '#7A4FB5' },
+    { id: 'night', name: 'Night', start: '22:00', end: '06:00', breakMin: 30, color: '#14202E' },
+  ];
+  const HM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+  const shiftsOf = (S) => (Array.isArray(S && S.shifts) ? S.shifts : DEFAULT_SHIFTS).filter((s) => s && s.id && HM_RE.test(s.start) && HM_RE.test(s.end));
+  const isOvernight = (sh) => !!sh && hmMin(sh.end) <= hmMin(sh.start);
+  const shiftMins = (sh) => { let m = hmMin(sh.end) - hmMin(sh.start); if (m <= 0) m += 1440; return m; };
+  /** the shift's start and end on a day, in ms (local time; an overnight shift ends the next day) */
+  function shiftTimes(date, sh) { const s = new Date(date + 'T' + sh.start + ':00').getTime(); const e = new Date((isOvernight(sh) ? addDays(date, 1) : date) + 'T' + sh.end + ':00').getTime(); return { start: s, end: e }; }
+  const rotaId = (date, staffId) => 'rt_' + date + '_' + staffId;
+  /** what is kept of a shift on a day's plan and on an attendance record (so later edits of the template do not rewrite history) */
+  const planOf = (sh, source) => ({ id: sh.id || '', name: sh.name || 'Shift', start: sh.start, end: sh.end, paidMin: sh.paidMin !== undefined ? num(sh.paidMin) : Math.max(0, shiftMins(sh) - Math.max(0, num(sh.breakMin))), color: sh.color || '', source });
+  const _rotaIdx = new WeakMap();
+  const rotaMap = (raw) => { const r = (raw && raw.rota) || []; let m = _rotaIdx.get(r); if (!m) { m = new Map(r.map((x) => [x.id, x])); _rotaIdx.set(r, m); } return m; };
+  /** the shift someone is planned for on a day, or null for a day off */
+  function plannedShift(raw, S, staffId, date) {
+    const R = staffRules(S); const list = shiftsOf(S);
+    const r = rotaMap(raw).get(rotaId(date, staffId));
+    if (r) { if (!r.shiftId) return null; const sh = list.find((s) => s.id === r.shiftId) || r.shift; return sh ? planOf(sh, 'rota') : null; }
+    const f = ((raw && raw.staff) || []).find((s) => s.id === staffId); const us = f && f.shift;
+    if (us && us.id) { const sh = list.find((s) => s.id === us.id); if (sh) { const days = Array.isArray(us.days) && us.days.length ? us.days.map(Number) : R.workWeek; return days.includes(dowOf(date)) ? planOf(sh, 'usual') : null; } }
+    return isWorkDay(date, R) ? planOf({ id: '', name: 'Work hours', start: R.workStart, end: R.workEnd, paidMin: R.hoursPerDay * 60 }, 'rules') : null;
+  }
+  /** the day a clock-in at this moment belongs to: yesterday while yesterday's overnight shift is still on, else today */
+  function clockDayFor(raw, S, staffId, nowIso) {
+    const now = new Date(nowIso); const today = ymdOf(now); const y = addDays(today, -1);
+    const py = plannedShift(raw, S, staffId, y);
+    if (py && isOvernight(py) && now.getTime() < shiftTimes(y, py).end) {
+      const ya = ((raw && raw.attendance) || []).find((a) => a.staffId === staffId && a.date === y);
+      if (!ya || !(ya.events || []).some((e) => e.t === 'out')) return { date: y, plan: py };
+    }
+    return { date: today, plan: plannedShift(raw, S, staffId, today) };
+  }
   const staffRules = (S) => { const o = Object.assign({}, STAFF_DEFAULTS, (S && S.staffRules) || {}); o.workWeek = Array.isArray(o.workWeek) && o.workWeek.length ? o.workWeek.map(Number) : STAFF_DEFAULTS.workWeek; return o; };
   const ymdOf = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
   const dowOf = (ymd) => new Date(ymd + 'T12:00:00').getDay(); // 0 = Sunday
@@ -1078,8 +1118,8 @@
   const monthDays = (month) => { if (isWeekKey(month)) return datesBetween(month, addDays(month, 6)); const [y, m] = month.split('-').map(Number); const last = new Date(y, m, 0).getDate(); return datesBetween(month + '-01', month + '-' + String(last).padStart(2, '0')); };
   const isWorkDay = (ymd, R) => R.workWeek.includes(dowOf(ymd));
   /** One person's day from their clock events → state now, worked and break minutes. nowIso: the current time (for someone still working). */
-  function dayState(att, nowIso, S) {
-    const R = staffRules(S);
+  function dayState(att, nowIso, S, plan) {
+    const R = staffRules(S); plan = (att && att.shift) || plan || null; const extra = !!(att && att.extra);
     const ev = ((att && att.events) || []).filter((e) => CLOCK[e.t]).slice().sort((a, b) => String(a.at).localeCompare(String(b.at)));
     let state = 'off', since = null, worked = 0, brk = 0, start = null, firstIn = null, lastOut = null, breaks = 0;
     const T = (iso) => new Date(iso).getTime();
@@ -1090,11 +1130,20 @@
       else if (e.t === 'out') { if (state === 'in') worked += T(e.at) - T(start); else if (state === 'break') brk += T(e.at) - T(start); if (state !== 'off') { state = 'done'; since = e.at; lastOut = e.at; start = null; } }
     });
     const today = nowIso ? ymdOf(new Date(nowIso)) : null;
-    const open = (state === 'in' || state === 'break') && att && today && att.date < today; // forgot to clock out
+    const PT = plan && att && att.date ? shiftTimes(att.date, plan) : null;
+    const open = (state === 'in' || state === 'break') && att && today && att.date < today && (!PT || Date.parse(nowIso) > PT.end + 4 * 3600e3); // forgot to clock out (a night shift is still on after midnight)
     if (state === 'in' && nowIso && !open) worked += Math.max(0, T(nowIso) - T(start));
     if (state === 'break' && nowIso && !open) brk += Math.max(0, T(nowIso) - T(start));
-    const lateMin = firstIn ? Math.max(0, minOfDay(firstIn) - hmMin(R.workStart)) : 0;
-    return { state, since, workedMin: Math.round(worked / 60000), breakMin: Math.round(brk / 60000), firstIn, lastOut, breaks, open, late: lateMin > R.lateGraceMin, lateMin };
+    const workedMin = Math.round(worked / 60000);
+    let lateMin = 0, earlyMin = 0, overtimeMin = 0;
+    if (extra) { /* not on the rota that day: no lateness; every hour counts as worked */ }
+    else if (PT) {
+      lateMin = firstIn ? Math.max(0, Math.round((T(firstIn) - PT.start) / 60000)) : 0;
+      earlyMin = state === 'done' && lastOut ? Math.max(0, Math.round((PT.end - T(lastOut)) / 60000)) : 0;
+      overtimeMin = Math.max(0, workedMin - num(plan.paidMin));
+    } else { lateMin = firstIn ? Math.max(0, minOfDay(firstIn) - hmMin(R.workStart)) : 0; overtimeMin = Math.max(0, workedMin - R.hoursPerDay * 60); }
+    const grace = R.lateGraceMin;
+    return { state, since, workedMin, breakMin: Math.round(brk / 60000), firstIn, lastOut, breaks, open, late: lateMin > grace, lateMin, early: earlyMin > grace, earlyMin, overtimeMin, plan, extra };
   }
   /** Which clock buttons make sense now. */
   const clockNext = (state) => state === 'in' ? ['break', 'out'] : state === 'break' ? ['back', 'out'] : ['in'];
@@ -1119,18 +1168,20 @@
   /** A month's figures for one employee: worked days/hours, leave, absences, lateness, overtime. */
   function staffMonth(raw, staff, month, S, nowIso) {
     const R = staffRules(S); const today = nowIso ? ymdOf(new Date(nowIso)) : ymdOf(new Date());
-    const days = monthDays(month); const sched = days.filter((d) => isWorkDay(d, R));
+    const days = monthDays(month); const plans = {}; days.forEach((d) => (plans[d] = plannedShift(raw, S, staff.id, d))); const sched = days.filter((d) => plans[d]);
+    const nowMs = nowIso ? Date.parse(nowIso) : Date.now();
     const att = {}; (raw.attendance || []).forEach((a) => { if (a.staffId === staff.id && a.date && inPeriod(a.date, month)) att[a.date] = a; });
     const leaveOn = {}; (raw.leaves || []).filter((l) => l.staffId === staff.id && l.status === 'approved').forEach((l) => leaveDates(l, S).forEach((d) => { if (inPeriod(d, month)) leaveOn[d] = l; }));
-    let worked = 0, minutes = 0, ot = 0, late = 0, open = 0, paidLeave = 0, unpaidLeave = 0, absent = 0; const absentDays = [];
+    let worked = 0, minutes = 0, ot = 0, late = 0, lateMin = 0, early = 0, extra = 0, open = 0, paidLeave = 0, unpaidLeave = 0, absent = 0; const absentDays = [];
     days.forEach((d) => {
-      const a = att[d]; const st = a ? dayState(a, nowIso, S) : null;
-      if (st && st.workedMin > 0) { worked++; minutes += st.workedMin; ot += Math.max(0, st.workedMin - R.hoursPerDay * 60); if (st.late) late++; if (st.open) open++; }
+      const a = att[d]; const plan = plans[d]; const st = a ? dayState(a, nowIso, S, plan) : null;
+      if (st && st.workedMin > 0) { worked++; minutes += st.workedMin; ot += st.overtimeMin; if (st.late) { late++; lateMin += st.lateMin; } if (st.early) early++; if (st.extra) extra++; if (st.open) open++; }
       const lv = leaveOn[d];
-      if (lv && isWorkDay(d, R) && !(st && st.workedMin > 0)) { const n = lv.half ? 0.5 : 1; if (leavePaid(lv.type)) paidLeave += n; else unpaidLeave += n; }
-      if (!lv && isWorkDay(d, R) && !(st && st.workedMin > 0) && d < today && (!staff.startDate || d >= staff.startDate)) { absent++; absentDays.push(d); }
+      if (lv && plan && !(st && st.workedMin > 0)) { const n = lv.half ? 0.5 : 1; if (leavePaid(lv.type)) paidLeave += n; else unpaidLeave += n; }
+      const ended = plan ? (plan.source === 'rules' ? d < today : shiftTimes(d, plan).end < nowMs) : false; // a shift that is over, with no clock-in
+      if (!lv && plan && !(st && st.workedMin > 0) && ended && (!staff.startDate || d >= staff.startDate)) { absent++; absentDays.push(d); }
     });
-    return { month, scheduled: sched.length, worked, hours: Math.round(minutes / 6) / 10, overtimeH: Math.round(ot / 6) / 10, late, open, paidLeave, unpaidLeave, absent, absentDays, tracked: Object.keys(att).length > 0 };
+    return { month, scheduled: sched.length, worked, hours: Math.round(minutes / 6) / 10, overtimeH: Math.round(ot / 6) / 10, late, lateMin, early, extra, open, paidLeave, unpaidLeave, absent, absentDays, tracked: Object.keys(att).length > 0 };
   }
   /** Draft payslip from the month's figures. opts: {deductAbsences, deductShortages, extra:{earnings:[], deductions:[]}} */
   function payslipDraft(raw, staff, month, S, opts = {}, nowIso) {
@@ -1568,6 +1619,11 @@
       if (ch.length) push('Asset ' + nm + ': ' + ch.join(', '), { ref }); else if (!out.length) push('Asset ' + nm + ' details edited', { ref });
       return out;
     }
+    if (col === 'rota') {
+      const d = a || b; const who = d.staffName || 'Staff'; const sh = a && a.shiftId ? a.shiftName || 'a shift' : null;
+      push(!a ? who + ' back on their usual shift on ' + d.date : sh ? who + ' planned on ' + sh + ' on ' + d.date : who + ' given a day off on ' + d.date);
+      return out;
+    }
     if (col === 'attendance') {
       const d = a || b; const who = d.staffName || 'Staff'; const tm = (iso) => { const x = new Date(iso); return String(x.getHours()).padStart(2, '0') + ':' + String(x.getMinutes()).padStart(2, '0'); };
       if (!a) { push('Deleted the times of ' + who + ' on ' + d.date); return out; }
@@ -1766,7 +1822,7 @@
   function creditLimitOf(S, c) { if (!c) return null; const v = c.creditLimit; if (v !== undefined && v !== null && v !== '') return num(v); const d = S.defaultCreditLimit; return d !== undefined && d !== null && d !== '' ? num(d) : null; }
 
   return { ASSET_CATS, ASSET_LIFE, ASSET_STATUSES, ASSET_GONE, DEP_METHODS, assetCost, assetStart, assetLife, assetMethod, assetBookOn, assetValue, assetDepreciation, assetTotals, assetSchedule, assetGone, assetCheck,
-    PACK_NAMES, packsOf, packText, lineQtyText, LOSS_CAUSES, lossCause, lossCauseOf, lossCheck, ACT_TYPES, describeChange, rolesWith, rateOf, RETURN_REASONS, TRANSFER_REASONS, CURRENCIES, validateTransfer, isWholesale, autoPrice, priceFloor, collectedBy, billTotals, dueDateOf, lotCap, customerBalance, creditLimitOf, num, roundTo, DEFAULT_SETTINGS, DEFAULT_MOMO_FEE_TABLES, CATEGORIES, SOURCE_TYPES, EXPENSE_STAGES, EXPENSE_PHASES, expenseStage, allocTax, sellingPrices, PROMO_TYPES, promoStatus, promoActive, promoCovers, promoPriceOf, localDay, currencySymbolOf, shipPhase, CONDITIONS, WORKING, DELIVERY_MODES, OUR_DELIVERY, DELIVERY_PAY_WHEN, deliveryRule, handOverBlock, DELIVERY_PAYERS, DELIVERY_STATUSES, deliveryModeLabel, isDelivery, deliveryFeeDue, cleanDelivery, shopCatalog, FEATURES, FEATURE_KEYS, EDITIONS, EDITION_KEYS, editionOf, locWord, limitLabel, editionHas, featuresOf, featureOn, anyOn, PERM_FEATURE, permFeatureOn, ROUTE_FEATURE, routeFeatureOn, COLLECTION_FEATURE, HIDDEN_WHEN_OFF, permsWithFeatures, staffIdOf, PAY_TYPES, isWeekKey, weekOf, inPeriod, payEvery, periodOf, LEAVE_TYPES, LEAVE_STATUS, CLOCK, STAFF_DEFAULTS, staffRules, dayState, clockNext, leaveDates, leavePaid, leaveBalance, leaveOverlaps, staffMonth, payslipDraft, tillMoves, monthDays, datesBetween, shopSlugify, shopSlugError, SHOP_SLUG_RE, publicItem, validateShopOrder, PAY_METHODS, SALE_PAY_METHODS, PURCHASE_PAY_METHODS, newTxnId, EQUITY_ROLES, LENDER_ROLES, CAPITAL_TYPES, CAPITAL_METHODS, loanSchedule, capitalSummary, openingTotals, capitalInterest, capitalCheck, geoDistance, GEO_MIN_RADIUS, clockPlace, clockWhere, mustClock, isClockedIn, stockCapOf, stockShown, orderOuts, serveBlocked, kitchenOnly, CF_SECTIONS, CF_ROWS, cfRow, accountOf, cashLedger, openingCash, cfPeriods, cashFlow, cashPosition, isMobileMoney, momoNetwork, MOMO_USES, momoAccountsFor, calcMomoFee, validatePayment, saleTxnId, billTxnId, paymentFees, SHIP_STATUSES, COST_CATEGORIES, ADJ_REASONS, EXPENSE_CATS, saleTotals, saleTip, SOCIALS, socialLinks, computeAll, allocate, validateSale,
+    PACK_NAMES, packsOf, packText, lineQtyText, LOSS_CAUSES, lossCause, lossCauseOf, lossCheck, ACT_TYPES, describeChange, rolesWith, rateOf, RETURN_REASONS, TRANSFER_REASONS, CURRENCIES, validateTransfer, isWholesale, autoPrice, priceFloor, collectedBy, billTotals, dueDateOf, lotCap, customerBalance, creditLimitOf, num, roundTo, DEFAULT_SETTINGS, DEFAULT_MOMO_FEE_TABLES, CATEGORIES, SOURCE_TYPES, EXPENSE_STAGES, EXPENSE_PHASES, expenseStage, allocTax, sellingPrices, PROMO_TYPES, promoStatus, promoActive, promoCovers, promoPriceOf, localDay, currencySymbolOf, shipPhase, CONDITIONS, WORKING, DELIVERY_MODES, OUR_DELIVERY, DELIVERY_PAY_WHEN, deliveryRule, handOverBlock, DELIVERY_PAYERS, DELIVERY_STATUSES, deliveryModeLabel, isDelivery, deliveryFeeDue, cleanDelivery, shopCatalog, FEATURES, FEATURE_KEYS, EDITIONS, EDITION_KEYS, editionOf, locWord, limitLabel, editionHas, featuresOf, featureOn, anyOn, PERM_FEATURE, permFeatureOn, ROUTE_FEATURE, routeFeatureOn, COLLECTION_FEATURE, HIDDEN_WHEN_OFF, permsWithFeatures, staffIdOf, PAY_TYPES, isWeekKey, weekOf, inPeriod, payEvery, periodOf, LEAVE_TYPES, LEAVE_STATUS, CLOCK, STAFF_DEFAULTS, DEFAULT_SHIFTS, dowOf, shiftsOf, isOvernight, shiftMins, shiftTimes, rotaId, planOf, plannedShift, clockDayFor, staffRules, dayState, clockNext, leaveDates, leavePaid, leaveBalance, leaveOverlaps, staffMonth, payslipDraft, tillMoves, monthDays, datesBetween, shopSlugify, shopSlugError, SHOP_SLUG_RE, publicItem, validateShopOrder, PAY_METHODS, SALE_PAY_METHODS, PURCHASE_PAY_METHODS, newTxnId, EQUITY_ROLES, LENDER_ROLES, CAPITAL_TYPES, CAPITAL_METHODS, loanSchedule, capitalSummary, openingTotals, capitalInterest, capitalCheck, geoDistance, GEO_MIN_RADIUS, clockPlace, clockWhere, mustClock, isClockedIn, stockCapOf, stockShown, orderOuts, serveBlocked, kitchenOnly, CF_SECTIONS, CF_ROWS, cfRow, accountOf, cashLedger, openingCash, cfPeriods, cashFlow, cashPosition, isMobileMoney, momoNetwork, MOMO_USES, momoAccountsFor, calcMomoFee, validatePayment, saleTxnId, billTxnId, paymentFees, SHIP_STATUSES, COST_CATEGORIES, ADJ_REASONS, EXPENSE_CATS, saleTotals, saleTip, SOCIALS, socialLinks, computeAll, allocate, validateSale,
     servedUnpaid, stockMovements, MOVE_TYPES, orderNoText, venueClock, recipeShort, takeawayOf, validateTakeaway, takeawayStage, RESTO_FEATURES, VENUE_TYPES, venueLabel, VENUE_PLANS, venueStations, stationOf, MENU_CATS, DRINK_CATS, hhActive, menuPrice, menuUnits, allocUpTo, allocMenu, tabLines, validateMenuOrder, orderState, loyaltyPoints, RESV_STATUSES, menuKind,
     PERMS, ROLES, permsFor, SELL_UNITS, SIZE_UNITS, convertSize, sizeLabel, saleFacts, groupBy, summarize, inventoryHealth, projections, addDays, daysBetween };
 });

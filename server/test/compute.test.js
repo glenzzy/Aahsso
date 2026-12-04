@@ -619,3 +619,63 @@ test('Bar & Resto: kitchen ingredients stay in the kitchen — never sold as the
   assert.deepEqual(KC.validateSale(raw, { id: 's2', lines: [{ menuId: 'mn_soup', productId: 'onion', qty: 1, alloc: [{ lotId: 'l1', qty: 1 }] }] }), [], 'a dish line using it is fine');
   const C = KC.computeAll(raw); assert.deepEqual(KC.shopCatalog(raw, C).map((x) => x.id).filter((x) => x === 'onion'), [], 'not in the online shop');
 });
+
+/* ---------- shifts ---------- */
+test('shifts: the rota beats the usual shift, which beats the business hours', () => {
+  const S = {}; // default shifts and rules (Mon–Sat 08:00–18:00)
+  const raw = { staff: [{ id: 'a', shift: { id: 'night', days: [1, 2, 3, 4, 5] } }, { id: 'b' }], rota: [{ id: KC.rotaId('2026-12-02', 'a'), staffId: 'a', date: '2026-12-02', shiftId: 'morning' }, { id: KC.rotaId('2026-12-03', 'a'), staffId: 'a', date: '2026-12-03', shiftId: '' }] };
+  assert.equal(KC.plannedShift(raw, S, 'a', '2026-12-01').id, 'night'); // Tue: usual
+  assert.equal(KC.plannedShift(raw, S, 'a', '2026-12-02').id, 'morning'); // Wed: planned on the rota
+  assert.equal(KC.plannedShift(raw, S, 'a', '2026-12-03'), null, 'a day off on the rota');
+  assert.equal(KC.plannedShift(raw, S, 'a', '2026-12-05'), null, 'Saturday is not one of their days');
+  const b = KC.plannedShift(raw, S, 'b', '2026-12-05'); // no usual shift: the business hours
+  assert.equal(b.start, '08:00'); assert.equal(b.end, '18:00'); assert.equal(b.paidMin, 480); assert.equal(b.source, 'rules');
+  assert.equal(KC.plannedShift(raw, S, 'b', '2026-12-06'), null, 'Sunday is not a working day');
+  assert.equal(KC.plannedShift(raw, S, 'a', '2026-12-01').paidMin, 450, '8 h less a 30 min break');
+});
+test('shifts: a night shift is late, early and overtime across midnight', () => {
+  const S = { lateGraceMin: 10 }; const plan = KC.planOf(KC.DEFAULT_SHIFTS.find((s) => s.id === 'night'), 'usual');
+  const at = (s) => new Date(s).toISOString();
+  const late = KC.dayState({ date: '2026-12-01', events: [{ t: 'in', at: at('2026-12-01T22:25:00') }, { t: 'out', at: at('2026-12-02T05:30:00') }] }, at('2026-12-02T09:00:00'), S, plan);
+  assert.equal(late.lateMin, 25); assert.ok(late.late); assert.equal(late.earlyMin, 30); assert.ok(late.early); assert.equal(late.workedMin, 425); assert.equal(late.overtimeMin, 0);
+  const ot = KC.dayState({ date: '2026-12-01', events: [{ t: 'in', at: at('2026-12-01T21:50:00') }, { t: 'out', at: at('2026-12-02T07:00:00') }] }, at('2026-12-02T09:00:00'), S, plan);
+  assert.equal(ot.lateMin, 0); assert.ok(!ot.early); assert.equal(ot.overtimeMin, 550 - 450);
+  // still working at 03:00 the next morning: not "forgot to clock out"
+  const on = KC.dayState({ date: '2026-12-01', events: [{ t: 'in', at: at('2026-12-01T22:00:00') }] }, at('2026-12-02T03:00:00'), S, plan);
+  assert.equal(on.state, 'in'); assert.ok(!on.open); assert.equal(on.workedMin, 300);
+  const forgot = KC.dayState({ date: '2026-12-01', events: [{ t: 'in', at: at('2026-12-01T22:00:00') }] }, at('2026-12-02T11:00:00'), S, plan);
+  assert.ok(forgot.open, 'hours after the shift ended');
+  // the shift kept on the record wins over a later change of plan; an extra day is never late
+  const kept = KC.dayState({ date: '2026-12-01', shift: KC.planOf(KC.DEFAULT_SHIFTS[0], 'rota'), events: [{ t: 'in', at: at('2026-12-01T06:20:00') }] }, at('2026-12-01T07:00:00'), S, plan);
+  assert.equal(kept.lateMin, 20);
+  assert.equal(KC.dayState({ date: '2026-12-01', extra: true, shift: null, events: [{ t: 'in', at: at('2026-12-01T13:00:00') }] }, at('2026-12-01T14:00:00'), S, plan).late, false);
+});
+test('shifts: clocking in after midnight belongs to the night shift that began yesterday', () => {
+  const raw = { staff: [{ id: 'a', shift: { id: 'night', days: [0, 1, 2, 3, 4, 5, 6] } }], attendance: [] };
+  assert.equal(KC.clockDayFor(raw, {}, 'a', new Date('2026-12-02T01:00:00').toISOString()).date, '2026-12-01');
+  assert.equal(KC.clockDayFor(raw, {}, 'a', new Date('2026-12-02T21:30:00').toISOString()).date, '2026-12-02');
+  raw.attendance.push({ staffId: 'a', date: '2026-12-01', events: [{ t: 'in', at: 'x' }, { t: 'out', at: 'y' }] });
+  assert.equal(KC.clockDayFor(raw, {}, 'a', new Date('2026-12-02T05:00:00').toISOString()).date, '2026-12-02', 'already clocked out of last night');
+});
+test('shifts: the month counts days on the rota, absences, lateness and early leaving', () => {
+  const S = {}; const at = (s) => new Date(s).toISOString();
+  const raw = { staff: [{ id: 'a', shift: { id: 'evening', days: [1, 2, 3] } }], leaves: [], rota: [{ id: KC.rotaId('2026-11-07', 'a'), staffId: 'a', date: '2026-11-07', shiftId: 'morning' }],
+    attendance: [
+      { id: 'at_2026-11-02_a', staffId: 'a', date: '2026-11-02', events: [{ t: 'in', at: at('2026-11-02T14:30:00') }, { t: 'out', at: at('2026-11-02T22:00:00') }] }, // late 30
+      { id: 'at_2026-11-03_a', staffId: 'a', date: '2026-11-03', events: [{ t: 'in', at: at('2026-11-03T14:00:00') }, { t: 'out', at: at('2026-11-03T20:00:00') }] }, // left 2 h early
+      { id: 'at_2026-11-08_a', staffId: 'a', date: '2026-11-08', extra: true, shift: null, events: [{ t: 'in', at: at('2026-11-08T10:00:00') }, { t: 'out', at: at('2026-11-08T12:00:00') }] }, // extra Sunday
+    ] };
+  const m = KC.staffMonth(raw, raw.staff[0], '2026-11', S, at('2026-12-01T09:00:00'));
+  assert.equal(m.scheduled, 13 + 1, 'Mon–Wed in November (13) + one Saturday on the rota');
+  assert.equal(m.worked, 3); assert.equal(m.late, 1); assert.equal(m.lateMin, 30); assert.equal(m.early, 1); assert.equal(m.extra, 1);
+  assert.equal(m.absent, 14 - 2, 'every planned day without a clock-in');
+  assert.ok(m.absentDays.includes('2026-11-07'));
+  const mid = KC.staffMonth(raw, raw.staff[0], '2026-11', S, at('2026-11-04T15:00:00'));
+  assert.ok(!mid.absentDays.includes('2026-11-04'), 'today\'s evening shift is not over yet');
+});
+test('shifts: no shifts set up keeps the old working-hours rules', () => {
+  const S = { staffRules: { workStart: '08:00', workEnd: '17:00', hoursPerDay: 8, lateGraceMin: 10 } }; const at = (s) => new Date(s).toISOString();
+  const a = { id: 'at_2026-12-01_z', staffId: 'z', date: '2026-12-01', events: [{ t: 'in', at: at('2026-12-01T08:15:00') }, { t: 'out', at: at('2026-12-01T17:30:00') }] };
+  const old = KC.dayState(a, at('2026-12-01T18:00:00'), S); const now = KC.dayState(a, at('2026-12-01T18:00:00'), S, KC.plannedShift({}, S, 'z', '2026-12-01'));
+  assert.equal(old.lateMin, 15); assert.equal(now.lateMin, 15); assert.equal(old.overtimeMin, now.overtimeMin); assert.equal(now.overtimeMin, 555 - 480);
+});
