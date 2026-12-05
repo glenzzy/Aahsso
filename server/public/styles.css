@@ -2165,7 +2165,7 @@ body.pos-on .top{padding-top:calc(6px + var(--safeT));padding-bottom:6px}
 #printArea{display:none}
 @media print{
   body.printing>*:not(#printArea){display:none!important}
-  body.printing #printArea{display:block;margin:0 auto;font-weight:500}
+  body.printing #printArea{display:block;margin:0 auto}
   body.printing #printArea.rcp-form{margin:0}
   body.printing{background:#fff!important}
   body.printing #printArea *:not(.pr-inv){color:#000!important}
