@@ -2137,6 +2137,7 @@ body.pos-on .top{padding-top:calc(6px + var(--safeT));padding-bottom:6px}
 /* the receipt (print.js): the same look on paper and in the Receipt design preview */
 .rcp{font:400 10.5px/1.45 "Plus Jakarta Sans","Helvetica Neue",Arial,sans-serif;font-variant-numeric:tabular-nums;color:#000;background:#fff;width:72mm;max-width:100%;margin:0 auto;padding:4mm 1mm;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .rcp.rcp-58{width:48mm;font-size:9.5px}
+.rcp.rcp-form{width:auto;margin:0;padding:3mm 2mm 4mm}
 .rcp .pr-l{white-space:pre-wrap;word-break:break-word;margin:1px 0}.rcp .pr-c{text-align:center}.rcp .pr-r{text-align:right}.rcp .pr-b{font-weight:600}
 .rcp .pr-s{font-size:9.5px;line-height:1.4}.rcp.rcp-58 .pr-s{font-size:8.5px}
 .rcp .pr-logo{text-align:center;margin-bottom:5px}.rcp .pr-logo img{max-width:45%;max-height:22mm;object-fit:contain;filter:grayscale(1) contrast(1.25)}
@@ -2164,7 +2165,8 @@ body.pos-on .top{padding-top:calc(6px + var(--safeT));padding-bottom:6px}
 #printArea{display:none}
 @media print{
   body.printing>*:not(#printArea){display:none!important}
-  body.printing #printArea{display:block;margin:0 auto}
+  body.printing #printArea{display:block;margin:0 auto;font-weight:500}
+  body.printing #printArea.rcp-form{margin:0}
   body.printing{background:#fff!important}
   body.printing #printArea *:not(.pr-inv){color:#000!important}
 }

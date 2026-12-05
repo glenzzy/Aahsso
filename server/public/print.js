@@ -7,7 +7,10 @@
  * Works offline: nothing here needs the server (the QR library is kept by the app). */
 const Printer = (() => {
   const KEY = 'aahsso-printer';
-  const DEF = { paper: 80, method: 'browser', auto: false };
+  // page: 'form' = 72 × 210 mm pages, the forms of thermal printer drivers (POS-80 / POS-58 on Windows and Linux): the
+  // driver prints them 1:1 and skips the blank end of the last page. 'fit' = one page as long as the receipt (built-in
+  // printers of Android POS terminals, whose print service fits the page to the roll).
+  const DEF = { paper: 80, method: 'browser', auto: false, page: /android/i.test(navigator.userAgent) ? 'fit' : 'form' };
   const QR_JS = 'https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js';
   function prefs() { try { return Object.assign({}, DEF, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { return Object.assign({}, DEF); } }
   function setPrefs(p) { try { localStorage.setItem(KEY, JSON.stringify(Object.assign(prefs(), p))); } catch (e) { } }
@@ -100,19 +103,27 @@ const Printer = (() => {
     const mm = prefs().paper;
     let area = document.getElementById('printArea');
     if (!area) { area = document.createElement('div'); area.id = 'printArea'; document.body.appendChild(area); }
-    area.className = 'rcp' + (mm === 58 ? ' rcp-58' : '');
+    const form = prefs().page !== 'fit';
+    area.className = 'rcp' + (mm === 58 ? ' rcp-58' : '') + (form ? ' rcp-form' : '');
     area.innerHTML = await html(ready || blocks(s, extra, mm));
     await Promise.all([...area.querySelectorAll('img')].map((i) => i.complete ? 0 : new Promise((r) => { i.onload = i.onerror = r; })));
     document.body.classList.add('printing');
+    let pg = document.getElementById('printPage'); if (!pg) { pg = document.createElement('style'); pg.id = 'printPage'; document.head.appendChild(pg); }
+    const done = () => { document.body.classList.remove('printing'); window.removeEventListener('afterprint', done); };
+    window.addEventListener('afterprint', done); setTimeout(done, 60000);
+    if (form) {
+      // exactly the driver's paper: printable width (72 mm on an 80 mm roll, 48 mm on 58 mm) × 210 mm, no margins. A page
+      // of any other size is scaled and centred by the driver (an 80 mm page lost both edges and came out nearly empty).
+      // A long receipt simply flows onto the next 210 mm page.
+      pg.textContent = '@page{size:' + (mm === 58 ? 48 : 72) + 'mm 210mm;margin:0}';
+      setTimeout(() => window.print(), 50); return;
+    }
     // the page is exactly as long as the receipt: one piece of paper, no metres of blank roll.
     // The print area is hidden on screen (it only shows when printing), so it is measured shown but out of sight.
     const keep = area.style.cssText; area.style.cssText = 'display:block;position:absolute;left:-10000px;top:0;visibility:hidden';
     const hpx = area.getBoundingClientRect().height; area.style.cssText = keep;
     const hmm = Math.ceil(hpx * 25.4 / 96) + 12;
-    let pg = document.getElementById('printPage'); if (!pg) { pg = document.createElement('style'); pg.id = 'printPage'; document.head.appendChild(pg); }
     pg.textContent = '@page{size:' + mm + 'mm ' + hmm + 'mm;margin:0}';
-    const done = () => { document.body.classList.remove('printing'); window.removeEventListener('afterprint', done); };
-    window.addEventListener('afterprint', done); setTimeout(done, 60000);
     setTimeout(() => window.print(), 50);
   }
 
@@ -176,6 +187,9 @@ const Printer = (() => {
         field('How this device prints', '<div class="pr-opt">' +
           '<label class="pr-ch"><input type="radio" name="prMethod" value="browser"' + (p.method === 'browser' ? ' checked' : '') + '><span><b>This device’s printer</b><span class="tiny muted">Windows or Mac computer with the printer’s driver installed (USB or network) · built-in printer of Sunmi, iMin, Telpo POS · any printer in the print dialog</span></span></label>' +
           '<label class="pr-ch"><input type="radio" name="prMethod" value="rawbt"' + (p.method === 'rawbt' ? ' checked' : '') + '><span><b>Thermal printer through the RawBT app (Android)</b><span class="tiny muted">Android phone or tablet with a Bluetooth, network (LAN / Wi-Fi) or USB thermal printer — install the free “RawBT” app and add the printer in it once (for a network printer: its IP address, port 9100)</span></span></label></div>') +
+        '<div id="prPageF"' + (p.method === 'rawbt' ? ' hidden' : '') + '>' + field('Page size', '<div class="pr-opt">' +
+          '<label class="pr-ch"><input type="radio" name="prPage" value="form"' + (p.page !== 'fit' ? ' checked' : '') + '><span><b>Thermal printer driver</b><span class="tiny muted">Computer with the printer’s driver (POS-80, POS-58, Xprinter, Vretti…): pages of 72 × 210 mm. In the print dialog pick the printer, Margins “None”, Scale “Default”</span></span></label>' +
+          '<label class="pr-ch"><input type="radio" name="prPage" value="fit"' + (p.page === 'fit' ? ' checked' : '') + '><span><b>One page as long as the receipt</b><span class="tiny muted">Built-in printer of Sunmi, iMin, Telpo POS and other print services that fit the page to the roll</span></span></label></div>') + '</div>' +
         field('Paper width', '<div class="seg" id="prPaper">' + [58, 80].map((w) => '<button type="button" data-w="' + w + '" class="' + (p.paper === w ? 'on' : '') + '">' + w + ' mm</button>').join('') + '</div>') +
         '<label class="toggle"><input type="checkbox" name="prAuto"' + (p.auto ? ' checked' : '') + '>Print the receipt automatically after each sale</label>' +
         (typeof posPrefs === 'function' ? '<label class="toggle"><input type="checkbox" name="prPosStart"' + (posPrefs().start ? ' checked' : '') + '>Open the POS screen when this device starts (a dedicated till)</label>' : '') +
@@ -184,7 +198,8 @@ const Printer = (() => {
       foot: '<button class="btn grow" id="prTest">' + ic('check', 'sm') + 'Test print</button><button class="btn pri grow" id="prSave">Save</button>' });
     let paper = p.paper;
     $('#prPaper', sh).addEventListener('click', (e) => { const b = e.target.closest('[data-w]'); if (!b) return; paper = +b.dataset.w; $$('#prPaper button', sh).forEach((x) => x.classList.toggle('on', x === b)); });
-    const read = () => { const v = formVals(sh); if (typeof setPosPrefs === 'function') setPosPrefs({ start: !!v.prPosStart }); return { method: v.prMethod || 'browser', paper, auto: !!v.prAuto }; };
+    const read = () => { const v = formVals(sh); if (typeof setPosPrefs === 'function') setPosPrefs({ start: !!v.prPosStart }); return { method: v.prMethod || 'browser', paper, auto: !!v.prAuto, page: v.prPage === 'fit' ? 'fit' : 'form' }; };
+    $$('[name=prMethod]', sh).forEach((r) => r.addEventListener('change', () => { $('#prPageF', sh).hidden = formVals(sh).prMethod === 'rawbt'; }));
     $('#prTest', sh).onclick = () => { setPrefs(read()); print(sample()); };
     $('#prSave', sh).onclick = () => { setPrefs(read()); closeSheet(); toast('Printer saved for this device'); if (typeof posRefresh === 'function') posRefresh(); };
     if ($('#prDesign', sh)) $('#prDesign', sh).onclick = () => { setPrefs(read()); designer(); };
