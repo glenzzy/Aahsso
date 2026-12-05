@@ -2697,24 +2697,23 @@ body.lp-lock{overflow:hidden}
   .pm-btn .uav{width:28px;height:28px;font-size:10px}
 
   /* page */
-  .view{padding:12px 12px calc(86px + var(--safeB))}
+  .view{padding:12px 12px calc(76px + var(--safeB))}
   .mb2{margin-bottom:12px} .mt2{margin-top:14px} .sec{margin-top:14px}
   .card{border-radius:12px;box-shadow:0 1px 2px rgba(20,32,46,.05)}
   .pad{padding:12px} .pad2{padding:14px}
   .sech{margin:0 2px 6px}
 
-  /* bottom bar: light, icon in a pill when active, small labels */
-  .bnav{padding:5px 4px calc(5px + var(--safeB));background:rgba(255,255,255,.96);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-top-color:var(--line2);box-shadow:0 -2px 10px rgba(15,23,42,.05)}
-  .bnav a{gap:3px;font-size:10px;line-height:1;padding:2px 0;min-height:46px;justify-content:center;color:#6b7785}
-  .bnav a .ic,.bnav a>svg.i{box-sizing:content-box;display:grid;place-items:center;padding:4px 16px;border-radius:999px;transition:background .15s}
-  .bnav a .ic svg.i,.bnav a>svg.i{width:19px;height:19px}
-  .bnav a>svg.i{width:19px;height:19px}
+  /* bottom bar: light and slim, small icons and labels, a small pill behind the active icon */
+  .bnav{padding:3px 4px calc(3px + var(--safeB));background:rgba(255,255,255,.96);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-top-color:var(--line2);box-shadow:0 -1px 6px rgba(15,23,42,.04)}
+  .bnav a{gap:2px;font-size:9.5px;line-height:1;padding:2px 0;min-height:42px;justify-content:center;color:#6b7785;font-weight:500}
+  .bnav a .ic,.bnav a>svg.i{box-sizing:content-box;display:grid;place-items:center;padding:3px 10px;border-radius:999px;transition:background .15s}
+  .bnav a .ic svg.i,.bnav a>svg.i{width:17px;height:17px;stroke-width:1.8}
   .bnav a.on .ic,.bnav a.on>svg.i{background:var(--brandSoft)}
   .bnav a.on{color:var(--brand);font-weight:600}
-  .bnav a.sell .ic{background:var(--brand);color:#fff;width:auto;height:auto;padding:5px 18px;border-radius:999px;box-shadow:0 3px 10px rgba(13,92,99,.28)}
-  .fab{width:48px;height:48px;border-radius:16px;right:14px;bottom:calc(72px + var(--safeB))}
-  .cartbar{bottom:calc(66px + var(--safeB));padding:10px 12px;border-radius:14px}
-  .toast{bottom:calc(84px + var(--safeB));font-size:12px;padding:9px 14px}
+  .bnav a.sell .ic{background:var(--brand);color:#fff;width:auto;height:auto;padding:4px 13px;border-radius:999px;box-shadow:0 2px 6px rgba(13,92,99,.25)}
+  .fab{width:46px;height:46px;border-radius:15px;right:14px;bottom:calc(62px + var(--safeB))}
+  .cartbar{bottom:calc(58px + var(--safeB));padding:10px 12px;border-radius:14px}
+  .toast{bottom:calc(72px + var(--safeB));font-size:12px;padding:9px 14px}
 
   /* controls */
   .btn{min-height:36px;padding:7px 12px;border-radius:10px;font-size:12.5px;gap:6px}
