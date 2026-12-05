@@ -2545,11 +2545,11 @@ table.t.rota td:first-child { position: sticky; left: 0; background: var(--card)
 .my-sh.today { border-color: var(--brand); }
 .my-sh .sh-chip { flex-direction: column; align-items: flex-start; gap: 0; white-space: normal; font-size: 10.5px; }
 @media (max-width: 560px) { .my-shifts { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-.sh-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 8px; border: 1px solid var(--line2); border-radius: 12px; }
-.sh-row .sh-col { width: 34px; height: 34px; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: none; cursor: pointer; }
-.sh-row .sh-name { flex: 1 1 140px; min-width: 120px; }
-.sh-row input[type="time"] { width: auto; }
-.sh-row .in-unit { width: 130px; }
+.shf-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 8px; border: 1px solid var(--line2); border-radius: 12px; }
+.shf-row .sh-col { width: 34px; height: 34px; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: none; cursor: pointer; }
+.shf-row .sh-name { flex: 1 1 140px; min-width: 120px; }
+.shf-row input[type="time"] { width: auto; }
+.shf-row .in-unit { width: 130px; }
 .sh-chip .sh-t { white-space: nowrap; }
 .rota-btn .sh-chip b, .my-sh .sh-chip b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rota-btn .sh-chip .sh-t, .my-sh .sh-chip .sh-t { font-size: 10px; color: var(--ink2); }
@@ -2671,3 +2671,148 @@ body.lp-lock{overflow:hidden}
   .lp-dlg.wide{max-width:none}
 }
 @media (prefers-reduced-motion:reduce){.lp-btn,.lp-kind,.lp-ov,.lp-dlg{transition:none}}
+
+/* ==========================================================================================================
+   Phones (up to 640px): one compact, calm layout. Smaller type, a slim top bar, a light bottom bar with a
+   pill on the active tab, tighter cards and lists, and only what matters first: the rest folds under
+   "Show more" (see foldBtn in app-core.js) or behind a closed Insights strip.
+   ========================================================================================================== */
+.m-more{display:none}
+@media (max-width:640px){
+  html,body{font-size:12.5px}
+  h1{font-size:16px} h2{font-size:13px} h3{font-size:12px}
+  .small{font-size:11px} .tiny{font-size:9.5px} .hint{font-size:10.5px}
+  svg.i{width:18px;height:18px} svg.i.sm{width:15px;height:15px}
+
+  /* top bar: logo, page title, a few small round controls */
+  .top{min-height:46px;padding:calc(6px + var(--safeT)) 12px 6px;gap:8px;background:rgba(255,255,255,.94);border-bottom-color:var(--line2)}
+  .top .tlogo{width:28px;height:28px;border-radius:8px;font-size:10.5px}
+  .top h1{font-size:15px;font-weight:600;letter-spacing:-.015em}
+  .top .chip{padding:4px 9px;font-size:10.5px;gap:4px}
+  .top .chip svg.i.sm{width:13px;height:13px}
+  .top .chip .ellipsis{max-width:84px!important}
+  .net{font-size:0;gap:0;width:28px;height:28px;padding:0;justify-content:center}
+  .net.off{font-size:10px;gap:5px;width:auto;padding:0 9px}
+  .pm-btn{padding:2px}
+  .pm-btn .uav{width:28px;height:28px;font-size:10px}
+
+  /* page */
+  .view{padding:12px 12px calc(86px + var(--safeB))}
+  .mb2{margin-bottom:12px} .mt2{margin-top:14px} .sec{margin-top:14px}
+  .card{border-radius:12px;box-shadow:0 1px 2px rgba(20,32,46,.05)}
+  .pad{padding:12px} .pad2{padding:14px}
+  .sech{margin:0 2px 6px}
+
+  /* bottom bar: light, icon in a pill when active, small labels */
+  .bnav{padding:5px 4px calc(5px + var(--safeB));background:rgba(255,255,255,.96);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-top-color:var(--line2);box-shadow:0 -2px 10px rgba(15,23,42,.05)}
+  .bnav a{gap:3px;font-size:10px;line-height:1;padding:2px 0;min-height:46px;justify-content:center;color:#6b7785}
+  .bnav a .ic,.bnav a>svg.i{box-sizing:content-box;display:grid;place-items:center;padding:4px 16px;border-radius:999px;transition:background .15s}
+  .bnav a .ic svg.i,.bnav a>svg.i{width:19px;height:19px}
+  .bnav a>svg.i{width:19px;height:19px}
+  .bnav a.on .ic,.bnav a.on>svg.i{background:var(--brandSoft)}
+  .bnav a.on{color:var(--brand);font-weight:600}
+  .bnav a.sell .ic{background:var(--brand);color:#fff;width:auto;height:auto;padding:5px 18px;border-radius:999px;box-shadow:0 3px 10px rgba(13,92,99,.28)}
+  .fab{width:48px;height:48px;border-radius:16px;right:14px;bottom:calc(72px + var(--safeB))}
+  .cartbar{bottom:calc(66px + var(--safeB));padding:10px 12px;border-radius:14px}
+  .toast{bottom:calc(84px + var(--safeB));font-size:12px;padding:9px 14px}
+
+  /* controls */
+  .btn{min-height:36px;padding:7px 12px;border-radius:10px;font-size:12.5px;gap:6px}
+  .btn svg.i{width:16px;height:16px}
+  .btn.sm{min-height:30px;padding:4px 9px;font-size:11px;border-radius:8px}
+  .btn.lg{min-height:44px;font-size:13.5px;border-radius:12px;padding:10px 16px}
+  .icon-btn{padding:6px;border-radius:9px}
+  .inp,select.inp,textarea.inp{min-height:40px;padding:8px 11px;font-size:14px;border-radius:9px}
+  textarea.inp{min-height:64px}
+  label.f{font-size:10.5px;gap:4px}
+  .chip{padding:5px 10px;font-size:11px}
+  .chips{gap:5px}
+  .badge{font-size:9.5px;padding:2px 7px}
+  .grid2,.grid3,.grid4{gap:8px}
+
+  /* tabs inside a section: one scrolling line, edge to edge */
+  .subtabs{margin:-4px -12px 12px;padding:0 8px;gap:0}
+  .subtabs a{padding:9px 10px 8px;font-size:12px}
+
+  /* number tiles */
+  .kpis{gap:8px}
+  .kpi{padding:10px 12px;border-radius:12px}
+  .kpi .l{font-size:10.5px}
+  .kpi .v{font-size:15.5px;margin-top:3px}
+  .kpi .s{font-size:10px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .st-chip{padding:8px 10px;border-radius:10px} .st-chip .st-v{font-size:14px} .st-chip .st-l{font-size:10px}
+
+  /* home */
+  .home-head{margin-bottom:12px;flex-direction:row;align-items:flex-end}
+  .home-head h1{font-size:17px}
+  .home-head .tour-btn{min-height:28px;padding:3px 9px 3px 4px;font-size:11px;border-radius:999px}
+  .home-head .tour-btn .tour-q{width:18px;height:18px;font-size:10px}
+  .home-grid{gap:12px}
+  .home-card{padding:2px 0 4px}
+  .home-card-h{padding:10px 12px 8px}
+  .todo,.mini{padding:9px 12px;gap:10px}
+  .todo-ic{width:28px;height:28px;border-radius:8px}
+  .todo-t,.mini-t,.mini-v{font-size:12px}
+  .todo-d,.mini-d{font-size:10.5px}
+  .clock-card,.clock-card.compact{padding:10px 12px;gap:10px}
+  .clock-ic{width:34px;height:34px;border-radius:10px}
+  .clock-btns .btn{min-height:38px}
+
+  /* the business flow (Buy → Ship → Receive → Sell): one slim line of four */
+  .phases{grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:12px;border-radius:12px}
+  .ph{flex-direction:column;gap:3px;padding:8px 4px;text-align:center}
+  .ph:nth-child(3){border-left:1px solid var(--line2)} .ph:nth-child(n+3){border-top:0}
+  .ph-n{width:22px;height:22px;font-size:10.5px}
+  .ph-t b{font-size:11px}
+  .ph-t span{display:none}
+  .phases.big .ph{padding:10px 4px} .phases.big .ph-n{width:24px;height:24px;font-size:11px} .phases.big .ph-t b{font-size:11.5px}
+
+  /* Store / Bar & Resto home */
+  .sh-acts{gap:6px} .sh-a{min-height:54px;font-size:11.5px;border-radius:11px} .sh-a svg.i{width:18px;height:18px}
+  .sh-ks{gap:6px} .sh-k{padding:8px 10px;border-radius:11px} .sh-k b{font-size:13.5px}
+
+  /* sheets (pop-ups) */
+  .sheet .sh{padding:10px 12px;gap:8px}
+  .sheet .sh h2,.sheet .sh h1{font-size:14px}
+  .sheet .sb{padding:12px}
+  .sheet .sf{padding:10px 12px calc(10px + var(--safeB));gap:8px}
+  .alert{padding:10px 12px;font-size:11.5px;gap:8px;border-radius:10px}
+
+  /* tables */
+  .dt-t td,.dt-t th{padding:8px 8px}
+  table th{font-size:10px}
+
+  /* rows of figures on other pages: one line you swipe, two tiles in view and the next one peeking */
+  .kpis:not(.kp-fold){display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;margin-left:-12px;margin-right:-12px;padding:1px 12px 2px;scroll-padding:0 12px}
+  .kpis:not(.kp-fold)::-webkit-scrollbar{display:none}
+  .kpis:not(.kp-fold)>*{flex:0 0 calc(45% - 4px);min-width:0;scroll-snap-align:start}
+
+  /* tables become lists: the first column is the title, the other figures sit under it in two small columns */
+  .dt-bar{padding:8px 12px;gap:8px}
+  .dt-count{font-size:11px}
+  .dt-scroll{max-height:none;overflow:visible}
+  .dt-t,.dt-t tbody,.dt-t tfoot{display:block}
+  .dt-t thead{display:none}
+  .dt-t tbody tr:not(.dt-detail),.dt-t tfoot tr{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;padding:10px 12px;border-bottom:1px solid var(--line2);position:relative}
+  .dt-t tbody tr:not(.dt-detail) td,.dt-t tfoot td{display:block;padding:0;border:0;max-width:none;min-width:0!important;white-space:normal;text-align:left;font-size:12px;background:none!important;overflow:visible}
+  .dt-t td[data-l]::before{content:attr(data-l);display:block;font-size:9.5px;font-weight:500;color:var(--ink3);text-transform:uppercase;letter-spacing:.04em;margin-bottom:1px}
+  .dt-t tbody tr:not(.dt-detail) td:first-child{grid-column:1/-1;font-size:12.5px;font-weight:500;color:var(--ink)}
+  .dt-t tbody tr td:first-child::before{display:none}
+  .dt-t td:has(>.dt-nil:only-child){display:none!important}
+  .dt-t tfoot tr{background:var(--bg);border-bottom:0}
+  .dt-t td.n{text-align:left}
+  .dt-t tfoot td:empty{display:none!important}
+  .dt-t tfoot td:first-child{grid-column:1/-1;font-weight:600}
+  /* a photo first: it sits on the left, the rest of the row beside it */
+  .dt-t tbody tr:has(>td.thumbc:first-child){padding-left:60px;min-height:58px}
+  .dt-t tbody tr td.thumbc:first-child{position:absolute;left:12px;top:10px;grid-column:auto}
+  .dt-t tbody tr:has(>td.thumbc:first-child) td:nth-child(2){grid-column:1/-1;font-size:12.5px;font-weight:500;color:var(--ink)}
+  .dt-t tbody tr:has(>td.thumbc:first-child) td:nth-child(2)::before{display:none}
+  .dt-t tr.dt-detail,.dt-t tr.dt-detail td{display:block;padding:10px 12px}
+
+  /* "Show more": only the first part of a long block until it is opened */
+  .m-more{display:flex;align-items:center;justify-content:center;gap:4px;width:100%;margin:-4px 0 12px;padding:7px;border:0;background:none;color:var(--brand);font:inherit;font-size:11.5px;font-weight:500;cursor:pointer}
+  .kp-fold:not(.open)>.kpi:nth-child(n+3){display:none}
+  .td-fold:not(.open)>.todo:nth-child(n+5){display:none}
+  .home-card .m-more{margin:0;border-top:1px solid var(--line2)}
+}

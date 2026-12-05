@@ -4,7 +4,8 @@
  *   Insights.strip(page) → html ('' when there is nothing to show or the person may not see it) */
 const Insights = (() => {
   const KEY = (p) => 'aahsso-ins-' + p;
-  const isOpen = (p) => { try { return localStorage.getItem(KEY(p)) !== '0'; } catch (e) { return true; } };
+  // open unless closed by the person; on a phone closed unless opened (the page's own list comes first)
+  const isOpen = (p) => { try { const v = localStorage.getItem(KEY(p)); return v === null ? !matchMedia('(max-width:640px)').matches : v !== '0'; } catch (e) { return true; } };
   const today = () => todayStr();
   const daysBack = (n) => { const t = today(); const out = []; for (let i = n - 1; i >= 0; i--) out.push(KC.addDays(t, -i)); return out; };
   const dLab = (d) => String(+d.slice(8));

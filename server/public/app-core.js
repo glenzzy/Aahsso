@@ -609,6 +609,12 @@ document.addEventListener('focusout', () => setTimeout(() => { if (!K.sheets.len
 
 /* ---------- event delegation ---------- */
 const A = Object.assign({}, A_LATE); const I = {}; const CH = {};
+/* Phones: a long block shows only its first part, with "Show more" under it (styles.css hides the rest while the
+   block has no .open). Opened stays opened until the app is reloaded, so a sync redraw doesn't close it again. */
+const MOPEN = {};
+const foldCls = (key) => (MOPEN[key] ? ' open' : '');
+const foldBtn = (key, label) => (MOPEN[key] ? '' : '<button type="button" class="m-more" data-a="mFold" data-k="' + key + '">' + esc(label) + ic('down', 'sm') + '</button>');
+A.mFold = (el) => { MOPEN[el.dataset.k] = true; const t = el.previousElementSibling; if (t) t.classList.add('open'); el.hidden = true; };
 
 /* ---------- loading state for EVERY button ----------
  * Whenever a click handler returns a promise (saving, signing in, uploading, exporting, waiting for a confirm…)
@@ -776,7 +782,8 @@ function dataTable(cfg) {
     if (c.html) inner = c.html(r);
     else { const v = c.v ? c.v(r) : ''; inner = v === null || v === undefined || v === '' ? '<span class="dt-nil">—</span>' : c.money ? fmt(v) : typeof v === 'number' ? fmt(v) : esc(v); }
     const t = !isNum(c) && !c.html ? cellText(c, r) : '';
-    return '<td class="' + [isNum(c) ? 'n' : '', c.wrap ? 'w' : '', c.cls || ''].filter(Boolean).join(' ') + '"' + (t && t.length > 18 ? ' title="' + esc(t) + '"' : '') + '>' + (c.wrap ? '<span class="dt-clamp">' + inner + '</span>' : inner) + '</td>';
+    // data-l: the column name, shown above the value when a phone draws the row as a small card (styles.css)
+    return '<td class="' + [isNum(c) ? 'n' : '', c.wrap ? 'w' : '', c.cls || ''].filter(Boolean).join(' ') + '" data-l="' + esc(c.label || '') + '"' + (t && t.length > 18 ? ' title="' + esc(t) + '"' : '') + '>' + (c.wrap ? '<span class="dt-clamp">' + inner + '</span>' : inner) + '</td>';
   };
   const head = cols.map((c) => { const on = sc && sc.k === c.k; return '<th class="' + (isNum(c) ? 'n' : '') + (on ? ' on' : '') + '" data-a="dtSort" data-t="' + id + '" data-k="' + c.k + '" aria-sort="' + (on ? (pref.sort.dir === 'desc' ? 'descending' : 'ascending') : 'none') + '" title="Sort by ' + esc(c.label) + '">' + esc(c.label) + '<span class="dt-arrow">' + (on ? (pref.sort.dir === 'desc' ? '▼' : '▲') : '') + '</span></th>'; }).join('');
   const body = shown.map((r) => {
@@ -785,7 +792,7 @@ function dataTable(cfg) {
       (open ? '<tr class="dt-detail"><td colspan="' + cols.length + '">' + cfg.expand.html(r) + '</td></tr>' : '');
   }).join('');
   const hasFoot = cols.some((c) => c.total);
-  const foot = hasFoot ? '<tfoot><tr>' + cols.map((c, i) => '<td class="' + (isNum(c) ? 'n' : '') + '">' + (c.total ? c.total(list) : i === 0 ? (cfg.footLabel || 'Total') + ' · ' + fmt(list.length) : '') + '</td>').join('') + '</tr></tfoot>' : '';
+  const foot = hasFoot ? '<tfoot><tr>' + cols.map((c, i) => '<td class="' + (isNum(c) ? 'n' : '') + '"' + (c.total ? ' data-l="' + esc(c.label || '') + '"' : '') + '>' + (c.total ? c.total(list) : i === 0 ? (cfg.footLabel || 'Total') + ' · ' + fmt(list.length) : '') + '</td>').join('') + '</tr></tfoot>' : '';
   const bar = cfg.bar === false ? '' : '<div class="dt-bar"><span class="dt-count">' + fmt(list.length) + ' ' + (cfg.noun || 'row') + (list.length === 1 ? '' : 's') + (list.length > limit ? ' · showing first ' + limit : '') + '</span>' +
     (st ? '' : '<span class="dt-cols">') + (st ? '' : hidden ? hidden + ' more column' + (hidden === 1 ? '' : 's') + ' in Full view' : mode === 'full' && allCols.some((c) => !c.core) ? 'All ' + allCols.length + ' columns' : '') + (st ? '' : '</span>') +
     (!st && allCols.some((c) => !c.core) ? '<div class="seg dt-mode" role="group" aria-label="Table view"><button type="button" class="' + (mode === 'compact' ? 'on' : '') + '" data-a="dtMode" data-t="' + id + '" data-v="compact" aria-pressed="' + (mode === 'compact') + '">Compact</button><button type="button" class="' + (mode === 'full' ? 'on' : '') + '" data-a="dtMode" data-t="' + id + '" data-v="full" aria-pressed="' + (mode === 'full') + '">Full view</button></div>' : '') + '</div>';

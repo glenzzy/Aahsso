@@ -4,15 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" id="vp" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script>
-/* Phones: the whole app is drawn smaller (text, buttons, icons, spacing together) by zooming the page out.
-   Tablets and computers keep full size. iPhone also gets maximum-scale so it doesn't zoom in on every input
-   (it still lets people pinch to zoom). */
-(function () {
-  var s = 0.8, w = Math.min(screen.width, screen.height);
-  if (w >= 600) return;
-  var ios = /iP(hone|od|ad)/.test(navigator.userAgent);
-  document.getElementById('vp').content = 'width=device-width, initial-scale=' + s + (ios ? ', maximum-scale=' + s : '') + ', viewport-fit=cover';
-})();
+/* iPhone zooms in on every input whose text is under 16px and stays zoomed. maximum-scale stops that
+   (iOS still lets people pinch to zoom). The phone layout itself is in styles.css ("Phones"). */
+if (/iP(hone|od|ad)/.test(navigator.userAgent)) document.getElementById('vp').content = 'width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover';
 </script>
 <meta name="theme-color" content="#14202e">
 <title>Aahsso — Buy, stock &amp; sell, from your phone</title>
