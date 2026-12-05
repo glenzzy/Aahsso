@@ -156,7 +156,7 @@ const Printer = (() => {
     return b;
   }
   async function printRawBT(s, extra) {
-    if (!/android/i.test(navigator.userAgent)) { toast('RawBT works on Android. On this device choose “This device’s printer” in Printer settings.', true); return; }
+    if (!/android/i.test(navigator.userAgent)) { toast('RawBT works on Android. On a computer, install the printer’s driver and choose “This device’s printer” in Printer settings.', true); return; }
     const bytes = await escpos(blocks(s, extra)); let bin = ''; for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
     location.href = 'intent:base64,' + btoa(bin) + '#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end;';
   }
@@ -174,8 +174,8 @@ const Printer = (() => {
     const sh = openSheet({ title: 'Receipt printer (this device)',
       body: '<div class="col">' +
         field('How this device prints', '<div class="pr-opt">' +
-          '<label class="pr-ch"><input type="radio" name="prMethod" value="browser"' + (p.method === 'browser' ? ' checked' : '') + '><span><b>This device’s printer</b><span class="tiny muted">USB printer on a touch PC · built-in printer of Sunmi, iMin, Telpo POS · any printer in the print dialog</span></span></label>' +
-          '<label class="pr-ch"><input type="radio" name="prMethod" value="rawbt"' + (p.method === 'rawbt' ? ' checked' : '') + '><span><b>Bluetooth printer (RawBT app)</b><span class="tiny muted">Android phone or tablet with a Bluetooth thermal printer — install the free “RawBT” app and pair the printer in it once</span></span></label></div>') +
+          '<label class="pr-ch"><input type="radio" name="prMethod" value="browser"' + (p.method === 'browser' ? ' checked' : '') + '><span><b>This device’s printer</b><span class="tiny muted">Windows or Mac computer with the printer’s driver installed (USB or network) · built-in printer of Sunmi, iMin, Telpo POS · any printer in the print dialog</span></span></label>' +
+          '<label class="pr-ch"><input type="radio" name="prMethod" value="rawbt"' + (p.method === 'rawbt' ? ' checked' : '') + '><span><b>Thermal printer through the RawBT app (Android)</b><span class="tiny muted">Android phone or tablet with a Bluetooth, network (LAN / Wi-Fi) or USB thermal printer — install the free “RawBT” app and add the printer in it once (for a network printer: its IP address, port 9100)</span></span></label></div>') +
         field('Paper width', '<div class="seg" id="prPaper">' + [58, 80].map((w) => '<button type="button" data-w="' + w + '" class="' + (p.paper === w ? 'on' : '') + '">' + w + ' mm</button>').join('') + '</div>') +
         '<label class="toggle"><input type="checkbox" name="prAuto"' + (p.auto ? ' checked' : '') + '>Print the receipt automatically after each sale</label>' +
         (typeof posPrefs === 'function' ? '<label class="toggle"><input type="checkbox" name="prPosStart"' + (posPrefs().start ? ' checked' : '') + '>Open the POS screen when this device starts (a dedicated till)</label>' : '') +
