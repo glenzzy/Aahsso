@@ -2809,19 +2809,28 @@ table.pu-t2 .inp{min-height:36px;padding:6px 9px}
 .pu-tw.tx0 th:nth-last-child(2),.pu-tw.tx0 td.pu-ltax{display:none}
 table.pu-t2 tr.pu-cost{display:none}
 table.pu-t2 tr.pu-cost.show{display:table-row}
-/* the item cell: name (not too long), the crates/bottles switch beside it, the stock line and "for sale" under it */
+/* the item cell stays a table cell (level with qty / price / total); inside it one line: photo, name, crates/bottles,
+   "= 60 bottles", for sale / ingredient. A brand line or a "check" warning goes under it only when there is one. */
 td.pu-item{min-width:0}
-td.pu-item{display:flex;flex-wrap:wrap;align-items:center;gap:5px 8px}
-td.pu-item>.pu-nm{flex:1 1 200px;max-width:340px;min-width:0}
-tr.pu-dk td.pu-item>.pu-nm{max-width:260px}
-td.pu-item>.pu-by{display:contents}
-td.pu-item .pu-by .seg{flex:none}
-td.pu-item .pu-units{flex-basis:auto;font-size:10.5px}
-td.pu-item>.pu-kit{flex:none}
-td.pu-item>.pu-bm,td.pu-item>.pu-check{flex-basis:100%}
-.pu-kit{font-size:10.5px;padding:2px 8px}
-table.pu-t2 td .in-unit{min-width:118px}
-.pu-phb{width:36px;min-height:36px;border-radius:9px}
+.pu-iw{display:flex;flex-wrap:nowrap;align-items:center;gap:6px;min-width:0}
+.pu-iw>.pu-nm{flex:1 1 150px;min-width:120px;max-width:340px}
+.ed-resto .pu-iw>.pu-nm{flex:0 1 230px}
+.pu-iw>.pu-by{display:contents}
+.pu-iw .pu-by .seg{flex:none}
+.pu-iw .pu-by .seg button{padding:4px 8px;font-size:10.5px}
+.pu-iw .pu-units{flex:none;font-size:10.5px;white-space:nowrap}
+.pu-iw>.pu-kit{flex:none;white-space:nowrap;margin:0}
+.pu-iw>.pu-bm,.pu-iw>.pu-check{flex:none;font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:140px}
+.pu-kit{font-size:10px;padding:2px 7px}
+table.pu-t2 td .in-unit{min-width:104px}
+.pu-phb{width:34px;min-height:34px;border-radius:9px}
+@media (min-width:700px){
+  table.pu-t2 tr[data-r] td{vertical-align:middle!important;padding-top:5px!important;padding-bottom:5px!important}
+  table.pu-t2 .inp{min-height:34px;padding:5px 8px;font-size:12px}
+  table.pu-t2 .in-unit .inp{padding-right:40px}
+  table.pu-t2 .in-unit span{font-size:10px;right:8px}
+  table.pu-t2 tr[data-r] .pu-ltot b{font-size:12px}
+}
 @media (min-width:700px){table.pu-t2 tr[data-r] td{vertical-align:middle} table.pu-t2 tr[data-r] td.pu-ltot,table.pu-t2 tr[data-r] td:last-child{padding-top:5px}}
 /* under the table: add item on the left, tax on the right */
 .pu-under{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:10px}
@@ -2865,8 +2874,10 @@ table.pu-t2 td .in-unit{min-width:118px}
   table.pu-t2 tr[data-r]{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 8px;padding:10px;position:relative;border-radius:12px}
   .ed-store table.pu-t2 tr[data-r]{grid-template-columns:repeat(2,minmax(0,1fr))}
   table.pu-t2 tr[data-r] td{grid-column:auto;grid-row:auto}
-  table.pu-t2 tr[data-r] td.pu-item{grid-column:1/-1;display:flex;padding-right:62px}
-  td.pu-item>.pu-nm,tr.pu-dk td.pu-item>.pu-nm{flex:1 1 100%;max-width:none}
+  table.pu-t2 tr[data-r] td.pu-item{grid-column:1/-1;padding-right:62px}
+  .pu-iw{flex-wrap:wrap;gap:5px 8px}
+  .pu-iw>.pu-nm,.ed-resto .pu-iw>.pu-nm{flex:1 1 100%;max-width:none}
+  .pu-iw>.pu-bm,.pu-iw>.pu-check{max-width:none}
   table.pu-t2 tr[data-r] td:last-child{position:absolute;top:10px;right:6px;border:0;padding:0}
   table.pu-t2 tr[data-r] td:last-child .icon-btn{padding:7px}
   table.pu-t2 tr[data-r] td[data-l]::before{display:block;font-size:9.5px;margin-bottom:2px}
