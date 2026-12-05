@@ -140,35 +140,38 @@ function purchaseForm(pre) {
   // Bar & Resto: drinks from the catalog are suggested too (added to the list once it has loaded)
   if (typeof isResto === 'function' && isResto()) Drinks.load().catch(() => {}); // the drinks list, for the item suggestions
   const usd = num((S().fxRates || {}).USD) || num(S().fxRate) || 0;
-  const whereCard = (w, flag, title, sub) => '<button type="button" class="pu-wc' + (w === 'abroad' ? ' on' : '') + '" data-a="puWhere" data-v="' + w + '" aria-pressed="' + (w === 'abroad') + '"><span class="pu-flag" aria-hidden="true">' + flag + '</span><span><b>' + title + '</b><span>' + sub + '</span></span></button>';
+  const whereCard = (w, flag, title, sub) => '<button type="button" class="pu-wc' + (w === 'abroad' ? ' on' : '') + '" data-a="puWhere" data-v="' + w + '" aria-pressed="' + (w === 'abroad') + '" title="' + esc(sub) + '"><span class="pu-flag" aria-hidden="true">' + flag + '</span><b>' + title + '</b></button>';
   const st = isStore(); const who = st ? 'supplier' : 'seller'; const Who = st ? 'Supplier' : 'Seller'; // Aahsso Store: bought locally, in your money, straight to stock
   const sh = openSheet({
     title: 'New purchase', wide: true,
     body: '' +
       // where & seller
       '<section class="pu-sec" id="puHead">' +
-        (st ? '' : '<div class="pu-where2" role="group" aria-label="Where did you buy?">' + whereCard('abroad', '🇺🇸', 'Bought abroad', 'Prices in US dollars ($)') + whereCard('local', '🇨🇲', 'Bought in Cameroon', 'Prices in ' + esc(baseSym()) + ' · goes straight to stock') + '</div>') +
-        '<input type="hidden" name="where" value="abroad"><input type="hidden" name="currency" id="puCur" value="USD">' +
-        '<div class="pu-rate hint' + (st ? ' hide' : '') + '" id="puRate">' + (usd ? '1 $ = ' + fmt(usd) + ' ' + esc(baseSym()) + ' · <a href="#settings">change rate</a>' : 'Set the dollar rate in <a href="#settings">Settings</a> to see totals in ' + esc(baseSym())) + '</div>' +
-        '<div class="pu-seller' + (st ? ' pu-st' : '') + '">' + field(Who, '<select class="inp" name="vendorPick" id="puSeller"></select>') + (st ? '<input type="hidden" name="sourceType" id="puSrc" value="Local (Cameroon)">' : field('Bought from', sel('sourceType', KC.SOURCE_TYPES, 'Store', 'id="puSrc"'))) + field('Date', inp('purchaseDate', todayStr(), 'type="date"')) + '</div>' +
+        // where it was bought: a small switch (it decides the money: $ abroad, local money at home), the dollar rate beside it
+        (st ? '' : '<div class="pu-top"><div class="pu-where2" role="group" aria-label="Where did you buy?">' + whereCard('abroad', '🇺🇸', 'Abroad · $', 'Prices in US dollars') + whereCard('local', '🇨🇲', 'Cameroon · ' + esc(baseSym()), 'Prices in ' + esc(baseSym()) + ', goes straight to stock') + '</div>' +
+          '<div class="pu-rate hint" id="puRate">' + (usd ? '1 $ = ' + fmt(usd) + ' ' + esc(baseSym()) + ' · <a href="#settings">change</a>' : '<a href="#settings">Set the dollar rate</a> to see totals in ' + esc(baseSym())) + '</div></div>') +
+        '<input type="hidden" name="where" value="abroad"><input type="hidden" name="currency" id="puCur" value="USD">' + (st ? '<div class="hide" id="puRate"></div>' : '') +
+        '<div class="pu-seller' + (st ? ' pu-st' : '') + '">' + field(Who, '<select class="inp" name="vendorPick" id="puSeller"></select>') + (st ? '<input type="hidden" name="sourceType" id="puSrc" value="Local (Cameroon)">' : field('Bought from', sel('sourceType', KC.SOURCE_TYPES, 'Store', 'id="puSrc"'))) + field('Date', inp('purchaseDate', todayStr(), 'type="date"')) + field('Receipt no.', inp('poNumber', '', 'placeholder="Optional"')) + '</div>' +
         '<div class="pu-newsel hide" id="puNewSel"><div class="grid2">' + field('New ' + who + ' name', inp('vendor', '', 'placeholder="' + (st ? 'e.g. Mama Ngono, Santa Lucia Akwa' : 'e.g. Mama Ngono, Costco Houston') + '" autocomplete="off"')) + field(Who + ' phone', inp('vendorPhone', '', 'inputmode="tel" placeholder="Optional"')) + '</div></div>' +
-        '<details class="pu-extra"><summary>More details <span class="hint">receipt no., pick-up</span></summary><div class="grid2 mt">' +
-          field('Receipt / order no.', inp('poNumber', '', 'placeholder="Optional"')) + field('Collected from the ' + who + '?', sel('puCollected', [['yes', 'Yes, we have the goods'], ['no', 'No — pick up later']], 'yes')) + '</div></details></section>' +
+        '<details class="pu-extra"><summary>Not collected yet?</summary><div class="pu-extra-b">' +
+          field('Collected from the ' + who + '?', sel('puCollected', [['yes', 'Yes, we have the goods'], ['no', 'No — pick up later']], 'yes')) + '</div></details></section>' +
       // items
       '<section class="pu-sec"><div class="pu-h2"><h3 class="pu-t3">Items</h3><div class="row gap6">' + (K.info && K.info.receiptScan && has('receiptScan') ? '<button type="button" class="btn sm" data-a="puScan">' + ic('cam', 'sm') + 'Scan receipt</button>' : '') + '<button type="button" class="btn sm ghost" data-a="puImport">' + ic('up', 'sm') + 'Import Excel</button><button type="button" class="btn sm ghost" data-a="tplPurch">' + ic('dl', 'sm') + 'Template</button></div></div>' +
         '<div class="pu-tw"><table class="t pu-t2"><thead><tr><th>Item</th><th class="r">Qty</th>' + (st ? '' : '<th class="r">Weight each</th>') + '<th class="r" id="puPriceH">Price each</th><th class="r">Total</th><th class="r">Tax</th><th></th></tr></thead><tbody id="puRows"></tbody></table></div>' +
-        '<div class="pu-under"><div class="col" style="gap:10px"><button type="button" class="btn sm" data-a="puAdd" style="align-self:flex-start">' + ic('plus', 'sm') + 'Add item</button><span class="hint">Tip: press Enter in the price to add the next item.</span>' +
-          '<div id="puSpread" class="hide"><div class="hint mb">Paid one price for the items without a price?</div><div class="row gap6"><input class="inp" id="puLot" inputmode="decimal" placeholder="Total paid" style="width:140px"><button type="button" class="btn sm" data-a="puSpread">Spread it</button></div></div></div>' +
-          '<div class="pu-tot"><div class="row between"><span>Items</span><span class="money" id="puSub"></span></div>' +
-            '<div class="row between pu-taxrow"><span class="row gap6"><span>Tax</span><input class="inp" id="puTax" inputmode="decimal" placeholder="0" autocomplete="off" aria-label="Tax"><span class="seg sm" id="puTaxMode"><button type="button"' + (st ? '' : ' class="on"') + ' data-a="puTaxMode" data-v="pct">%</button><button type="button"' + (st ? ' class="on"' : '') + ' data-a="puTaxMode" data-v="amt" id="puTaxCur">$</button></span></span><span class="money" id="puTaxV"></span></div>' +
-            '<div class="row between hide"><span>Total weight</span><span id="puWt"></span></div><div class="row between pu-grand"><b>Total</b><b class="money" id="puGrand"></b></div><div class="pu-local hint" id="puLocal"></div><div class="hint" id="puTaxHint"></div></div></div></section>' +
+        '<div class="pu-under"><button type="button" class="btn sm" data-a="puAdd">' + ic('plus', 'sm') + 'Add item</button>' +
+          '<div class="pu-taxrow"><span class="pu-tl">Tax</span><input class="inp" id="puTax" inputmode="decimal" placeholder="0" autocomplete="off" aria-label="Tax"><span class="seg sm" id="puTaxMode"><button type="button"' + (st ? '' : ' class="on"') + ' data-a="puTaxMode" data-v="pct">%</button><button type="button"' + (st ? ' class="on"' : '') + ' data-a="puTaxMode" data-v="amt" id="puTaxCur">$</button></span><span class="money pu-taxv" id="puTaxV"></span></div></div>' +
+        '<div class="hint pu-taxhint" id="puTaxHint"></div>' +
+        '<div id="puSpread" class="pu-spread hide"><span class="hint">Paid one price for the items without a price?</span><input class="inp" id="puLot" inputmode="decimal" placeholder="Total paid"><button type="button" class="btn sm" data-a="puSpread">Spread it</button></div></section>' +
       // payment
-      '<section class="pu-sec"><h3 class="pu-t3">Payment</h3>' +
-        '<div class="seg mb" id="puPaidSeg"><button type="button" class="on" data-a="puPaid" data-v="paid">Paid in full</button><button type="button" data-a="puPaid" data-v="part">Part paid</button>' + (can('suppliers') ? '<button type="button" data-a="puPaid" data-v="credit">Not paid yet</button>' : '') + '</div>' +
+      '<section class="pu-sec pu-paysec"><div class="pu-payh"><h3 class="pu-t3">Payment</h3>' +
+        '<div class="seg" id="puPaidSeg"><button type="button" class="on" data-a="puPaid" data-v="paid">Paid in full</button><button type="button" data-a="puPaid" data-v="part">Part paid</button>' + (can('suppliers') ? '<button type="button" data-a="puPaid" data-v="credit">Not paid yet</button>' : '') + '</div></div>' +
         '<div id="puPayBy" class="hide" style="max-width:260px">' + field('Pay the rest by', inp('payBy', KC.addDays(todayStr(), 14), 'type="date"')) + '</div>' +
         '<div id="puPay"></div></section>',
-    foot: '<button class="btn grow" data-a="sheetClose">Cancel</button><button class="btn pri grow" id="puSave">Review purchase</button>',
+    foot: '<div class="pu-fsum"><div class="pu-fs1"><span id="puCount">No items yet</span><span class="pu-fwt hide"> · <span id="puWt"></span></span><span class="pu-ftax hide"> · tax <span class="money" id="puTaxF"></span></span><span class="hide money" id="puSub"></span></div>' +
+      '<div class="pu-fs2"><span class="pu-fl">Total</span><b class="money" id="puGrand"></b><span class="pu-local" id="puLocal"></span></div></div>' +
+      '<button class="btn pu-cancel" data-a="sheetClose">Cancel</button><button class="btn pri" id="puSave">Review purchase</button>',
   });
+  { const f = sh.querySelector('.sf'); if (f) f.classList.add('pu-f'); }
   sh._rows = pre && pre.rows && pre.rows.length ? pre.rows.map((r) => puRow(r)) : [puRow()]; sh._taxMode = st ? 'amt' : 'pct'; sh._paid = 'paid'; sh._where = 'abroad';
   const cur = () => $('#puCur', sh).value;
   const lineVal = (r) => num(r.qty) * num(r.unitCost);
@@ -196,8 +199,11 @@ function purchaseForm(pre) {
     $('#puPriceH', sh).textContent = 'Price each (' + curSym(cur()) + ')'; $('#puTaxCur', sh).textContent = curSym(cur());
     $$('#puRows [data-unit]', sh).forEach((u) => (u.textContent = u.dataset.per || curSym(cur()))); // a crate / bottle row: "/crate" (the money is in the column title)
     $('#puSpread', sh).classList.toggle('hide', !(sh._rows.length > 1 && sh._rows.some((r) => r.name && r.unitCost === '')));
-    const short = matchMedia('(max-width: 600px)').matches;
-    $('#puSave', sh).textContent = s.total ? (short ? 'Review · ' : 'Review purchase · ') + m(s.total) : 'Review purchase';
+    const nIt = sh._rows.filter((r) => r.name.trim() || num(r.unitCost)).length;
+    $('#puCount', sh).textContent = nIt ? nIt + ' item' + (nIt === 1 ? '' : 's') : 'No items yet';
+    $('#puTaxF', sh).textContent = m(s.tax); $('.pu-ftax', sh).classList.toggle('hide', !s.tax);
+    $('.pu-tw', sh).classList.toggle('tx0', !s.tax && !lt);
+    $('#puSave', sh).textContent = matchMedia('(max-width: 600px)').matches ? 'Review' : 'Review purchase';
     const pa = $('#payAmount', sh); if (pa) { pa.dataset.def = s.total; pa.placeholder = s.total ? fmt(s.total) : 'Total of the receipt'; if (sh._paid === 'paid') pa.value = ''; syncPayCharges(sh); }
   };
   const rs = typeof isResto === 'function' && isResto(); // Bar & Resto: drinks — no condition, working, shelf price or client
@@ -211,7 +217,7 @@ function purchaseForm(pre) {
   // the item's photo: a small button right beside the name (its thumbnail once chosen)
   const phUrl = (r) => { if (!r.photo) return ''; if (r._phFor !== r.photo) { if (r._phUrl) URL.revokeObjectURL(r._phUrl); r._phUrl = URL.createObjectURL(r.photo); r._phFor = r.photo; } return r._phUrl; };
   const phBtn = (r, i) => !has('photos') ? '' : '<button type="button" class="pu-phb' + (r.photo ? ' has' : '') + '" data-a="puPhoto" data-i="' + i + '" title="' + (r.photo ? 'Change the photo' : 'Add a photo') + '" aria-label="' + (r.photo ? 'Change the photo' : 'Add a photo') + '">' + (r.photo ? '<img src="' + phUrl(r) + '" alt="">' : ic('cam', 'sm')) + '</button>';
-  const rowHtml = (r, i) => '<tr data-r="' + i + '"><td><div class="pu-nm">' + phBtn(r, i) + '<input class="inp" data-f="name" value="' + esc(r.name) + '" placeholder="' + (typeof isResto === 'function' && isResto() ? 'Search a drink or item' : 'Item name') + '" autocomplete="off" autocapitalize="words" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-label="Item"></div>' + byHtml(r, i) +
+  const rowHtml = (r, i) => '<tr data-r="' + i + '"' + (r.perCase ? ' class="pu-dk"' : '') + '><td class="pu-item"><div class="pu-nm">' + phBtn(r, i) + '<input class="inp" data-f="name" value="' + esc(r.name) + '" placeholder="' + (typeof isResto === 'function' && isResto() ? 'Search a drink or item' : 'Item name') + '" autocomplete="off" autocapitalize="words" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-label="Item"></div>' + byHtml(r, i) +
       (rs && r.name ? '<button type="button" class="pu-kit' + (puKitchen(r) ? ' on' : '') + '" data-a="puUse" data-i="' + i + '" data-v="' + (puKitchen(r) ? 'sale' : 'kitchen') + '" title="Tap to change">' + (puKitchen(r) ? '🍳 Kitchen ingredient' : '🏷 For sale') + '</button>' : '') +
       (r.brand || r.model ? '<div class="pu-bm">' + esc([r.brand, r.model].filter(Boolean).join(' · ')) + '</div>' : '') +
       (r.check ? '<div class="pu-check" title="' + esc(r.check) + '">⚠ Check: ' + esc([...new Set((r.check.match(/\[([^\]]+)\]/g) || []).map((x) => x.slice(1, -1)))].join(', ') || 'see notes') + '</div>' : '') + '</td>' +
@@ -221,7 +227,7 @@ function purchaseForm(pre) {
     '<td class="r pu-ltot" data-l="Total"><b class="money" data-out="total">—</b></td>' +
     '<td class="r pu-ltax" data-l="Tax"><span class="money" data-out="tax">—</span></td>' +
     '<td class="nowrap r"><button type="button" class="icon-btn' + (r.open ? ' on' : '') + '" data-a="puMore" data-i="' + i + '" title="Category, condition, expiry, barcode, photo…" aria-label="Item details">' + ic('more', 'sm') + '</button><button type="button" class="icon-btn" data-a="puRm" data-i="' + i + '" aria-label="Remove item">' + ic('x', 'sm') + '</button></td></tr>' +
-    '<tr class="pu-cost" data-c="' + i + '"><td colspan="' + (st ? 6 : 7) + '"><div class="pu-cb" data-out="cost"></div></td></tr>' +
+    '<tr class="pu-cost' + (r.open ? ' show' : '') + '" data-c="' + i + '"><td colspan="' + (st ? 6 : 7) + '"><div class="pu-cb" data-out="cost"></div></td></tr>' +
     (r.open ? '<tr class="pu-more" data-m="' + i + '"><td colspan="' + (st ? 6 : 7) + '"><div class="grid4">' +
       field('Brand', '<input class="inp" data-f="brand" value="' + esc(r.brand || '') + '" placeholder="e.g. Samsung, Nutella" autocomplete="off">') + field('Model', '<input class="inp" data-f="model" value="' + esc(r.model || '') + '" placeholder="e.g. Galaxy A15, UN55" autocomplete="off">') +
       (lineTax() ? field('Tax %', '<input class="inp" data-f="taxPct" inputmode="decimal" value="' + esc(r.taxPct) + '" placeholder="0">') : '') +
