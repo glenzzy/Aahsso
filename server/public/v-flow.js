@@ -162,14 +162,10 @@ function purchaseForm(pre) {
           '<div class="pu-taxrow"><span class="pu-tl">Tax</span><input class="inp" id="puTax" inputmode="decimal" placeholder="0" autocomplete="off" aria-label="Tax"><span class="seg sm" id="puTaxMode"><button type="button"' + (st ? '' : ' class="on"') + ' data-a="puTaxMode" data-v="pct">%</button><button type="button"' + (st ? ' class="on"' : '') + ' data-a="puTaxMode" data-v="amt" id="puTaxCur">$</button></span><span class="money pu-taxv" id="puTaxV"></span></div></div>' +
         '<div class="hint pu-taxhint" id="puTaxHint"></div>' +
         '<div id="puSpread" class="pu-spread hide"><span class="hint">Paid one price for the items without a price?</span><input class="inp" id="puLot" inputmode="decimal" placeholder="Total paid"><button type="button" class="btn sm" data-a="puSpread">Spread it</button></div></section>' +
-      // payment
-      '<section class="pu-sec pu-paysec"><div class="pu-payh"><h3 class="pu-t3">Payment</h3>' +
-        '<div class="seg" id="puPaidSeg"><button type="button" class="on" data-a="puPaid" data-v="paid">Paid in full</button><button type="button" data-a="puPaid" data-v="part">Part paid</button>' + (can('suppliers') ? '<button type="button" data-a="puPaid" data-v="credit">Not paid yet</button>' : '') + '</div></div>' +
-        '<div id="puPayBy" class="hide" style="max-width:260px">' + field('Pay the rest by', inp('payBy', KC.addDays(todayStr(), 14), 'type="date"')) + '</div>' +
-        '<div id="puPay"></div></section>',
+      '',
     foot: '<div class="pu-fsum"><div class="pu-fs1"><span id="puCount">No items yet</span><span class="pu-fwt hide"> · <span id="puWt"></span></span><span class="pu-ftax hide"> · tax <span class="money" id="puTaxF"></span></span><span class="hide money" id="puSub"></span></div>' +
       '<div class="pu-fs2"><span class="pu-fl">Total</span><b class="money" id="puGrand"></b><span class="pu-local" id="puLocal"></span></div></div>' +
-      '<button class="btn pu-cancel" data-a="sheetClose">Cancel</button><button class="btn pri" id="puSave">Review purchase</button>',
+      '<button class="btn pu-cancel" data-a="sheetClose">Cancel</button><button class="btn pri" id="puSave">Review &amp; pay</button>',
   });
   { const f = sh.querySelector('.sf'); if (f) f.classList.add('pu-f'); }
   sh._rows = pre && pre.rows && pre.rows.length ? pre.rows.map((r) => puRow(r)) : [puRow()]; sh._taxMode = st ? 'amt' : 'pct'; sh._paid = 'paid'; sh._where = 'abroad';
@@ -203,7 +199,7 @@ function purchaseForm(pre) {
     $('#puCount', sh).textContent = nIt ? nIt + ' item' + (nIt === 1 ? '' : 's') : 'No items yet';
     $('#puTaxF', sh).textContent = m(s.tax); $('.pu-ftax', sh).classList.toggle('hide', !s.tax);
     $('.pu-tw', sh).classList.toggle('tx0', !s.tax && !lt);
-    $('#puSave', sh).textContent = matchMedia('(max-width: 600px)').matches ? 'Review' : 'Review purchase';
+    $('#puSave', sh).textContent = 'Review & pay';
     const pa = $('#payAmount', sh); if (pa) { pa.dataset.def = s.total; pa.placeholder = s.total ? fmt(s.total) : 'Total of the receipt'; if (sh._paid === 'paid') pa.value = ''; syncPayCharges(sh); }
   };
   const rs = typeof isResto === 'function' && isResto(); // Bar & Resto: drinks — no condition, working, shelf price or client
@@ -255,11 +251,7 @@ function purchaseForm(pre) {
     if (x.local !== (sh._where === 'local')) sh._setWhere(x.local ? 'local' : 'abroad');
   });
   // payment block follows where it was bought (mobile money only in Cameroon)
-  const drawPay = () => {
-    $('#puPay', sh).innerHTML = payFields('', { kind: 'purchase', currency: cur(), methods: PU_WHERE[sh._where].methods });
-    $('#payBox > .grid2', sh).classList.toggle('hide', sh._paid !== 'part');
-    setPayCurrency(sh, cur());
-  };
+  const drawPay = () => {}; // how it is paid is chosen in the next window (Review & pay)
   sh._setWhere = (w) => {
     if (st) w = 'local'; // a store only buys locally
     if (!PU_WHERE[w]) return; sh._where = w;
@@ -297,11 +289,9 @@ function purchaseForm(pre) {
   sh._setWhere(st ? 'local' : 'abroad');
   sh._sums = sums;
   $('#puSave', sh).onclick = async () => {
-    const h = formVals($('#puHead', sh)); const pv = formVals($('#puPay', sh).parentNode); pv.payStatus = sh._paid === 'credit' ? 'credit' : 'paid';
+    const h = formVals($('#puHead', sh));
     h.vendor = h.vendorPick && h.vendorPick !== '__new' ? h.vendorPick : (h.vendor || '').trim(); delete h.vendorPick;
     if (!h.vendor) { toast('Choose the ' + who + ' (or add a new one)', true); $('#puSeller', sh).focus(); return; }
-    if (sh._paid === 'paid') { pv.payAmount = ''; pv.payDate = h.purchaseDate; }
-    if (sh._paid === 'part' && !(num(pv.payAmount) > 0)) { toast('Type how much you paid', true); const a = $('#payAmount', sh); if (a) a.focus(); return; }
     const rows = sh._rows.filter((r) => r.name.trim() || num(r.unitCost));
     if (!rows.length) { toast('Add at least one item', true); const n = $('[data-f=name]', sh); if (n) n.focus(); return; }
     const bad = rows.findIndex((r) => !r.name.trim() || !(num(r.qty) > 0) || r.unitCost === '');
@@ -324,23 +314,17 @@ function purchaseForm(pre) {
         regularPrice: num(r.regularPrice) ? num(r.regularPrice) / pack : null, unitCost: num(r.unitCost) / pack, unitTax: qty ? shares[i] / qty : 0, qty, weightKg: num(r.weight) ? num(r.weight) / pack : null, boughtQty: Math.floor(num(r.qty)), weightEach: num(r.weight) || 0, pack, packName: pack > 1 ? r.packName || '' : '', unitName: r.unitName || '',
         expiry: r.expiry, barcode: r.barcode, reservedFor: r.reservedFor || '', notes: [r.notes, pack > 1 ? 'Bought ' + Math.floor(num(r.qty)) + ' ' + (r.packName ? plural3(r.packName, Math.floor(num(r.qty))) : 'pack(s)') + ' of ' + pack : ''].filter(Boolean).join(' · '), photo: r.photo };
     });
-    const credit = pv.payStatus === 'credit';
-    let pay = null;
-    if (!credit) { // check the payment before saving anything, so a missing MoMo txn ID never leaves a half-saved purchase
-      if (String(pv.payAmount || '').trim() === '') pv.payAmount = s.total;
-      pay = readPayment(pv, 'purchase'); if (pay === false) return;
-    }
-    const go = async () => {
+    const go = async ({ pay, credit, paid, payBy }) => {
     Object.assign(h, { shipmentId: h.where === 'local' ? '__local' : '', purchaseTxnId: KC.newTxnId('PU', h.purchaseDate) });
     await savePurchaseLines(h, lines);
     if (credit || pay) {
-      await createBillFor({ txnId: h.purchaseTxnId, payment: pay, supplierId: (K.raw.suppliers.find((x) => x.name.toLowerCase() === (h.vendor || '').toLowerCase()) || {}).id, newSupplier: h.vendor || h.sourceType || 'Seller', newSupplierType: SELLER_SUP_TYPE[h.sourceType] || 'Other', description: 'Purchase ' + (h.poNumber ? '#' + h.poNumber + ' ' : '') + fmtDate(h.purchaseDate) + (s.tax ? ' (tax ' + money(s.tax, h.currency) + ')' : ''), amount: s.total, currency: h.currency || 'USD', date: h.purchaseDate, dueDate: sh._paid === 'paid' ? h.purchaseDate : pv.payBy });
+      await createBillFor({ txnId: h.purchaseTxnId, payment: pay, supplierId: (K.raw.suppliers.find((x) => x.name.toLowerCase() === (h.vendor || '').toLowerCase()) || {}).id, newSupplier: h.vendor || h.sourceType || 'Seller', newSupplierType: SELLER_SUP_TYPE[h.sourceType] || 'Other', description: 'Purchase ' + (h.poNumber ? '#' + h.poNumber + ' ' : '') + fmtDate(h.purchaseDate) + (s.tax ? ' (tax ' + money(s.tax, h.currency) + ')' : ''), amount: s.total, currency: h.currency || 'USD', date: h.purchaseDate, dueDate: paid === 'paid' ? h.purchaseDate : payBy });
     }
     while (K.sheets.length && K.sheets[K.sheets.length - 1] !== sh) closeSheet(); closeSheet(); scheduleRender();
     if (K._puQueue && K._puQueue.length) { const next = K._puQueue.shift(); const left = K._puQueue.length; setTimeout(() => { const s2 = purchaseForm(); puFill(s2, next, 'Next receipt: ' + receiptLabel(next) + (left ? ' (' + left + ' more after this)' : ' (the last one)') + ' · '); }, 400); }
     toast(lines.length + ' item' + (lines.length === 1 ? '' : 's') + ' saved' + (h.where === 'local' ? (st ? ' · in stock' : ' · in stock now') : ' · waiting to ship') + (credit ? ' · bill created' : pay && pay.amount < s.total - 0.005 ? ' · part paid, rest added to bills' : ''));
     };
-    puPreview({ h, lines, s, pay, credit, paid: sh._paid, payBy: pv.payBy, sellerType: h.sourceType }, go);
+    puPreview({ h, lines, s, methods: PU_WHERE[sh._where].methods, sellerType: h.sourceType }, go);
   };
   setTimeout(() => { const v = $('#puSeller', sh); if (v && matchMedia('(min-width: 900px)').matches) v.focus(); }, 60);
   return sh;
@@ -710,15 +694,10 @@ function puCostHTML(r, share, cur, fx) {
 }
 /** Review everything before it is saved; `go` saves it. */
 function puPreview(d, go) {
-  const { h, lines, s, pay, credit } = d; const cur = h.currency || 'USD'; const foreign = cur !== baseCode(); const fx = foreign ? KC.rateOf(S(), cur) : 1;
+  const { h, lines, s } = d; const cur = h.currency || 'USD'; const foreign = cur !== baseCode(); const fx = foreign ? KC.rateOf(S(), cur) : 1;
   const m = (v) => money(v, cur); const loc = (v) => foreign ? '<span class="pv-loc">' + F(v * fx) + '</span>' : '';
   const wt = lines.reduce((a, l) => a + num(l.weightEach) * num(l.boughtQty), 0); const st = isStore();
   const kv = (k, v) => v ? '<div class="pv-kv"><span>' + k + '</span><b>' + v + '</b></div>' : '';
-  // one fact per line: how it was paid, what is left, when it is due
-  const pl = (k, v, cls) => '<div class="pv-pl' + (cls ? ' ' + cls : '') + '"><span>' + k + '</span><b>' + v + '</b></div>';
-  const payTxt = credit ? pl('Paid', m(0)) + pl('Balance', m(s.total), 'due') + pl('Due', fmtDate(d.payBy))
-    : pay ? pl(esc(pay.method), m(pay.amount)) + (pay.fee ? pl('Charges', m(pay.fee)) : '') + (pay.ref ? pl('Reference', esc(pay.ref)) : '') +
-      (pay.amount < s.total - 0.005 ? pl('Balance', m(s.total - pay.amount), 'due') + pl('Due', fmtDate(d.payBy)) : pl('Balance', m(0), 'ok')) : '—';
   const body = '<div class="pv">' +
     '<div class="pv-head">' + (st ? '' : kv('Bought', h.where === 'local' ? '🇨🇲 In Cameroon' : '🇺🇸 Abroad')) + kv(st ? 'Supplier' : 'Seller', esc(h.vendor) + (h.sourceType && !st ? ' <span class="hint">' + esc(h.sourceType) + '</span>' : '')) + kv('Phone', esc(h.vendorPhone || '')) + kv('Date', fmtDate(h.purchaseDate)) + kv('Receipt no.', esc(h.poNumber || '')) + kv('Currency', foreign ? curSym(cur) + ' · 1 ' + curSym(cur) + ' = ' + fmt(fx) + ' ' + esc(baseSym()) : esc(baseSym())) + kv('Collected', h.puCollected === 'no' ? 'No — pick up later' : 'Yes') + '</div>' +
     '<div class="pv-tw"><table class="pv-t"><thead><tr><th class="w-it">Item</th><th class="r">Qty</th>' + (st ? '' : '<th class="r">Weight</th>') + '<th class="r">Each</th><th class="r">Total</th><th class="r">Tax</th><th class="r">Total with tax</th></tr></thead><tbody>' +
@@ -726,9 +705,27 @@ function puPreview(d, go) {
         '<td class="r">' + fmt(bq) + (l.packName && pk > 1 ? ' <span class="pv-s">' + plural3(l.packName, bq) + '</span>' : '') + '</td>' + (st ? '' : '<td class="r">' + (num(l.weightEach) ? fmtKg(num(l.weightEach) * bq) : '<span class="faint">—</span>') + '</td>') +
         '<td class="r">' + m(each) + loc(each) + '</td><td class="r">' + m(each * bq) + loc(each * bq) + '</td><td class="r">' + m(tx * bq) + loc(tx * bq) + '</td><td class="r b">' + m((each + tx) * bq) + loc((each + tx) * bq) + '</td></tr>'; }).join('') +
     '</tbody></table></div>' +
-    '<div class="pv-foot"><div class="pv-pay"><div class="pv-l">Payment</div><div>' + payTxt + '</div><div class="pv-l mt">Next</div><div>' + (h.where === 'local' ? 'Goes straight to stock, ready to sell.' : 'Waits in <b>Ship</b> until you put it in a shipment.') + '</div></div>' +
+    // how it was paid: chosen here, with the purchase in front of you
+    '<div class="pv-foot"><div class="pv-pay" id="pvPay"><div class="pu-payh"><div class="pv-l">Payment</div><div class="seg" id="puPaidSeg"><button type="button" class="on" data-a="puPaid" data-v="paid">Paid in full</button><button type="button" data-a="puPaid" data-v="part">Part paid</button>' + (can('suppliers') ? '<button type="button" data-a="puPaid" data-v="credit">Not paid yet</button>' : '') + '</div></div>' +
+      '<div id="puPayBy" class="hide pv-payby">' + field('Pay the rest by', inp('payBy', KC.addDays(todayStr(), 14), 'type="date"')) + '</div>' +
+      '<div id="puPay">' + payFields('', { kind: 'purchase', currency: cur, methods: d.methods || PU_WHERE.local.methods }) + '</div>' +
+      '<div class="pv-next hint">' + (h.where === 'local' ? 'Then it goes straight to stock, ready to sell.' : 'Then it waits in <b>Ship</b> until you put it in a shipment.') + '</div></div>' +
       '<div class="pv-tot">' + '<div class="row between"><span>Items</span><span>' + m(s.sub) + '</span></div><div class="row between"><span>Tax</span><span>' + m(s.tax) + '</span></div>' + (wt ? '<div class="row between"><span>Total weight</span><span>' + fmtKg(wt) + '</span></div>' : '') +
         '<div class="row between pv-grand"><b>Total</b><b>' + m(s.total) + '</b></div>' + (foreign ? '<div class="pv-loc r">≈ ' + F(s.total * fx) + '</div>' : '') + '</div></div></div>';
-  const pv = openSheet({ title: 'Review purchase', wide: true, body, foot: '<button class="btn grow" data-a="sheetClose">' + ic('back', 'sm') + 'Back to edit</button><button class="btn pri grow" id="pvGo">' + ic('check', 'sm') + 'Confirm purchase · ' + m(s.total) + '</button>' });
-  $('#pvGo', pv).onclick = () => go();
+  const pv = openSheet({ title: 'Review & pay', wide: true, body, foot: '<button class="btn pv-back" data-a="sheetClose">' + ic('back', 'sm') + '<span>Back to edit</span></button><button class="btn pri grow" id="pvGo">' + ic('check', 'sm') + (matchMedia('(max-width: 600px)').matches ? 'Confirm · ' : 'Confirm purchase · ') + m(s.total) + '</button>' });
+  pv._paid = 'paid';
+  $('#payBox > .grid2', pv).classList.add('hide'); // paid in full: no amount to type
+  const pa = $('#payAmount', pv); if (pa) { pa.dataset.def = s.total; pa.placeholder = fmt(s.total); }
+  setPayCurrency(pv, cur);
+  $('#pvGo', pv).onclick = () => {
+    const v = formVals($('#pvPay', pv)); const paid = pv._paid; const credit = paid === 'credit'; v.payStatus = credit ? 'credit' : 'paid';
+    if (paid === 'paid') { v.payAmount = ''; v.payDate = h.purchaseDate; }
+    if (paid === 'part' && !(num(v.payAmount) > 0)) { toast('Type how much you paid', true); if (pa) pa.focus(); return; }
+    let pay = null;
+    if (!credit) { // check the payment before saving anything, so a missing MoMo txn ID never leaves a half-saved purchase
+      if (String(v.payAmount || '').trim() === '') v.payAmount = s.total;
+      pay = readPayment(v, 'purchase'); if (pay === false) return;
+    }
+    go({ pay, credit, paid, payBy: v.payBy });
+  };
 }

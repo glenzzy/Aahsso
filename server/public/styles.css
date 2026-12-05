@@ -2902,3 +2902,20 @@ table.pu-t2 td .in-unit{min-width:104px}
   .pu-f .pu-cancel{flex:0 0 auto}
   .pu-f #puSave{flex:1;min-width:0}
 }
+/* Review & pay: the payment is chosen here, beside the totals */
+.pv-pay .pu-payh{margin-bottom:10px}
+.pv-pay .pu-payh .pv-l{margin:0;font-size:11px}
+.pv-pay #payBox{gap:10px}
+.pv-payby{max-width:240px;margin-bottom:10px}
+.pv-next{margin-top:10px}
+@media (max-width:699px){.pv-tot{min-width:0;width:100%;order:-1}.pv-pay{min-width:0}.pv-pay .pu-payh .seg{flex:1}.pv-pay .pu-payh .seg button{flex:1}}
+@media (max-width:699px){
+  .pv-head{grid-template-columns:1fr 1fr;gap:8px 12px;padding:10px 12px}
+  .pv-kv span{font-size:9.5px} .pv-kv b{font-size:12px}
+  table.pv-t{table-layout:auto;min-width:0}
+  .pv-t th.w-it{width:auto}
+  .pv-t th:not(:first-child):not(:nth-child(2)):not(:last-child),.pv-t td:not(:first-child):not(:nth-child(2)):not(:last-child){display:none}
+  .pv-t th,.pv-t td{padding:8px 10px}
+  .pv-back span{display:none}
+  .pv-back{flex:none;padding-left:12px;padding-right:12px}
+}
