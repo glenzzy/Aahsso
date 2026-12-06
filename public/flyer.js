@@ -700,7 +700,7 @@ const Flyer = (() => {
   const CONTACTS = ['phones', 'hours', 'ig', 'fb', 'note'];
   const loadPrefs = () => { try { return JSON.parse(localStorage.getItem(KEY()) || 'null') || {}; } catch (e) { return {}; } };
   const today = () => (KC.venueClock(S()) || {}).date || todayStr();
-  const dateLine = () => new Date(today() + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+  const dateLine = () => new Date(today() + 'T12:00:00').toLocaleDateString(window.LANG === 'fr' ? 'fr-FR' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
   const pickKeys = (o, keys) => { const r = {}; keys.forEach((k) => { if (o[k] !== undefined) r[k] = o[k]; }); return r; };
   function savePrefs(c) {
     const o = Object.assign(pickKeys(c, KEEP), { extra: { date: today(), items: c.extra }, pick: { date: today(), ids: [...c.pick] }, special: { date: today(), id: c.special } });

@@ -33,7 +33,7 @@
   const tq = () => (TOKEN ? 't=' + encodeURIComponent(TOKEN) : 'table=' + encodeURIComponent(S.tableId));
   const tbody = () => (TOKEN ? { t: TOKEN } : { table: S.tableId });
   const pick = (id) => { S.tableId = id; store.set(PICK_KEY, id ? { id, at: Date.now() } : null); S.status = null; };
-  const fmt = (v) => Math.round(Number(v) || 0).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  const fmt = (v) => Math.round(Number(v) || 0).toString().replace(/\B(?=(\d{3})+(?!\d))/g, window.LANG === 'fr' ? '\u202f' : ',');
   const money = (v) => fmt(v) + ' ' + (S.d ? S.d.business.symbol : 'FCFA');
   const img = (ref) => !ref ? '' : /^(data:|https?:)/.test(ref) ? ref : '/api/images/' + encodeURIComponent(ref);
   const initials = (n) => String(n || '?').split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
@@ -73,8 +73,8 @@
     const y = window.scrollY;
     app.innerHTML =
       '<header class="m-top"><div class="m-top-in"><div class="m-logo">' + (b.logo ? '<img src="' + esc(img(b.logo)) + '" alt="">' : esc(initials(b.name))) + '</div>' +
-        '<div class="m-name"><h1>' + esc(b.name) + '</h1><div>' + esc(b.tagline || 'Menu') + '</div></div>' +
-        (tbl ? (d.table ? '<span class="m-tbl">' + esc(tbl.label) + '</span>' : '<button class="m-tbl" data-pick aria-label="Change table">' + esc(tbl.label) + ' ▾</button>') : '') + '</div></header>' +
+        '<div class="m-name"><h1 translate="no">' + esc(b.name) + '</h1><div>' + esc(b.tagline || 'Menu') + '</div></div>' +
+        (tbl ? (d.table ? '<span class="m-tbl">' + esc(tbl.label) + '</span>' : '<button class="m-tbl" data-pick aria-label="Change table">' + esc(tbl.label) + ' ▾</button>') : '') + (window.langSwitch ? langSwitch('m-lang') : '') + '</div></header>' +
       '<div class="m-wrap">' +
         '<nav class="m-side" aria-label="Categories"><div class="m-side-h">Menu</div>' + catBtns + '</nav>' +
         '<main class="m-main">' +

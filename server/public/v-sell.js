@@ -440,7 +440,7 @@ function readCartDelivery() {
 /* ---------- checkout: folded sections with a one-line summary ---------- */
 function coSection(key, title, body) {
   const open = !!(K.ui.coOpen || {})[key];
-  return '<details class="co-sec" data-sec="' + key + '"' + (open ? ' open' : '') + '><summary><span class="co-t">' + title + '</span><span class="co-s" data-sum="' + key + '"></span><span class="co-x">' + (open ? 'Hide' : 'Change') + '</span></summary><div class="co-body">' + body + '</div></details>';
+  return '<details class="co-sec" data-sec="' + key + '"' + (open ? ' open' : '') + '><summary><span class="co-t">' + title + '</span><span class="co-s" data-sum="' + key + '"></span><span class="co-x">' + (open ? 'Hide' : 'Edit') + '</span></summary><div class="co-body">' + body + '</div></details>';
 }
 document.addEventListener('toggle', (e) => { const d = e.target; if (!d.matches || !d.matches('details.co-sec')) return; (K.ui.coOpen = K.ui.coOpen || {})[d.dataset.sec] = d.open; const x = d.querySelector('.co-x'); if (x) x.textContent = d.open ? 'Hide' : 'Change'; }, true);
 function coSummaries(root) {

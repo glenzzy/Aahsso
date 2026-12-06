@@ -1,7 +1,7 @@
 /* Aahsso — the public landing page (signed out). The sign-in / sign-up dialogs are in boot.js.
    Layout: nav · hero · feature tabs · trades · dark "in your pocket" band · bento · how it works · tools · pricing · FAQ · final call · footer.
    Pictures are real screens of the app (public/lx-*.webp), taken from the demo business. */
-const LX_IMG = 'lx-';
+const LX_IMG = window.LANG === 'fr' ? 'lx-fr-' : 'lx-'; // French pages show the app in French
 /* a few extra line icons the app's own set does not have (same 24px grid and stroke) */
 const LXI = {
   store: '<path d="M4 10v10h16V10"/><path d="M3 10l2-6h14l2 6"/><path d="M3 10a3 3 0 006 0 3 3 0 006 0 3 3 0 006 0"/><path d="M10 20v-5h4v5"/>',
@@ -97,9 +97,9 @@ function renderLanding() {
     /* nav */
     '<header class="lx-nav" id="lpNav"><div class="lx-wrap lx-navin">' + lpLogo() +
       '<nav class="lx-links" id="lxLinks" aria-label="Page"><a href="#features" data-lp="features">Features</a><a href="#trades" data-lp="trades">Who it\'s for</a><a href="#how" data-lp="how">How it works</a><a href="#pricing" data-lp="pricing">Pricing</a><a href="#faq" data-lp="faq">FAQ</a>' +
-        '<span class="lx-links-cta"><button type="button" class="lp-btn line" data-auth="login">Sign in</button><button type="button" class="lp-btn amber" data-auth="signup">Start free</button></span></nav>' +
-      '<div class="lx-navcta"><button type="button" class="lp-btn line" data-auth="login">Sign in</button><button type="button" class="lp-btn amber" data-auth="signup">Start free</button></div>' +
-      '<button type="button" class="lx-burger" id="lxBurger" aria-label="Menu" aria-expanded="false" aria-controls="lxLinks">' + lxi('menu') + '</button></div></header>' +
+        '<span class="lx-links-lang">' + langSwitch('lg') + '</span><span class="lx-links-cta"><button type="button" class="lp-btn line" data-auth="login">Sign in</button><button type="button" class="lp-btn amber" data-auth="signup">Start free</button></span></nav>' +
+      '<div class="lx-navcta">' + langSwitch() + '<button type="button" class="lp-btn line" data-auth="login">Sign in</button><button type="button" class="lp-btn amber" data-auth="signup">Start free</button></div>' +
+      langSwitch('lx-mlang') + '<button type="button" class="lx-burger" id="lxBurger" aria-label="Menu" aria-expanded="false" aria-controls="lxLinks">' + lxi('menu') + '</button></div></header>' +
     '<main>' +
     /* hero */
     '<section class="lx-hero"><div class="lx-wrap lx-heroin">' +

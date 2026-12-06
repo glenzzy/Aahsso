@@ -11,7 +11,7 @@
   try { Object.keys(localStorage).filter((k) => k.startsWith('kargo-shop-')).forEach((k) => { const n = 'aahsso-' + k.slice(6); if (localStorage.getItem(n) === null) localStorage.setItem(n, localStorage.getItem(k)); localStorage.removeItem(k); }); } catch (e) { } // renamed from Kargo
   const CART_KEY = 'aahsso-shop-cart-' + KEY, ME_KEY = 'aahsso-shop-me';
   const S = { biz: null, items: [], delivery: { modes: [], agencies: [] }, cart: store.get(CART_KEY, {}), q: '', cat: '', mode: 'pickup' };
-  const fmt = (v) => Math.round(Number(v) || 0).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  const fmt = (v) => Math.round(Number(v) || 0).toString().replace(/\B(?=(\d{3})+(?!\d))/g, window.LANG === 'fr' ? '\u202f' : ',');
   const money = (v) => fmt(v) + ' ' + (S.biz ? S.biz.symbol : 'FCFA');
   const initials = (n) => String(n || '?').split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
   const img = (ref) => !ref ? '' : /^(data:|https?:)/.test(ref) ? ref : '/api/images/' + encodeURIComponent(ref);
@@ -50,8 +50,8 @@
     const b = S.biz; const cats = [...new Set(S.items.map((i) => i.category))];
     const q = S.q.toLowerCase();
     const list = S.items.filter((i) => (!S.cat || i.category === S.cat) && (!q || (i.name + ' ' + i.category + ' ' + i.subcategory).toLowerCase().includes(q)));
-    app.innerHTML = '<header class="shop-head"><div class="shop-logo">' + (b.logo ? '<img alt="" src="' + esc(img(b.logo)) + '">' : esc(initials(b.name))) + '</div><div class="grow"><h1>' + esc(b.name) + '</h1>' + (b.tagline ? '<div class="small muted">' + esc(b.tagline) + '</div>' : '') + '<div class="tiny muted">' + esc([b.address, b.phone].filter(Boolean).join(' · ')) + '</div></div></header>' +
-      (b.message ? '<div class="alert info mb">' + esc(b.message) + '</div>' : '') +
+    app.innerHTML = '<header class="shop-head"><div class="shop-logo">' + (b.logo ? '<img alt="" src="' + esc(img(b.logo)) + '">' : esc(initials(b.name))) + '</div><div class="grow"><h1>' + esc(b.name) + '</h1>' + (b.tagline ? '<div class="small muted">' + esc(b.tagline) + '</div>' : '') + '<div class="tiny muted" translate="no">' + esc([b.address, b.phone].filter(Boolean).join(' · ')) + '</div></div>' + (window.langSwitch ? langSwitch() : '') + '</header>' +
+      (b.message ? '<div class="alert info mb" translate="no">' + esc(b.message) + '</div>' : '') +
       '<div class="shop-tools"><div class="search grow" style="min-width:200px"><input class="inp" id="q" placeholder="Search items" value="' + esc(S.q) + '" aria-label="Search items"></div></div>' +
       (cats.length > 1 ? '<div class="chips mb">' + [['', 'All']].concat(cats.map((c) => [c, c])).map(([k, l]) => '<button class="chip' + (S.cat === k ? ' on' : '') + '" data-cat="' + esc(k) + '">' + esc(l) + '</button>').join('') + '</div>' : '') +
       (list.length ? '<div class="shop-grid" id="grid">' + list.map(card).join('') + '</div>' : '<div class="card empty">' + (S.items.length ? 'Nothing matches your search.' : 'No items available right now. Please check again soon.') + '</div>') +

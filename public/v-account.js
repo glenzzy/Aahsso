@@ -52,6 +52,7 @@ function openPMenu() {
     '<div class="pm-list">' + item('#profile', 'user', 'Profile') +
       (saas && canBilling() ? item('#billing', 'card', 'Billing & subscription') : '') +
       item('#help', 'help', 'Help & support') + '</div>' +
+    '<div class="pm-list pm-lang"><div class="pm-item pm-lang-row">' + ic('globe') + '<span class="grow">Language</span>' + langSwitch() + '</div></div>' +
     (saas ? '<div class="pm-list pm-foot"><button type="button" role="menuitem" tabindex="-1" class="pm-item pm-out" data-a="logoutAsk">' + ic('logout') + '<span class="grow">Log out</span></button></div>' : '');
   document.body.appendChild(pop);
   const r = btn.getBoundingClientRect();

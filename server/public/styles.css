@@ -3183,3 +3183,20 @@ table.pu-t2 td .in-unit{min-width:104px}
   .pv-back span{display:none}
   .pv-back{flex:none;padding-left:12px;padding-right:12px}
 }
+
+/* ================= language switch (EN | FR) — i18n.js ================= */
+.lang-sw{display:inline-flex;align-items:center;background:rgba(15,27,36,.06);border-radius:999px;padding:3px;gap:2px;flex:none}
+.lang-sw button{border:0;background:transparent;border-radius:999px;min-width:34px;height:30px;padding:0 9px;font:700 12.5px var(--font);letter-spacing:.03em;color:inherit;opacity:.65;cursor:pointer}
+.lang-sw button.on{background:#fff;opacity:1;box-shadow:0 1px 3px rgba(15,27,36,.15)}
+.lang-sw button:focus-visible{outline:2px solid var(--brand,#0D5C63);outline-offset:1px}
+.lang-sw.lg button{height:38px;min-width:52px;font-size:14px}
+.lx-links-lang{display:none}
+.lx-mlang{display:none}
+.pm-lang-row{cursor:default}
+@media (max-width:960px){.lx-mlang{display:inline-flex;margin-left:auto}.lx-mlang + .lx-burger{margin-left:8px}}
+
+/* French: labels made by the stylesheet (i18n.js puts the French phone-table labels in data-lt) */
+html[lang=fr] table.pu-t td[data-lt]::before,html[lang=fr] table.pu-t2 td[data-lt]::before,html[lang=fr] .dt-t td[data-lt]::before{content:attr(data-lt)}
+html[lang=fr] .fee-r .c-n::after{content:'Tranche'}
+html[lang=fr] .mv-t td[data-l=After]::before{content:'Avant ' attr(data-before) ' → '}
+html[lang=fr] table.pu-t2 tr[data-r] td.pu-ltot::before{content:'Total ligne'}

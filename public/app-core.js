@@ -19,7 +19,8 @@ const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const LOADER = '<div class="ld" role="status" aria-label="Loading"><span class="ld-c"></span></div>';
 const LOADER_IN = '<div class="ld in" role="status" aria-label="Loading"><span class="ld-c"></span></div>';
 const uid = (p = '') => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-const grp = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ','); // 25,000
+const GRP = window.LANG === 'fr' ? '\u202f' : ','; // 25,000 in English, 25 000 in French
+const grp = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, GRP);
 const fmt = (n) => (n < 0 ? '−' : '') + grp(Math.abs(num(n)));
 const baseSym = () => KC.currencySymbolOf(S());
 const F = (n) => fmt(n) + ' ' + baseSym();
@@ -60,7 +61,7 @@ function groupNum(v) {
 const baseCode = () => S().currency || 'XAF';
 const curSym = (c) => { c = c || 'USD'; if (c === baseCode()) return baseSym(); const k = KC.CURRENCIES.find((x) => x[0] === c); return k ? k[1] : c; };
 /** Amount in any currency (purchase side). Sales & reports always use F() = base currency. */
-const money = (v, c) => { c = c || 'USD'; if (c === baseCode()) return F(v); const sym = curSym(c); const s2 = num(v).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ','); return sym.length <= 2 ? sym + s2 : s2 + ' ' + sym; };
+const money = (v, c) => { c = c || 'USD'; if (c === baseCode()) return F(v); const sym = curSym(c); const s2 = num(v).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, GRP); return sym.length <= 2 ? sym + s2 : s2 + ' ' + sym; };
 const CUR_NAME = { USD: 'US dollars', EUR: 'Euros', GBP: 'British pounds', CAD: 'Canadian dollars', CNY: 'Chinese yuan', AED: 'UAE dirhams', NGN: 'Naira' };
 const curOptions = () => [[baseCode(), baseSym() + ' (local)']].concat(Object.keys(S().fxRates || { USD: 600 }).filter((c) => c !== baseCode()).map((c) => [c, curSym(c) + ' · ' + (CUR_NAME[c] || c)]));
 const usd = (n) => '$' + num(n).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
@@ -68,7 +69,7 @@ const pct = (n) => (isFinite(n) ? Math.round(n) : 0) + '%';
 const pad2 = (n) => String(n).padStart(2, '0');
 const todayStr = (d = new Date()) => d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
 const monthStr = (d = new Date()) => d.getFullYear() + '-' + pad2(d.getMonth() + 1);
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MONTHS = window.LANG === 'fr' ? ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'] : ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const fmtDate = (s) => { if (!s) return '—'; const [y, m, d] = String(s).slice(0, 10).split('-'); return +d + ' ' + MONTHS[+m - 1] + ' ' + y; };
 const fmtDT = (iso) => { if (!iso) return '—'; const d = new Date(iso); return d.getDate() + ' ' + MONTHS[d.getMonth()] + ', ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()); };
 const daysUntil = (s) => s ? Math.round((new Date(s + 'T00:00:00') - new Date(todayStr() + 'T00:00:00')) / 864e5) : null;
@@ -185,6 +186,7 @@ const IP = {
   dl: '<path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>', up: '<path d="M12 21V9M7 14l5-5 5 5M4 3h16"/>', copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 012-2h8"/>', mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
   barcode: '<path d="M4 5v14M7 5v14M10 5v14M14 5v14M17 5v14M20 5v14"/>', alert: '<path d="M12 3l10 18H2L12 3z"/><path d="M12 10v5M12 18h.01"/>',
   phone: '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 010 18M12 3a14 14 0 000 18"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0116 0"/>', help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.2a2.6 2.6 0 015 .8c0 1.7-2.5 2.2-2.5 3.8M12 17.2h.01"/>',
   card: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h3"/>', logout: '<path d="M14 4h5v16h-5M10 8l-4 4 4 4M6 12h10"/>',
   check: '<path d="M5 12l5 5 9-11"/>', clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', back: '<path d="M15 6l-6 6 6 6"/>',
@@ -561,11 +563,11 @@ const navCount = (n) => { const c = n[4] ? n[4]() : 0; return c ? '<span class="
 function shell() {
   const s = S();
   const sw = typeof bizCan === 'function' && bizCan();
-  $('#side').innerHTML = '<div class="brandbox' + (sw ? ' biz-sw' : '') + '"' + (sw ? ' data-a="bizSheet" role="button" tabindex="0" title="Switch or add a business"' : '') + '>' + logoHTML() + '<div class="grow" style="min-width:0"><div class="bn ellipsis">' + esc(s.businessName) + '</div><div class="tiny" style="color:#93a2b0">' + esc(edition().label) + '</div></div>' + (sw ? ic('down', 'sm') : '') + '</div>' +
+  $('#side').innerHTML = '<div class="brandbox' + (sw ? ' biz-sw' : '') + '"' + (sw ? ' data-a="bizSheet" role="button" tabindex="0" title="Switch or add a business"' : '') + '>' + logoHTML() + '<div class="grow" style="min-width:0"><div class="bn ellipsis" translate="no">' + esc(s.businessName) + '</div><div class="tiny" style="color:#93a2b0">' + esc(edition().label) + '</div></div>' + (sw ? ic('down', 'sm') : '') + '</div>' +
     '<div class="navs">' + sections().map((sec) => { const rs = secRoutes(sec); if (!rs.length) return ''; const c = secCount(sec); return '<a class="nav' + (sec[3].includes(K.route) ? ' on' : '') + '" href="#' + rs[0] + '">' + ic(sec[2]) + sec[1] + (c ? '<span class="nav-count" aria-label="' + c + ' new">' + c + '</span>' : '') + '</a>'; }).join('') + '</div>' +
     '<div class="sp"></div><div class="who">' + esc(K.me.name || K.info.userLabel || '') + ' · ' + esc(roleLabel()) + '</div>';
   drawAvatar();
-  if (!K.member) { $('#bnav').innerHTML = ''; $('#side').innerHTML = '<div class="brandbox">' + logoHTML() + '<div class="bn">' + esc(s.businessName) + '</div></div>'; $('#title').textContent = 'Access'; $('#tlogo').outerHTML = logoHTML('logo tlogo').replace('class="logo tlogo"', 'class="logo tlogo" id="tlogo"'); return; }
+  if (!K.member) { $('#bnav').innerHTML = ''; $('#side').innerHTML = '<div class="brandbox">' + logoHTML() + '<div class="bn" translate="no">' + esc(s.businessName) + '</div></div>'; $('#title').textContent = 'Access'; $('#tlogo').outerHTML = logoHTML('logo tlogo').replace('class="logo tlogo"', 'class="logo tlogo" id="tlogo"'); return; }
   const resto = K.info && K.info.edition === 'resto';
   const bn = (resto ? [['home', 'Home', 'home'], ['floor', 'Tables', 'table'], navOk('tickets') ? ['tickets', 'Orders', 'bell'] : navOk('kds') ? ['kds', 'Kitchen', 'chef'] : ['barscreen', 'Bar', 'glass'], ['menu', 'Menu', 'tag'], ['more', 'More', 'more']]
     : [['home', 'Home', 'home'], ['buy', 'Buy', 'buy'], ['sell', 'Sell', 'sell'], ['stock', 'Stock', 'stock'], ['more', 'More', 'more']]).filter((n) => n[0] === 'more' || navOk(n[0]));
