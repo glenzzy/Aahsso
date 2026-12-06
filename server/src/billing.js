@@ -182,7 +182,7 @@ async function daily(url) {
     const end = s.current_period_end ? new Date(s.current_period_end).getTime() : null; const grace = (Number(s.grace_days) || 7) * 864e5;
     if (s.status === 'trialing' && s.trial_ends_at && new Date(s.trial_ends_at).getTime() <= now) {
       await setSub(pool, s.tenant_id, { status: 'expired' }); out.expiredTrials++;
-      await mailOwner(pool, s.tenant_id, 'sub_expired', (o) => mailer.T.subscriptionEnded({ name: o.name, business: o.tenant_name, trial: true, url: url + '/#billing' }), 'expired:' + s.tenant_id + ':trial');
+      await mailOwner(pool, s.tenant_id, 'sub_expired', (o) => mailer.T.subscriptionEnded({ name: o.name, business: o.tenant_name, trial: true, url: url + '/#plans' }), 'expired:' + s.tenant_id + ':trial');
       continue;
     }
     if ((s.status === 'active' || s.status === 'cancelled') && end && end <= now) {

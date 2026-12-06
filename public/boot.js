@@ -27,13 +27,16 @@ function closeLpModal(quiet) {
   ov.parentNode.removeChild(ov); document.body.classList.remove('lp-lock');
   if (!quiet) { document.title = LX_TITLE; if (/^#(login|signup)$/.test(location.hash) || location.search) history.replaceState(null, '', location.pathname); if (lpLastFocus && lpLastFocus.focus) lpLastFocus.focus(); }
 }
-const authDone = (token) => { localStorage.setItem('aahsso-token', token); try { localStorage.setItem('aahsso-returning', '1'); } catch (e) { } history.replaceState(null, '', location.pathname); location.reload(); return new Promise(() => { }); };
+/** pages that emails link to (#plans, #billing, #orders): kept through sign-in so the button lands where it says */
+const DEEP = /^#(plans|billing|orders)$/;
+const authDone = (token) => { localStorage.setItem('aahsso-token', token); let next = ''; try { localStorage.setItem('aahsso-returning', '1'); next = sessionStorage.getItem('aahsso-next') || ''; sessionStorage.removeItem('aahsso-next'); } catch (e) { } history.replaceState(null, '', location.pathname + (DEEP.test(next) ? next : '')); location.reload(); return new Promise(() => { }); };
 /** landing page, with the sign-in dialog open for people who signed in on this phone before */
 function renderLogin() {
   renderLanding();
   const resetToken = new URLSearchParams(location.search).get('reset');
   if (resetToken) return renderAuthAlt('reset', resetToken);
   let back = false; try { back = !!localStorage.getItem('aahsso-returning'); } catch (e) { }
+  if (DEEP.test(location.hash)) { try { sessionStorage.setItem('aahsso-next', location.hash); } catch (e) { } history.replaceState(null, '', location.pathname); return openAuth(false); }
   if (location.hash === '#signup') openAuth(true); else if (location.hash === '#login' || back) openAuth(false);
 }
 function openAuth(startReg) {

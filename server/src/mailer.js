@@ -181,7 +181,7 @@ const T = {
   trialEnding({ name, business, daysLeft, url }) {
     return Object.assign({ subject: daysLeft > 0 ? 'Your Aahsso trial ends in ' + daysLeft + ' days' : 'Your Aahsso trial ends today' }, layout({ business, title: daysLeft > 0 ? 'Your free trial ends in ' + daysLeft + ' days' : 'Your free trial ends today',
       intro: 'Hello ' + esc(name) + ',<br>' + esc(business) + ' has been using Aahsso on a free trial. To keep recording purchases and sales after it ends, choose a plan. Your data stays safe and you can always view and export it.',
-      button: { label: 'Open Aahsso', url } }));
+      button: { label: 'Choose a plan', url } }));
   },
 };
 

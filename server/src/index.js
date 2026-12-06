@@ -1174,7 +1174,7 @@ async function dailyEmails(url) {
     const owners = (await q("SELECT * FROM users WHERE tenant_id=$1 AND role='owner' AND active", [t.id])).rows;
     for (const u of owners) {
       const to = mailer.emailOf(u); if (!to) continue;
-      const r = await mailer.sendEmail(Object.assign({ to, kind: 'trial_ending', tenantId: t.id, dedupe: 'trial:' + t.id + ':' + t.days }, mailer.T.trialEnding({ name: u.name, business: await businessName(t.id, t.name), daysLeft: Number(t.days), url: url || mailer.appUrl() })));
+      const r = await mailer.sendEmail(Object.assign({ to, kind: 'trial_ending', tenantId: t.id, dedupe: 'trial:' + t.id + ':' + t.days }, mailer.T.trialEnding({ name: u.name, business: await businessName(t.id, t.name), daysLeft: Number(t.days), url: (url || mailer.appUrl()) + '/#plans' })));
       if (r.status === 'sent' || r.status === 'skipped') sent++;
     }
   }
