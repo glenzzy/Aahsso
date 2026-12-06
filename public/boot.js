@@ -1,52 +1,7 @@
 /* Aahsso — startup, access gate, landing page and sign-in / sign-up (SaaS mode) */
 const LP_MARK = '<svg class="lp-mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#0D5C63"/><circle cx="14.6" cy="17.4" r="6" fill="none" stroke="#fff" stroke-width="3"/><path d="M20.6 11.2v12.4" stroke="#fff" stroke-width="3" stroke-linecap="round"/><circle cx="24.4" cy="8.2" r="2.6" fill="#E8A33D"/></svg>';
 const lpLogo = (cls) => '<span class="lp-logo ' + (cls || '') + '">' + LP_MARK + '<span class="lp-word">aahsso</span></span>';
-/** the public page people see before they sign in */
-function renderLanding() {
-  document.title = 'Aahsso — Buy, stock & sell, from your phone';
-  document.body.className = 'lp-body';
-  const yr = new Date().getFullYear();
-  const kinds = [
-    ['ship', 'Import & sell', 'Buy abroad, ship, receive and sell — with the landed cost of every item.'],
-    ['sell', 'Shops & stores', 'Sell at the till and always know what is on the shelf.'],
-    ['glass', 'Bars & restaurants', 'QR menu at the table, kitchen and bar screens, table bills.'],
-  ];
-  const feats = [
-    ['sell', 'Sell in seconds', 'Receipts by WhatsApp, PDF or print.'],
-    ['stock', 'Stock you trust', 'Counts, losses and transfers, by branch.'],
-    ['chart', 'Real profit', 'Every sale, after every cost.'],
-    ['users', 'Your team', 'Roles, clock-in, shifts and payroll.'],
-    ['wallet', 'Mobile Money', 'Cash and Mobile Money, fees worked out.'],
-    ['phone', 'Works offline', 'Keeps selling when the network drops.'],
-  ];
-  document.body.innerHTML =
-    '<header class="lp-nav" id="lpNav"><div class="lp-wrap lp-navin">' + lpLogo() +
-      '<nav class="lp-links" aria-label="Page"><a href="#features" data-lp="features">Features</a><a href="#for" data-lp="for">Who it\'s for</a></nav>' +
-      '<div class="lp-navcta"><button type="button" class="lp-btn ghost" data-auth="login">Sign in</button><button type="button" class="lp-btn pri" data-auth="signup">Get started</button></div></div></header>' +
-    '<main>' +
-      '<section class="lp-hero"><div class="lp-wrap lp-heroin">' +
-        '<div class="lp-copy"><span class="lp-pill">' + ic('check', 'sm') + '5-day free trial · no card needed</span>' +
-          '<h1>Buy. Stock. Sell.<br><span>Know your profit.</span></h1>' +
-          '<p class="lp-lead">Your stock, sales, team and money in one simple app — on your phone, even offline.</p>' +
-          '<div class="lp-ctas"><button type="button" class="lp-btn pri lg" data-auth="signup">Start free' + ic('chev', 'sm') + '</button><button type="button" class="lp-btn soft lg" data-auth="login">Sign in</button></div></div>' +
-        '<div class="lp-art" aria-hidden="true"><div class="lp-glow"></div>' +
-          '<figure class="lp-phone back"><img src="lp-reports.webp" alt="" width="640" height="1385" loading="eager"></figure>' +
-          '<figure class="lp-phone front"><img src="lp-home.webp" alt="" width="640" height="1385" fetchpriority="high"></figure></div>' +
-      '</div></section>' +
-      '<section class="lp-sec" id="for"><div class="lp-wrap"><h2>Made for your kind of business</h2>' +
-        '<div class="lp-kinds">' + kinds.map(([i, t, d]) => '<article class="lp-kind"><span class="lp-ic">' + ic(i) + '</span><h3>' + t + '</h3><p>' + d + '</p></article>').join('') + '</div></div></section>' +
-      '<section class="lp-sec" id="features"><div class="lp-wrap lp-split">' +
-        '<div class="lp-feathead"><h2>Everything you need.<br>Nothing you don\'t.</h2><figure class="lp-phone solo" aria-hidden="true"><img src="lp-menu.webp" alt="" width="640" height="1385" loading="lazy"></figure></div>' +
-        '<div class="lp-feats">' + feats.map(([i, t, d]) => '<div class="lp-feat"><span class="lp-ic sm">' + ic(i) + '</span><div><h3>' + t + '</h3><p>' + d + '</p></div></div>').join('') + '</div></div></section>' +
-      '<section class="lp-sec"><div class="lp-wrap"><div class="lp-final"><h2>Ready when you are.</h2><p>Set up in a minute. Free for 5 days.</p><button type="button" class="lp-btn amber lg" data-auth="signup">Create your business</button></div></div></section>' +
-    '</main>' +
-    '<footer class="lp-foot"><div class="lp-wrap lp-footin">' + lpLogo('sm') + '<span>© ' + yr + ' Aahsso</span><button type="button" class="lp-a" data-auth="login">Sign in</button></div></footer>';
-  document.body.addEventListener('click', (e) => {
-    const a = e.target.closest('[data-auth]'); if (a) { e.preventDefault(); openAuth(a.dataset.auth === 'signup'); return; }
-    const s = e.target.closest('[data-lp]'); if (s) { e.preventDefault(); const t = document.getElementById(s.dataset.lp); if (t) window.scrollTo({ top: t.getBoundingClientRect().top + window.scrollY - 72, behavior: 'smooth' }); }
-  });
-  const nav = $('#lpNav'); const onScroll = () => nav.classList.toggle('up', window.scrollY > 8); window.addEventListener('scroll', onScroll, { passive: true }); onScroll();
-}
+/* renderLanding() — the public page — is in landing.js */
 /** a centred dialog over the landing page */
 let lpLastFocus = null;
 function lpModal(html, wide) {
@@ -70,7 +25,7 @@ function lpModal(html, wide) {
 function closeLpModal(quiet) {
   const ov = $('#lpOv'); if (!ov) return;
   ov.parentNode.removeChild(ov); document.body.classList.remove('lp-lock');
-  if (!quiet) { document.title = 'Aahsso — Buy, stock & sell, from your phone'; if (/^#(login|signup)$/.test(location.hash) || location.search) history.replaceState(null, '', location.pathname); if (lpLastFocus && lpLastFocus.focus) lpLastFocus.focus(); }
+  if (!quiet) { document.title = LX_TITLE; if (/^#(login|signup)$/.test(location.hash) || location.search) history.replaceState(null, '', location.pathname); if (lpLastFocus && lpLastFocus.focus) lpLastFocus.focus(); }
 }
 const authDone = (token) => { localStorage.setItem('aahsso-token', token); try { localStorage.setItem('aahsso-returning', '1'); } catch (e) { } history.replaceState(null, '', location.pathname); location.reload(); return new Promise(() => { }); };
 /** landing page, with the sign-in dialog open for people who signed in on this phone before */

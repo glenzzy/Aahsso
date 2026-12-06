@@ -222,6 +222,15 @@ function mountTenant(app, { auth, wrap, err, canU, tx, momo }) {
   const may = (u) => ['owner', 'admin'].includes(u.role) || canU(u, 'settings');
   const guard = (req, res, next) => (may(req.user) ? next() : err(res, 403, 'Only the owner or an admin can manage billing'));
   const plansPublic = async (edition) => (await q('SELECT id, name, description, edition, venue, price_monthly, price_yearly, currency, limits, modules, features FROM plans WHERE active AND public AND edition = $1 ORDER BY sort, name', [edition])).rows; // only the plans of this business's edition
+  /* the landing page's Pricing section: public plans of every edition, no sign-in (cached for a minute) */
+  let pubCache = null;
+  app.get('/api/public/plans', wrap(async (req, res) => {
+    if (!pubCache || pubCache.at < Date.now() - 60e3) {
+      const rows = (await q('SELECT id, name, description, edition, venue, price_monthly, price_yearly, currency, features FROM plans WHERE active AND public ORDER BY sort, name')).rows;
+      pubCache = { at: Date.now(), body: { trialDays: FREE_TRIAL_DAYS, plans: rows, support: { email: process.env.SUPPORT_EMAIL || '', whatsapp: String(process.env.SUPPORT_WHATSAPP || '').replace(/[^\d]/g, '') } } };
+    }
+    res.set('Cache-Control', 'public, max-age=60').json(pubCache.body);
+  }));
   // (no requireActive: an expired business must still be able to pay)
   app.get('/api/billing', auth, guard, wrap(async (req, res) => {
     const tid = req.user.tenant_id; if (momo && momo.refreshTenant) await momo.refreshTenant(tid).catch(() => {}); // a lost webhook: settled here
