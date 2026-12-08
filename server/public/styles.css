@@ -3200,3 +3200,7 @@ html[lang=fr] table.pu-t td[data-lt]::before,html[lang=fr] table.pu-t2 td[data-l
 html[lang=fr] .fee-r .c-n::after{content:'Tranche'}
 html[lang=fr] .mv-t td[data-l=After]::before{content:'Avant ' attr(data-before) ' → '}
 html[lang=fr] table.pu-t2 tr[data-r] td.pu-ltot::before{content:'Total ligne'}
+/* printer settings: print without the print box */
+.pr-silent{margin-top:4px}
+.alert.pr-ok{background:var(--okSoft);color:var(--ok);display:flex;align-items:center;gap:6px}
+.pr-steps{margin:0 0 10px;padding-left:20px;display:flex;flex-direction:column;gap:10px;line-height:1.45}

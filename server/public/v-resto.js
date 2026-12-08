@@ -476,6 +476,7 @@ async function paySale(tab, chosen, o) {
   const t = KC.saleTotals(sale); if (!payments.length && !(await confirmBox('No payment entered. Keep this bill unpaid (the customer owes ' + F(t.due) + ')?', 'Keep unpaid'))) return;
   if (typeof applySaleTxnId === 'function') applySaleTxnId(sale, true);
   if (!(await save('sales', sale))) return;
+  Printer.auto(sale); // paid: the receipt prints on its own
   const n = Object.assign({}, tab, { saleIds: (tab.saleIds || []).concat([sale.id]) }); if (payments.some((x) => x.ref === 'Reservation deposit')) n.depositUsed = true;
   await save('tabs', n); recompute(); await closeTabIfDone(tab.id, sale.id, sale); return true;
 }
@@ -508,6 +509,7 @@ function payCounter(cart, sh0) {
     if (typeof applySaleTxnId === 'function') applySaleTxnId(sale, true);
     if (!(await save('sales', sale))) return;
     await save('tabs', Object.assign({}, tab, { saleIds: [sale.id], status: 'paid', closedAt: now }));
+    Printer.auto(sale);
     while (K.sheets.length) closeSheet(); toast('Paid · order sent to the ' + (stations().length === 1 ? STATION[stations()[0]].toLowerCase() : 'bar and kitchen')); scheduleRender();
   };
 }

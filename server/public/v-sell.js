@@ -558,6 +558,7 @@ async function completeSale(v) {
   K.cart = { lines: [], customerId: null, editingId: null, discount: 0 }; saveCart();
   refreshPOS(); scheduleRender();
   while (K.sheets.length) closeSheet();
+  if (pay && K.route !== 'pos') Printer.auto(sale); // payment confirmed: the receipt prints on its own (POS prints it with the change)
   if (K.route === 'pos' && typeof posDone === 'function') posDone(sale); else showReceipt(sale.id, true); // POS: change, print, next customer
   return true;
 }
@@ -813,7 +814,7 @@ A.addPay = (el) => {
     const p = readPayment(formVals(sh)); if (p === false) return; if (!p) return toast('Enter an amount', true);
     const cur = byId('sales', s.id);
     const next = applySaleTxnId(Object.assign({}, cur, { payments: (cur.payments || []).concat([p]) }));
-    if (await save('sales', next)) { closeSheet(); refreshSheets(); scheduleRender(); toast('Payment recorded'); }
+    if (await save('sales', next)) { closeSheet(); refreshSheets(); scheduleRender(); toast('Payment recorded'); Printer.auto(next); }
   };
 };
 A.returnSale = (el) => {

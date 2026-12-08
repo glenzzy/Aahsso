@@ -10,9 +10,11 @@ const Printer = (() => {
   // page: 'form' = 72 × 210 mm pages, the forms of thermal printer drivers (POS-80 / POS-58 on Windows and Linux): the
   // driver prints them 1:1 and skips the blank end of the last page. 'fit' = one page as long as the receipt (built-in
   // printers of Android POS terminals, whose print service fits the page to the roll).
-  const DEF = { paper: 80, method: 'browser', auto: false, page: /android/i.test(navigator.userAgent) ? 'fit' : 'form' };
+  const MOBILE = /android|iphone|ipad|ipod/i.test(navigator.userAgent);
+  const DEF = { paper: 80, method: 'browser', auto: !MOBILE, page: /android/i.test(navigator.userAgent) ? 'fit' : 'form' };
   const QR_JS = 'https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js';
-  function prefs() { try { return Object.assign({}, DEF, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { return Object.assign({}, DEF); } }
+  // auto print: on by default for computers and RawBT tills. Settings saved before it was a choice (no autoSet) get the default.
+  function prefs() { try { const p = Object.assign({}, DEF, JSON.parse(localStorage.getItem(KEY) || '{}')); if (!p.autoSet) p.auto = p.auto || !MOBILE || p.method === 'rawbt'; return p; } catch (e) { return Object.assign({}, DEF); } }
   function setPrefs(p) { try { localStorage.setItem(KEY, JSON.stringify(Object.assign(prefs(), p))); } catch (e) { } }
   const cols = (paper) => ((paper || prefs().paper) === 58 ? 32 : 48); // characters per line on the roll (Bluetooth)
   /** the business's receipt design, with defaults */
@@ -116,7 +118,7 @@ const Printer = (() => {
       // of any other size is scaled and centred by the driver (an 80 mm page lost both edges and came out nearly empty).
       // A long receipt simply flows onto the next 210 mm page.
       pg.textContent = '@page{size:' + (mm === 58 ? 48 : 72) + 'mm 210mm;margin:0}';
-      setTimeout(() => window.print(), 50); return;
+      setTimeout(go, 50); return;
     }
     // the page is exactly as long as the receipt: one piece of paper, no metres of blank roll.
     // The print area is hidden on screen (it only shows when printing), so it is measured shown but out of sight.
@@ -124,7 +126,33 @@ const Printer = (() => {
     const hpx = area.getBoundingClientRect().height; area.style.cssText = keep;
     const hmm = Math.ceil(hpx * 25.4 / 96) + 12;
     pg.textContent = '@page{size:' + mm + 'mm ' + hmm + 'mm;margin:0}';
-    setTimeout(() => window.print(), 50);
+    setTimeout(go, 50);
+  }
+  /** the browser's print. In Chrome / Edge started with --kiosk-printing it prints straight to the default printer and
+   *  returns at once; otherwise the print box stays open (and the call waits) until the person prints. */
+  function go() { const t0 = Date.now(); window.print(); const dt = Date.now() - t0; if (dt < 700) setPrefs({ silent: Date.now() }); else if (dt > 1500 && prefs().silent) setPrefs({ silent: 0 }); }
+  /** after a payment is confirmed: print the receipt on its own, when this device is set to */
+  function auto(sale, extra) { if (!sale || !prefs().auto || !(sale.payments || []).length) return false; print(sale, extra); return true; }
+  /** a launcher that opens Aahsso in Chrome / Edge with kiosk printing: receipts go to the default printer, no print box.
+   *  Its own browser profile, so it works even when Chrome is already open (the flag only applies to a new browser). */
+  function launcher() {
+    const url = location.origin + '/' + (typeof VIEWS !== 'undefined' && VIEWS.pos ? '#pos' : '');
+    const mac = /Mac/i.test(navigator.platform || navigator.userAgent);
+    const body = mac
+      ? '#!/bin/sh\n# Aahsso till: receipts print straight to the default printer (no print box)\nAPP="Google Chrome"; [ -d "/Applications/Google Chrome.app" ] || APP="Microsoft Edge"\nopen -na "$APP" --args --kiosk-printing --user-data-dir="$HOME/Library/Application Support/AahssoTill" --app="' + url + '"\n'
+      : '@echo off\r\nrem Aahsso till: receipts print straight to the default printer (no print box)\r\nset "URL=' + url + '"\r\nset "PROF=%LOCALAPPDATA%\\AahssoTill"\r\n' +
+        'for %%B in ("%ProgramFiles%\\Google\\Chrome\\Application\\chrome.exe" "%ProgramFiles(x86)%\\Google\\Chrome\\Application\\chrome.exe" "%LOCALAPPDATA%\\Google\\Chrome\\Application\\chrome.exe" "%ProgramFiles(x86)%\\Microsoft\\Edge\\Application\\msedge.exe" "%ProgramFiles%\\Microsoft\\Edge\\Application\\msedge.exe") do if exist %%B (start "" %%B --kiosk-printing --user-data-dir="%PROF%" --app="%URL%" & exit /b)\r\n' +
+        'echo Google Chrome or Microsoft Edge was not found. Install Chrome, then open this file again.\r\npause\r\n';
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([body], { type: 'application/octet-stream' })); a.download = mac ? 'Aahsso-till.command' : 'Aahsso-till.bat';
+    document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    const sh = openSheet({ title: 'Print without the print box',
+      body: '<ol class="pr-steps">' +
+        '<li>Set the receipt printer as this computer’s <b>default printer</b> (' + (mac ? 'System Settings → Printers & Scanners → Default printer' : 'Windows Settings → Bluetooth & devices → Printers & scanners: turn off “Let Windows manage my default printer”, open the printer, “Set as default”') + ').</li>' +
+        '<li>Open the file you just downloaded, <b>' + (mac ? 'Aahsso-till.command' : 'Aahsso-till.bat') + '</b>' + (mac ? ' (the first time: right-click → Open)' : ' (if Windows asks, “More info” → “Run anyway”)') + '. Aahsso opens in its own window — sign in once.</li>' +
+        '<li>Copy the file to the desktop and always open Aahsso with it on this till. Receipts then print as soon as a payment is saved.</li></ol>' +
+        '<p class="tiny muted">Browsers only print without asking when they are started this way (Chrome or Edge “kiosk printing”). Other browser windows keep showing the print box.</p>',
+      foot: '<button class="btn grow" id="prL2">' + ic('dl', 'sm') + 'Download again</button><button class="btn pri grow" data-a="sheetClose">Done</button>' });
+    $('#prL2', sh).onclick = () => { closeSheet(); launcher(); };
   }
 
   /* ---------- Bluetooth printer through the RawBT app (Android): ESC/POS with the logo and a QR code ---------- */
@@ -191,15 +219,18 @@ const Printer = (() => {
           '<label class="pr-ch"><input type="radio" name="prPage" value="form"' + (p.page !== 'fit' ? ' checked' : '') + '><span><b>Thermal printer driver</b><span class="tiny muted">Computer with the printer’s driver (POS-80, POS-58, Xprinter, Vretti…): pages of 72 × 210 mm. In the print dialog pick the printer, Margins “None”, Scale “Default”</span></span></label>' +
           '<label class="pr-ch"><input type="radio" name="prPage" value="fit"' + (p.page === 'fit' ? ' checked' : '') + '><span><b>One page as long as the receipt</b><span class="tiny muted">Built-in printer of Sunmi, iMin, Telpo POS and other print services that fit the page to the roll</span></span></label></div>') + '</div>' +
         field('Paper width', '<div class="seg" id="prPaper">' + [58, 80].map((w) => '<button type="button" data-w="' + w + '" class="' + (p.paper === w ? 'on' : '') + '">' + w + ' mm</button>').join('') + '</div>') +
-        '<label class="toggle"><input type="checkbox" name="prAuto"' + (p.auto ? ' checked' : '') + '>Print the receipt automatically after each sale</label>' +
+        '<label class="toggle"><input type="checkbox" name="prAuto"' + (p.auto ? ' checked' : '') + '>Print the receipt as soon as a payment is confirmed</label>' +
+        '<div id="prSilent" class="pr-silent"' + (p.method === 'rawbt' ? ' hidden' : '') + '>' + (p.silent ? '<div class="alert pr-ok">' + ic('check', 'sm') + ' Prints without the print box on this device</div>' :
+          '<div class="tiny muted mb">The browser shows its print box before each receipt. On a till computer, open Aahsso with the till launcher and receipts print straight away.</div><button type="button" class="btn" id="prLaunch">' + ic('dl', 'sm') + 'Print without the print box (till launcher)</button>') + '</div>' +
         (typeof posPrefs === 'function' ? '<label class="toggle"><input type="checkbox" name="prPosStart"' + (posPrefs().start ? ' checked' : '') + '>Open the POS screen when this device starts (a dedicated till)</label>' : '') +
         (can('settings') ? '<button type="button" class="btn mt" id="prDesign">' + ic('edit', 'sm') + 'Design the receipt (logo, messages, QR code…)</button>' : '') +
         '<p class="tiny muted">Saved on this device only — each till can have its own printer.</p></div>',
       foot: '<button class="btn grow" id="prTest">' + ic('check', 'sm') + 'Test print</button><button class="btn pri grow" id="prSave">Save</button>' });
     let paper = p.paper;
     $('#prPaper', sh).addEventListener('click', (e) => { const b = e.target.closest('[data-w]'); if (!b) return; paper = +b.dataset.w; $$('#prPaper button', sh).forEach((x) => x.classList.toggle('on', x === b)); });
-    const read = () => { const v = formVals(sh); if (typeof setPosPrefs === 'function') setPosPrefs({ start: !!v.prPosStart }); return { method: v.prMethod || 'browser', paper, auto: !!v.prAuto, page: v.prPage === 'fit' ? 'fit' : 'form' }; };
-    $$('[name=prMethod]', sh).forEach((r) => r.addEventListener('change', () => { $('#prPageF', sh).hidden = formVals(sh).prMethod === 'rawbt'; }));
+    const read = () => { const v = formVals(sh); if (typeof setPosPrefs === 'function') setPosPrefs({ start: !!v.prPosStart }); return { method: v.prMethod || 'browser', paper, auto: !!v.prAuto, autoSet: 1, page: v.prPage === 'fit' ? 'fit' : 'form' }; };
+    $$('[name=prMethod]', sh).forEach((r) => r.addEventListener('change', () => { const rb = formVals(sh).prMethod === 'rawbt'; $('#prPageF', sh).hidden = rb; $('#prSilent', sh).hidden = rb; }));
+    if ($('#prLaunch', sh)) $('#prLaunch', sh).onclick = () => { setPrefs(read()); launcher(); };
     $('#prTest', sh).onclick = () => { setPrefs(read()); print(sample()); };
     $('#prSave', sh).onclick = () => { setPrefs(read()); closeSheet(); toast('Printer saved for this device'); if (typeof posRefresh === 'function') posRefresh(); };
     if ($('#prDesign', sh)) $('#prDesign', sh).onclick = () => { setPrefs(read()); designer(); };
@@ -249,7 +280,7 @@ const Printer = (() => {
     if (prefs().method === 'rawbt') { if (!/android/i.test(navigator.userAgent)) return toast('RawBT works on Android.', true); const bytes = await escpos(bs); let bin = ''; for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]); location.href = 'intent:base64,' + btoa(bin) + '#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end;'; return; }
     await printBrowser(null, null, bs);
   }
-  return { prefs, setPrefs, print, settings, designer, blocks, escpos, html, qrImg };
+  return { prefs, setPrefs, print, auto, launcher, settings, designer, blocks, escpos, html, qrImg };
 })();
 A.rcPrint = (el) => Printer.print(byId('sales', el.dataset.id));
 A.printerSettings = () => Printer.settings();

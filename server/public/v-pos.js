@@ -152,12 +152,12 @@ function posDone(sale) {
   POS.last = { id: sale.id, tendered: 0 };
   setTimeout(() => { // completeSale tells us the cash given just after
     const t = (K.C.saleX && K.C.saleX[sale.id]) || KC.saleTotals(sale); const tend = POS.last && POS.last.id === sale.id ? POS.last.tendered : 0; const extra = tend > t.due ? { tendered: tend } : {};
-    const pr = Printer.prefs(); if (pr.auto) Printer.print(sale, extra);
+    const printed = Printer.auto(sale, extra);
     const wa = phoneWA(sale.customerPhone); const so = KC.socialLinks(S());
     const sh = openSheet({ title: '✓ Sale ' + sale.no,
-      body: '<div class="pos-ok"><div class="pos-okt">' + ic('check') + '</div><div class="pos-okp">' + esc(F(t.due)) + ' · ' + esc((sale.payments[0] || {}).method || '') + (t.tip ? ' <span class="tiny">(tip ' + esc(fmt(t.tip)) + ')</span>' : '') + '</div>' + (extra.tendered ? '<div class="pos-okc"><span>Change to give</span><b class="money">' + F(extra.tendered - t.due) + '</b></div>' : '') + (pr.auto ? '<div class="tiny muted">Receipt sent to the printer</div>' : '') + '</div>' +
+      body: '<div class="pos-ok"><div class="pos-okt">' + ic('check') + '</div><div class="pos-okp">' + esc(F(t.due)) + ' · ' + esc((sale.payments[0] || {}).method || '') + (t.tip ? ' <span class="tiny">(tip ' + esc(fmt(t.tip)) + ')</span>' : '') + '</div>' + (extra.tendered ? '<div class="pos-okc"><span>Change to give</span><b class="money">' + F(extra.tendered - t.due) + '</b></div>' : '') + (printed ? '<div class="tiny muted">Receipt sent to the printer</div>' : '') + '</div>' +
         (so.length ? '<div class="pos-follow"><div class="pos-fh">' + ic('users', 'sm') + '<span>Invite the customer to follow you</span></div><div class="pos-fl">' + so.map((x, i) => '<button type="button" class="pos-fb" data-fi="' + i + '">' + esc(x.label) + '</button>').join('') + '</div><div class="pos-fq" id="posFq" hidden></div></div>' : ''),
-      foot: '<button class="btn grow" id="posPr">' + ic('dl', 'sm') + (pr.auto ? 'Print again' : 'Print receipt') + '</button>' + (wa ? '<a class="btn grow" target="_blank" rel="noopener" href="https://wa.me/' + wa + '?text=' + encodeURIComponent(receiptText(sale)) + '">' + ic('wa', 'sm') + 'WhatsApp</a>' : '') + '<button class="btn pri grow lg" id="posNext">Next customer</button>' });
+      foot: '<button class="btn grow" id="posPr">' + ic('dl', 'sm') + (printed ? 'Print again' : 'Print receipt') + '</button>' + (wa ? '<a class="btn grow" target="_blank" rel="noopener" href="https://wa.me/' + wa + '?text=' + encodeURIComponent(receiptText(sale)) + '">' + ic('wa', 'sm') + 'WhatsApp</a>' : '') + '<button class="btn pri grow lg" id="posNext">Next customer</button>' });
     sh.classList.add('pos-donesheet');
     sh.addEventListener('click', async (e) => {
       const b = e.target.closest('[data-fi]'); if (!b) return; const x = so[+b.dataset.fi]; const q = $('#posFq', sh);
