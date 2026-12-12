@@ -30,7 +30,7 @@ VIEWS.team = {
 };
 function roleTable() {
   const roles = Object.entries(ROLES_NOW()).filter(([k]) => k !== 'owner' && roleFits(k));
-  return '<h2 class="mb mt2">What each role can do</h2><div class="card tw"><table class="t"><thead><tr><th>Permission</th>' + roles.map(([, r]) => '<th class="center">' + esc(r.label.split(' ')[0]) + '</th>').join('') + '</tr></thead><tbody>' +
+  return '<h2 class="mb mt2">What each role can do</h2><div class="card tw"><table class="t nonum"><thead><tr><th>Permission</th>' + roles.map(([, r]) => '<th class="center">' + esc(r.label.split(' ')[0]) + '</th>').join('') + '</tr></thead><tbody>' +
     teamPerms().map(([k, l]) => '<tr><td>' + esc(l) + '</td>' + roles.map(([, r]) => '<td class="center">' + (r.perms.includes(k) ? '<span style="color:var(--ok)">✓</span>' : '<span class="faint">—</span>') + '</td>').join('') + '</tr>').join('') + '</tbody></table></div><div class="tiny muted mt">Change what a whole role can do with <b>Edit roles</b>, or switch a permission on/off for one person by tapping their name.</div>' +
     (can('team') && can('settings') ? '<div class="row wrap mt"><button class="btn" data-a="roleEdit">' + ic('plus') + 'New role</button>' + roles.map(([k, r]) => '<button class="btn sm" data-a="roleEdit" data-k="' + k + '">' + ic('edit', 'sm') + esc(r.label) + '</button>').join('') + '</div>' : '');
 }

@@ -3259,3 +3259,46 @@ td.pm-tk input,th.pm-tk input{width:18px;height:18px;cursor:pointer}
 .pm-opt input{margin-top:3px}
 .pm-opt .hint{display:block}
 #pmNote div{margin-top:4px}
+/* ---------- every list of items is numbered 1, 2, 3 … ----------
+ * A counter, not markup: sorting, filtering and adding lines renumber by themselves. The number is its own
+ * narrow first column (a ::before cell, so td:first-child rules are untouched); on phones, where rows become
+ * cards, it sits in the card's top-left corner. Detail rows (colspan) are not counted. .nonum opts a table out. */
+:is(table.t,table.dt-t,table.pv-t):not(.nonum):not(.rota):not(.fee-tbl)>tbody{counter-reset:rn}
+:is(table.t,table.dt-t,table.pv-t):not(.nonum):not(.rota):not(.fee-tbl)>thead>tr::before{content:'#';display:table-cell;width:34px;padding:8px 2px 8px 10px;text-align:right;font-size:10px;font-weight:500;color:var(--ink3);border-bottom:1px solid var(--line);white-space:nowrap;vertical-align:bottom}
+:is(table.t,table.dt-t,table.pv-t):not(.nonum):not(.rota):not(.fee-tbl)>tbody>tr::before{content:'';display:table-cell;width:34px;padding:9px 2px 9px 10px;text-align:right;font-size:10.5px;color:var(--ink3);border-bottom:1px solid var(--line2);white-space:nowrap;vertical-align:top;font-variant-numeric:tabular-nums}
+:is(table.t,table.dt-t,table.pv-t):not(.nonum):not(.rota):not(.fee-tbl)>tbody>tr:not(.dt-detail):not(:has(>td[colspan])){counter-increment:rn}
+:is(table.t,table.dt-t,table.pv-t):not(.nonum):not(.rota):not(.fee-tbl)>tbody>tr:not(.dt-detail):not(:has(>td[colspan]))::before{content:counter(rn)}
+:is(table.t,table.dt-t,table.pv-t):not(.nonum):not(.rota):not(.fee-tbl)>tfoot>tr::before{content:'';display:table-cell}
+.dt-t>thead>tr::before{position:sticky;top:0;z-index:2;background:var(--card,#fff);padding:10px 2px 10px 12px}
+.dt-t>tbody>tr::before{padding:11px 2px 11px 12px;vertical-align:middle}
+.dt-t>tbody>tr:hover::before{background:#faf9f6}
+.dt-t>tbody>tr.open::before{background:#f6f5f1;border-bottom-color:transparent}
+.dt-t>tfoot>tr::before{position:sticky;bottom:0;z-index:2;background:var(--card,#fff);border-top:2px solid var(--line)}
+.pv-t>thead>tr::before{background:var(--bg);padding:10px 2px 10px 12px}
+.pv-t>tbody>tr::before{border-bottom:0;border-top:1px solid var(--line2);padding:10px 2px 10px 12px}
+table.pu-t2>tbody>tr[data-r]::before{vertical-align:middle;font-weight:500;color:var(--ink2)}
+/* a plain list of rows (payments, transfer lines, labels…): the number before each row; menus are left alone */
+.card.list:not(.sh-tools):not(.biz-list):not(.nonum){counter-reset:rn}
+.card.list:not(.sh-tools):not(.biz-list):not(.nonum)>.li{counter-increment:rn}
+.card.list:not(.sh-tools):not(.biz-list):not(.nonum)>.li::before{content:counter(rn);flex:none;min-width:16px;text-align:right;font-size:10.5px;color:var(--ink3);font-variant-numeric:tabular-nums}
+/* the till's cart */
+.pos-lines{counter-reset:rn}
+.pos-lines>.pos-l{counter-increment:rn}
+.pos-lines>.pos-l .pos-ln>b::before{content:counter(rn) '.';display:inline-block;min-width:20px;margin-right:4px;font-weight:500;font-size:.9em;color:var(--ink3);font-variant-numeric:tabular-nums}
+@media (max-width:640px){
+  /* rows are cards here: the number goes in front of the card's title */
+  .dt-t>tbody>tr::before,.dt-t>tfoot>tr::before{display:none!important}
+  .dt-t>tbody>tr:not(.dt-detail)>td:first-child:not(.thumbc)::before,.dt-t>tbody>tr:has(>td.thumbc:first-child)>td:nth-child(2)::before{display:inline-block!important;content:counter(rn) '.';min-width:18px;margin:0 4px 0 0;font-size:11px;font-weight:500;color:var(--ink3);text-transform:none;letter-spacing:0;font-variant-numeric:tabular-nums}
+  .nonum.dt-t td::before{content:none}
+}
+@media (max-width:699px){
+  table.pu-t2>tbody>tr[data-r]{position:relative;padding-left:32px!important}
+  table.pu-t2>tbody>tr::before{position:absolute;left:8px;top:14px;width:18px;padding:0!important;border:0!important;font-size:10.5px;text-align:right}
+  table.pu-t2>tbody>tr:is(.pu-cost,.pu-more)::before{display:none}
+  :is(.pv-t,.mv-t)>tbody>tr::before{display:none!important}
+  :is(.pv-t,.mv-t)>tbody>tr>td:first-child::before{content:counter(rn) '.';display:inline-block;min-width:18px;margin-right:4px;font-size:11px;font-weight:500;color:var(--ink3);text-transform:none;letter-spacing:0}
+}
+@media (max-width:699px){
+  .pv-t>tbody>tr>td:first-child{position:relative;padding-left:24px}
+  .pv-t>tbody>tr>td:first-child::before{position:absolute;left:0;top:2px;min-width:18px}
+}
