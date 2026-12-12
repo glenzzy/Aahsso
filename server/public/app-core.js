@@ -208,10 +208,13 @@ function confirmBox(msg, okLabel = 'Confirm', danger) {
 }
 
 /* ---------- sheets ---------- */
+window.addEventListener('beforeunload', (e) => { if (K.sheets && K.sheets.some((s) => s._busy)) { e.preventDefault(); e.returnValue = ''; } }); // leaving mid-save would keep only part of it
+/** run async jobs a few at a time (saving many lines: much faster than one by one, without flooding the server) */
+async function runPool(jobs, n = 6) { let i = 0; const out = new Array(jobs.length); await Promise.all(Array.from({ length: Math.min(n, jobs.length) }, async () => { while (i < jobs.length) { const k = i++; out[k] = await jobs[k](); } })); return out; }
 function openSheet({ title, body, foot, wide, onClose, back }) {
   const scrim = document.createElement('div'); scrim.className = 'scrim';
   scrim.innerHTML = '<div class="sheet' + (wide ? ' wide' : '') + '"><div class="sh">' + (back ? '<button class="icon-btn" data-a="sheetClose">' + ic('back') + '</button>' : '') + '<h2 class="grow ellipsis">' + esc(title || '') + '</h2><button class="icon-btn" data-a="sheetClose" aria-label="Close">' + ic('x') + '</button></div><div class="sb">' + (body || '') + '</div>' + (foot ? '<div class="sf">' + foot + '</div>' : '') + '</div>';
-  scrim.addEventListener('mousedown', (e) => { if (e.target === scrim) closeSheet(); });
+  scrim.addEventListener('mousedown', (e) => { if (e.target !== scrim) return; if (scrim._sticky) { const sh = scrim.firstChild; sh.classList.remove('nudge'); void sh.offsetWidth; sh.classList.add('nudge'); return; } closeSheet(); }); // _sticky: work in it (a purchase) is never lost to a click outside
   scrim._onClose = onClose;
   if (K.tour && typeof endTour === 'function') endTour(); // the person started working: the tour steps aside
   document.body.appendChild(scrim); K.sheets.push(scrim);
@@ -219,6 +222,7 @@ function openSheet({ title, body, foot, wide, onClose, back }) {
   return scrim;
 }
 function closeSheet() {
+  const top = K.sheets[K.sheets.length - 1]; if (top && top._busy) { toast('Saving — please wait until it is done'); return; } // a purchase being saved: its window stays until the end
   const s = K.sheets.pop(); if (!s) return;
   s.remove(); if (s._onClose) s._onClose();
   if (!K.sheets.length) { document.body.style.overflow = ''; flush(); }
@@ -280,7 +284,7 @@ async function save(col, obj) {
   obj.updatedAt = new Date().toISOString();
   if (!obj.createdAt) obj.createdAt = obj.updatedAt;
   const logIt = (off) => logActivity(col, prevCopy, JSON.parse(JSON.stringify(obj)), off);
-  if (col !== 'settings') { const arr = K.raw[col]; const i = arr.findIndex((x) => x.id === obj.id); if (i >= 0) arr[i] = obj; else arr.push(obj); recompute(); }
+  if (col !== 'settings') { const arr = K.raw[col]; const i = arr.findIndex((x) => x.id === obj.id); if (i >= 0) arr[i] = obj; else arr.push(obj); if (!K._bulk) recompute(); } // many saves at once (a purchase): worked out once at the end
   const copy = JSON.parse(JSON.stringify(obj));
   const after = () => { if (col === 'products' && typeof syncMenuPrices === 'function' && (!prevCopy || prevCopy.priceMax !== obj.priceMax || JSON.stringify(prevCopy.packs || []) !== JSON.stringify(obj.packs || []))) syncMenuPrices(obj); }; // one selling price everywhere
   if (K.outbox.length || navigator.onLine === false) { enqueue(col, obj.id, copy); flushOutbox(); cacheSoon(); logIt(true); after(); return true; }
@@ -654,7 +658,7 @@ document.addEventListener('click', (e) => {
   for (let n = e.target; n && n !== document; n = n.parentNode) {
     if (n.dataset && n.dataset.busy) { e.preventDefault(); e.stopImmediatePropagation(); return; } // already working
     const h = n.onclick;
-    if (typeof h === 'function' && !h._busyWrapped) {
+    if (typeof h === 'function' && !h._busyWrapped && !(n.dataset && n.dataset.nobusy)) { // data-nobusy: the button shows its own progress
       const owner = n;
       const w = function (ev) { const was = !!owner.disabled; return withBusy(owner, h.call(this, ev), was); };
       w._busyWrapped = true; owner.onclick = w;
@@ -673,7 +677,7 @@ document.addEventListener('click', (e) => {
 ['input', 'change'].forEach((ev) => document.addEventListener(ev, (e) => { if (e.target.closest && e.target.closest('#view') && VIEWS[K.route] && VIEWS[K.route].form && !e.target.closest('[data-a]')) K.viewDirty = true; }));
 document.addEventListener('input', (e) => { const el = e.target.closest('[data-i]'); if (el && I[el.dataset.i]) I[el.dataset.i](el, e); });
 document.addEventListener('change', (e) => { const el = e.target.closest('[data-c]'); if (el && CH[el.dataset.c]) CH[el.dataset.c](el, e); });
-A.sheetClose = () => closeSheet();
+A.sheetClose = async () => { const top = K.sheets[K.sheets.length - 1]; if (top && top._confirmClose && !(await top._confirmClose())) return; closeSheet(); }; // _confirmClose: asks first (unsaved items)
 A.go = (el) => { closeSheet(); go(el.dataset.r); };
 A.toggleX = (el) => { const k = el.dataset.k; K.ui.expanded[k] = !K.ui.expanded[k]; render(true); };
 A.moreMenu = () => {

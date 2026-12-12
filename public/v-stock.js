@@ -361,7 +361,11 @@ function purchaseGroups(lots) {
     const stages = {}; ls.forEach((l) => { const s = K.C.lotX[l.id].stage; stages[s] = (stages[s] || 0) + 1; });
     const ships = [...new Set(ls.map((l) => l.shipmentId).filter(Boolean))].map((id) => shipName(id));
     const atSeller = ls.filter((l) => l.collected === false).length; // older lines (no field) count as collected
-    return { atSeller, key, lots: ls, first: f, date: f.purchaseDate || '', vendor: f.vendor || '', source: f.sourceType || '', po: f.poNumber || '', txnId: f.purchaseTxnId || '', cur, sub, tax, total, totalX, units, bill, bx, stages, ships };
+    // several receipts in one purchase: its lines keep their own seller and date — the purchase shows who it was paid to and the last date
+    const sellers = [...new Set(ls.map((l) => l.vendor || '').filter(Boolean))]; const dates = ls.map((l) => l.purchaseDate || '').sort();
+    const payee = bill && (K.raw.suppliers || []).find((x) => x.id === bill.supplierId);
+    const vendor = sellers.length > 1 ? (payee ? payee.name : 'Several sellers') : f.vendor || '';
+    return { atSeller, key, lots: ls, first: f, date: dates[dates.length - 1] || '', vendor, sellers, source: f.sourceType || '', po: f.poNumber || '', txnId: f.purchaseTxnId || '', cur, sub, tax, total, totalX, units, bill, bx, stages, ships };
   }).sort((a, b) => (b.date + (b.first.createdAt || '')).localeCompare(a.date + (a.first.createdAt || '')));
 }
 const STAGE_BADGE = { us: '<span class="badge acc">Waiting to ship</span>', transit: '<span class="badge info">Shipping</span>', warehouse: '<span class="badge ok">In stock</span>' };
@@ -425,17 +429,140 @@ A.openPurchase = (el) => {
   sh._refresh = () => {
   const g = purchaseGroups(K.raw.lots).find((x) => x.key === key); if (!g) return closeSheet();
   const cur = (v) => money(v, g.cur);
+  sh._mv = can('containers') ? g.lots.filter(lotMovable).map((l) => l.id) : []; if (!sh._mv.length) sh._mv = null; // lines that can move along: waiting to ship → shipment → stock
+  sh._sel = new Set([...(sh._sel || [])].filter((id) => sh._mv && sh._mv.includes(id)));
   setSheetBody(sh,
     '<div class="small muted mb">' + fmtDate(g.date) + (g.source && !isStore() ? ' · ' + esc(g.source) : '') + (g.first.vendorPhone ? ' · ' + esc(g.first.vendorPhone) : '') + (g.txnId ? ' · txn ' + esc(g.txnId) : '') + ' · collected from ' + (isStore() ? 'supplier' : 'seller') + ': <b>' + (g.atSeller ? (g.atSeller === g.lots.length ? 'No' : 'partly (' + (g.lots.length - g.atSeller) + ' of ' + g.lots.length + ' lines)') : 'Yes') + '</b></div>' +
     (g.atSeller ? '<div class="alert info mb row between"><span>Goods still at the ' + (isStore() ? 'supplier' : 'seller') + ' — pick them up later.</span><button class="btn sm pri" data-a="purchCollected" data-k="' + esc(g.key) + '">' + ic('check', 'sm') + 'Mark collected</button></div>' : '') +
     '<div class="grid4 mb">' + kpi('Total', cur(g.total), g.tax ? 'incl. ' + cur(g.tax) + ' tax' : g.cur !== baseCode() ? F(g.totalX) : '') + kpi('Paid', g.bx ? cur(g.bx.paid) : '—', g.bx && g.bx.fees > 0 ? '+ ' + cur(g.bx.fees) + ' MoMo charges' : '') + kpi('Owed', g.bx ? cur(Math.max(0, g.bx.balance)) : '—') + kpi('Units', fmt(g.units), g.lots.length + ' line(s)') + '</div>' +
-    '<div class="card tw mb"><table class="t sales"><thead><tr><th>Item</th><th class="r">Qty</th>' + (isStore() ? '' : '<th class="r">Weight</th>') + '<th class="r">Price paid</th><th class="r">Tax share</th><th class="r">Line total</th><th>Where</th></tr></thead><tbody>' +
-    g.lots.map((l) => { const p = byId('products', l.productId) || { name: '?' }; const sv = num(l.regularPrice) > num(l.unitCost) ? Math.round((1 - num(l.unitCost) / num(l.regularPrice)) * 100) : 0; return '<tr data-a="editLot" data-id="' + l.id + '"><td class="wrap">' + esc(p.name) + '<span class="sub">' + esc([l.condition || p.condition || 'New', isStore() ? '' : l.working || 'Working', l.collected === false ? 'at ' + (isStore() ? 'supplier' : 'seller') : '', l.expiry ? 'exp ' + fmtDate(l.expiry) : '', l.reservedFor ? 'for ' + custName(l.reservedFor) : ''].filter(Boolean).join(' · ')) + '</span></td><td class="r">' + fmt(l.qty) + '</td>' + (isStore() ? '' : '<td class="r">' + (num(l.weightKg) ? fmtKg(num(l.weightKg) * num(l.qty)) : '<span class="faint">—</span>') + '</td>') + '<td class="r money">' + cur(l.unitCost) + '</td><td class="r money">' + (num(l.unitTax) ? cur(num(l.unitTax) * num(l.qty)) : '<span class="faint">—</span>') + (sv ? '<span class="sub">−' + sv + '% vs shelf</span>' : '') + '</td><td class="r money b">' + cur((num(l.unitCost) + num(l.unitTax)) * num(l.qty)) + '</td><td class="st">' + lotStageBadge(l) + '<span class="sub">' + esc(shipName(l.shipmentId)) + '</span></td></tr>'; }).join('') +
+    pmBar(sh, g) +
+    '<div class="card tw mb"><table class="t sales"><thead><tr>' + (sh._mv ? '<th class="pm-tk"><input type="checkbox" id="pmAll" aria-label="Select all lines"' + (sh._mv.every((id) => sh._sel.has(id)) ? ' checked' : '') + '></th>' : '') + '<th>Item</th><th class="r">Qty</th>' + (isStore() ? '' : '<th class="r">Weight</th>') + '<th class="r">Price paid</th><th class="r">Tax share</th><th class="r">Line total</th><th>Where</th></tr></thead><tbody>' +
+    g.lots.map((l) => { const p = byId('products', l.productId) || { name: '?' }; const sv = num(l.regularPrice) > num(l.unitCost) ? Math.round((1 - num(l.unitCost) / num(l.regularPrice)) * 100) : 0; return '<tr data-a="editLot" data-id="' + l.id + '">' + (sh._mv ? '<td class="pm-tk">' + (sh._mv.includes(l.id) ? '<input type="checkbox" data-pm="' + l.id + '" aria-label="Select ' + esc(p.name) + '"' + (sh._sel.has(l.id) ? ' checked' : '') + '>' : '') + '</td>' : '') + '<td class="wrap">' + esc(p.name) + '<span class="sub">' + esc([l.condition || p.condition || 'New', isStore() ? '' : l.working || 'Working', l.collected === false ? 'at ' + (isStore() ? 'supplier' : 'seller') : '', l.expiry ? 'exp ' + fmtDate(l.expiry) : '', l.reservedFor ? 'for ' + custName(l.reservedFor) : ''].filter(Boolean).join(' · ')) + '</span></td><td class="r">' + fmt(l.qty) + '</td>' + (isStore() ? '' : '<td class="r">' + (num(l.weightKg) ? fmtKg(num(l.weightKg) * num(l.qty)) : '<span class="faint">—</span>') + '</td>') + '<td class="r money">' + cur(l.unitCost) + '</td><td class="r money">' + (num(l.unitTax) ? cur(num(l.unitTax) * num(l.qty)) : '<span class="faint">—</span>') + (sv ? '<span class="sub">−' + sv + '% vs shelf</span>' : '') + '</td><td class="r money b">' + cur((num(l.unitCost) + num(l.unitTax)) * num(l.qty)) + '</td><td class="st">' + lotStageBadge(l) + '<span class="sub">' + esc(shipName(l.shipmentId)) + '</span>' + (sh._mv && sh._mv.includes(l.id) ? '<button class="btn sm pm-one" data-a="pmMove1" data-id="' + l.id + '">' + ic('chev', 'sm') + 'Move</button>' : '') + '</td></tr>'; }).join('') +
     '</tbody></table></div>' +
     (g.bill ? '<h3 class="mb">Payments</h3><div class="card list mb">' + ((g.bill.payments || []).map((p) => billPayRow(p, cur)).join('') || '<div class="empty small">No payment yet.</div>') + '</div><button class="btn" data-a="billOpen" data-id="' + g.bill.id + '">' + ic('wallet') + 'Open bill' + (g.bx.balance > 0.005 ? ' · record payment' : '') + '</button>' : '<div class="tiny muted">Payment details are recorded for purchases added from now on.</div>'));
   };
-  sh._refresh();
+  sh._refresh(); pmWire(sh);
 };
+/* ---------- moving a purchase's items along: waiting to ship → a shipment (and its steps) → in stock; all at once or line by line ---------- */
+const lotMovable = (l) => !isStore() && l.sourceType !== 'Local (Cameroon)';
+/** where a line is now: waiting, in a shipment (done = already unloaded), or in stock */
+function pmWhere(l) { const s = l.shipmentId && byId('shipments', l.shipmentId); if (s) { const i = Math.max(0, stIdx(s.status)); return { k: 'ship', s, i, done: i >= 5 }; } return { k: (K.C.lotX[l.id] || {}).stage === 'warehouse' ? 'stock' : 'wait' }; }
+const pmSelTxt = (sh) => { const n = sh._sel.size; if (!n) return 'Tick lines to move only some of them'; const u = [...sh._sel].reduce((a, id) => a + num((byId('lots', id) || {}).qty), 0); return n + ' line' + (n === 1 ? '' : 's') + ' selected · ' + fmt(u) + ' unit' + (u === 1 ? '' : 's'); };
+function pmBar(sh, g) {
+  if (!sh._mv) return '';
+  const by = new Map();
+  g.lots.forEach((l) => { const w = pmWhere(l); const k = w.k === 'ship' ? (w.done ? 'stock' : 's:' + w.s.id) : w.k;
+    const o = by.get(k) || { lab: k === 'wait' ? 'Waiting to ship' : k === 'stock' ? 'In stock' : (w.s.name || 'Shipment') + ' · ' + KC.SHIP_STATUSES[w.i][1], cls: k === 'wait' ? 'acc' : k === 'stock' ? 'ok' : 'info', u: 0 };
+    o.u += num(l.qty); by.set(k, o); });
+  return '<div class="card pad mb pm-bar"><div class="pm-where"><span class="tiny muted">Where the units are</span>' + [...by.values()].map((o) => '<span class="badge ' + o.cls + '">' + esc(o.lab) + ' · ' + fmt(o.u) + '</span>').join('') + '</div>' +
+    '<div class="pm-act"><span class="hint grow" id="pmN">' + pmSelTxt(sh) + '</span><button class="btn sm" data-a="pmMoveSel" id="pmSel"' + (sh._sel.size ? '' : ' disabled') + '>Move selected</button><button class="btn sm pri" data-a="pmMoveAll">' + ic('chev', 'sm') + 'Move all ' + sh._mv.length + ' line' + (sh._mv.length === 1 ? '' : 's') + '</button></div></div>';
+}
+function pmWire(sh) {
+  sh.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('.pm-tk')) e.stopPropagation(); }); // ticking a line does not open it
+  sh.addEventListener('change', (e) => {
+    const t = e.target; if (!sh._sel) return;
+    if (t.id === 'pmAll') $$('[data-pm]', sh).forEach((c) => { c.checked = t.checked; if (t.checked) sh._sel.add(c.dataset.pm); else sh._sel.delete(c.dataset.pm); });
+    else if (t.dataset && t.dataset.pm) { if (t.checked) sh._sel.add(t.dataset.pm); else sh._sel.delete(t.dataset.pm); const a = $('#pmAll', sh); if (a) a.checked = sh._mv.every((id) => sh._sel.has(id)); }
+    else return;
+    const n = $('#pmN', sh); if (n) n.textContent = pmSelTxt(sh); const b = $('#pmSel', sh); if (b) b.disabled = !sh._sel.size;
+  });
+}
+A.pmMove1 = (el) => pmMove([el.dataset.id], true, el.closest('.scrim'));
+A.pmMoveSel = (el) => { const sh = el.closest('.scrim'); if (!sh._sel || !sh._sel.size) return toast('Tick the lines to move', true); pmMove([...sh._sel], false, sh); };
+A.pmMoveAll = (el) => { const sh = el.closest('.scrim'); if (sh._mv) pmMove(sh._mv.slice(), false, sh); };
+/** `qty` units of a line get `patch` (a new shipment, stock…); the rest stays as it is, as its own line of the same purchase */
+async function splitLot(lot, qty, patch) {
+  qty = Math.floor(qty); const total = num(lot.qty); if (qty <= 0) return true;
+  if (qty >= total) return save('lots', Object.assign({}, lot, patch));
+  const part = Object.assign({}, lot, patch, { id: uid('l_'), qty, splitFrom: lotGroup(lot) }); delete part.createdAt; delete part.updatedAt; ['recvMissing', 'recvDamaged'].forEach((k) => delete part[k]);
+  return (await save('lots', Object.assign({}, lot, { qty: total - qty }))) && save('lots', part);
+}
+const PM_DK = { loading: 'loadedAt', in_transit: 'departedAt', at_port: 'arrivedAt', cleared: 'clearedAt' };
+function pmMove(ids, one, psh) {
+  const lots = ids.map((id) => byId('lots', id)).filter(Boolean); if (!lots.length) return;
+  const ws = lots.map(pmWhere); const units = lots.reduce((a, l) => a + num(l.qty), 0);
+  const open = K.raw.shipments.filter((s) => stIdx(s.status) < 5);
+  const inShip = ws.find((w) => w.k === 'ship' && !w.done);
+  const def = ws.every((w) => w.k === 'wait') ? 'ship' : ws.every((w) => w.k === 'ship' && !w.done) ? 'ship' : 'stock'; // one step further
+  const sid0 = inShip ? inShip.s.id : open.length ? open[open.length - 1].id : '__new';
+  const stepOf = (sid) => { const s = byId('shipments', sid); return s && stIdx(s.status) < 5 ? s.status : 'planning'; };
+  const p0 = byId('products', lots[0].productId) || {};
+  const opt = (v, t, d) => '<label class="pm-opt"><input type="radio" name="pmTo" value="' + v + '"' + (v === def ? ' checked' : '') + '><span><b>' + t + '</b><span class="hint">' + d + '</span></span></label>';
+  const m = openSheet({
+    title: one ? 'Move ' + (p0.name || 'this line') : 'Move ' + lots.length + ' line' + (lots.length === 1 ? '' : 's'),
+    body: '<div class="col">' +
+      '<div class="small">' + (one ? esc(p0.name || '?') : lots.length + ' line' + (lots.length === 1 ? '' : 's')) + ' · <b>' + fmt(units) + ' unit' + (units === 1 ? '' : 's') + '</b></div>' +
+      (one && num(lots[0].qty) > 1 ? field('Units to move', inp('pmQ', num(lots[0].qty), 'inputmode="numeric"') + '<span class="hint">of ' + fmt(lots[0].qty) + ' — the rest stays where it is</span>') : '') +
+      '<div class="pm-opts">' + opt('wait', 'Waiting to ship', 'Bought, not in a shipment yet') + opt('ship', 'In a shipment', 'Consolidating, loading, on the way, arrived, customs cleared') + opt('stock', 'In stock', 'In the warehouse, ready to sell') + '</div>' +
+      '<div id="pmShip" class="grid2">' + field('Shipment', sel('pmSid', open.map((s) => [s.id, (s.name || 'Shipment') + ' · ' + KC.SHIP_STATUSES[stIdx(s.status)][1]]).concat([['__new', '+ New shipment']]), sid0)) +
+        field('Step', sel('pmStep', KC.SHIP_STATUSES.slice(0, 5), stepOf(sid0))) +
+        '<div id="pmNew" class="hide">' + field('New shipment name', inp('pmName', 'Shipment #' + (K.raw.shipments.length + 1) + ' – ' + MONTHS[new Date().getMonth()] + ' ' + new Date().getFullYear())) + '</div></div>' +
+      (allLocs().length > 1 ? '<div id="pmLocW">' + field('Into', sel('pmLoc', allLocs().map((L) => [L.id, L.name]), K.loc)) + '</div>' : '') +
+      '<div class="hint" id="pmNote"></div></div>',
+    foot: '<button class="btn grow" data-a="sheetClose">Cancel</button><button class="btn pri grow" id="pmGo">Move</button>',
+  });
+  const val = (n) => { const e = $('[name=' + n + ']', m); return e ? e.value : ''; };
+  const sync = () => {
+    const to = ($('[name=pmTo]:checked', m) || {}).value; const sid = val('pmSid');
+    $('#pmShip', m).classList.toggle('hide', to !== 'ship'); $('#pmNew', m).classList.toggle('hide', sid !== '__new');
+    const lw = $('#pmLocW', m); if (lw) lw.classList.toggle('hide', to !== 'stock');
+    const notes = [];
+    const sold = lots.filter((l, i) => !ws[i].done && ws[i].k !== 'wait' && num((K.C.lotX[l.id] || {}).sold) + num((K.C.lotX[l.id] || {}).out) > 0).length;
+    const done = ws.filter((w) => w.done).length;
+    if (to === 'ship' && sid !== '__new') { const others = shipLots(sid).filter((l) => !ids.includes(l.id)).length; const s = byId('shipments', sid); if (others && s && val('pmStep') !== s.status) notes.push('The step belongs to the whole shipment: its ' + others + ' other line' + (others === 1 ? ' moves' : 's move') + ' to it too.'); }
+    if (to === 'stock') {
+      const sx = [...new Set(ws.filter((w) => w.k === 'ship' && !w.done).map((w) => w.s.id))].map((id) => byId('shipments', id));
+      if (sx.length) notes.push(sx.map((s) => '“' + (s.name || 'Shipment') + '”').join(', ') + ' will be marked unloaded in the warehouse, with all ' + sx.reduce((a, s) => a + shipLots(s.id).length, 0) + ' lines in ' + (sx.length === 1 ? 'it' : 'them') + '.' + (one ? ' A shipment is unloaded as a whole.' : ''));
+      if (ws.some((w) => w.k === 'wait')) notes.push('Lines waiting to ship go straight to stock, with no shipping costs.');
+    }
+    if (to !== 'stock' && sold) notes.push(sold + ' line' + (sold === 1 ? ' has' : 's have') + ' sales already and stay' + (sold === 1 ? 's' : '') + ' where ' + (sold === 1 ? 'it is' : 'they are') + '.');
+    if (done && to !== 'stock') notes.push(done + ' line' + (done === 1 ? ' is' : 's are') + ' already unloaded in the warehouse and stay' + (done === 1 ? 's' : '') + ' there.');
+    $('#pmNote', m).innerHTML = notes.map((t) => '<div>' + esc(t) + '</div>').join('');
+  };
+  m.addEventListener('change', (e) => { if (e.target.name === 'pmSid') { const st = $('[name=pmStep]', m); st.value = stepOf(e.target.value); } sync(); });
+  sync();
+  $('#pmGo', m).onclick = async () => {
+    const to = ($('[name=pmTo]:checked', m) || {}).value; if (!to) return toast('Choose where they go', true);
+    const q = one && $('[name=pmQ]', m) ? Math.floor(num(val('pmQ'))) : 0;
+    if (one && $('[name=pmQ]', m) && !(q > 0 && q <= num(lots[0].qty))) return toast('Type between 1 and ' + fmt(lots[0].qty) + ' units', true);
+    let sid = val('pmSid'); const step = val('pmStep') || 'planning'; const loc = val('pmLoc') || K.loc; let newShip = null;
+    if (to === 'ship' && sid === '__new') {
+      const fxRates = Object.assign({}, S().fxRates || { USD: S().fxRate });
+      newShip = { id: uid('sh_'), name: val('pmName').trim() || 'Shipment #' + (K.raw.shipments.length + 1), status: step, origin: 'Houston, TX', destination: 'Douala, Cameroon', size: "40' HC", fxRates, fxRate: fxRates.USD || num(S().fxRate) || 600, costs: [] };
+      if (PM_DK[step]) newShip[PM_DK[step]] = todayStr(); sid = newShip.id;
+    }
+    const recv = new Set(); const jobs = []; let moved = 0, mu = 0; const skip = { sold: 0, done: 0 };
+    lots.forEach((l, i) => {
+      const w = ws[i]; const x = K.C.lotX[l.id] || {}; const used = num(x.sold) + num(x.out) > 0; let patch = null;
+      if (w.done) { if (to !== 'stock') skip.done++; return; }
+      if (to === 'wait') { if (w.k === 'wait') return; if (used) return skip.sold++; patch = { shipmentId: '', inWarehouse: false, locationId: '' }; }
+      else if (to === 'ship') { if (w.k === 'ship' && w.s.id === sid) return; if (used) return skip.sold++; patch = { shipmentId: sid, inWarehouse: false, locationId: '' }; }
+      else { if (w.k === 'stock') return; if (w.k === 'ship') { recv.add(w.s.id); return; } patch = { inWarehouse: true, locationId: loc }; }
+      const n = one && q ? q : num(l.qty); moved++; mu += n;
+      jobs.push(() => splitLot(byId('lots', l.id), n, patch));
+    });
+    const s0 = to === 'ship' && !newShip ? byId('shipments', sid) : null; const restep = s0 && s0.status !== step;
+    if (!jobs.length && !recv.size && !restep && !newShip) { closeSheet(); return toast(skip.sold || skip.done ? 'Nothing moved: ' + [skip.sold ? skip.sold + ' with sales' : '', skip.done ? skip.done + ' already unloaded' : ''].filter(Boolean).join(', ') : 'They are already there'); }
+    if (recv.size) { const sx = [...recv].map((id) => byId('shipments', id)); if (!(await confirmBox('Mark ' + sx.map((s) => '“' + (s.name || 'Shipment') + '”').join(', ') + ' as unloaded in the warehouse? All ' + sx.reduce((a, s) => a + shipLots(s.id).length, 0) + ' lines in ' + (sx.length === 1 ? 'it' : 'them') + ' become available for sale.', 'Confirm received'))) return; }
+    let bad = 0;
+    K._bulk = (K._bulk || 0) + 1;
+    try {
+      if (newShip && !(await save('shipments', newShip))) return toast('Could not create the shipment — try again', true);
+      bad = (await runPool(jobs)).filter((r) => !r).length;
+      if (restep) { const o = Object.assign({}, s0, { status: step }); if (PM_DK[step] && !o[PM_DK[step]]) o[PM_DK[step]] = todayStr(); await save('shipments', o); }
+      for (const id of recv) { const s = byId('shipments', id); await save('shipments', Object.assign({}, s, { status: 'received', receivedAt: todayStr(), locationId: loc || s.locationId || K.loc })); }
+    } finally { K._bulk--; if (!K._bulk) recompute(); }
+    closeSheet(); if (psh && psh._sel) psh._sel.clear(); refreshSheets(); scheduleRender();
+    const dest = to === 'wait' ? 'waiting to ship' : to === 'stock' ? 'stock' : ((byId('shipments', sid) || {}).name || 'the shipment') + ' · ' + KC.SHIP_STATUSES[stIdx(step)][1].toLowerCase();
+    const parts = [];
+    if (moved) parts.push(moved + ' line' + (moved === 1 ? '' : 's') + ' (' + fmt(mu) + ' unit' + (mu === 1 ? '' : 's') + ') moved to ' + dest);
+    if (restep && !moved) parts.push(((s0 && s0.name) || 'Shipment') + ': ' + KC.SHIP_STATUSES[stIdx(step)][1].toLowerCase());
+    if (recv.size) parts.push(recv.size + ' shipment' + (recv.size === 1 ? '' : 's') + ' unloaded — in stock');
+    if (skip.sold) parts.push(skip.sold + ' with sales stayed');
+    if (skip.done) parts.push(skip.done + ' already unloaded stayed');
+    toast(bad ? bad + ' line' + (bad === 1 ? '' : 's') + ' could not be moved — check your connection and try again' : parts.join(' · '), !!bad);
+  };
+}
 A.buyF = (el) => { K.ui.buyF = el.dataset.v; render(true); };
 CH.buyQ = (el) => { K.ui.buyQ = el.value; render(true); };
 
@@ -448,8 +575,17 @@ function findOrCreateProduct(name, cat, sub, cond, barcode) {
 }
 const shipOptions = (val) => [['', 'Waiting to ship'], ['__local', 'In Cameroon — in stock']].concat(K.raw.shipments.filter((s) => s.status !== 'closed').map((s) => [s.id, (s.name || s.containerNo || 'Container') + ' · ' + (KC.SHIP_STATUSES.find((x) => x[0] === s.status) || [0, ''])[1]]));
 
-async function savePurchaseLines(h, lines) {
-  for (const l of lines) {
+/** Saves a purchase's lines: their products first, then the lines, a few at a time. `progress(done, total)` while it
+ *  works. Returns false when some could not be saved — calling it again saves only those (each line saved is marked). */
+async function savePurchaseLines(h, lines, progress) {
+  const todo = lines.filter((l) => !l._done); if (!todo.length) return true;
+  const made = new Map(); const prodJobs = []; const lotJobs = []; let done = 0, total = 0, linesDone = lines.length - todo.length;
+  const tick = (isLine) => { done++; if (isLine) linesDone++; if (progress) progress(done, total, linesDone, lines.length); }; // the bar: all the work; the words: the purchase's lines
+  K._bulk = (K._bulk || 0) + 1;
+  try {
+  for (const l of todo) {
+    const mk = l.name.trim().toLowerCase() + '|' + (l.condition || 'New');
+    if (made.has(mk)) { l._pid = made.get(mk); continue; } // the same new item twice on the receipt: one product
     const r = findOrCreateProduct(l.name, l.category, l.subcategory, l.condition, l.barcode);
     if (r.isNew) Object.assign(r.p, { unit: l.unit || 'piece', size: l.size || null, sizeUnit: l.sizeUnit || '' });
     if ((l.brand && !r.p.brand) || (l.model && !r.p.model)) { r.p = Object.assign({}, r.p, { brand: r.p.brand || l.brand || '', model: r.p.model || l.model || '' }); r.changed = true; } // brand / model from the receipt
@@ -462,10 +598,18 @@ async function savePurchaseLines(h, lines) {
     else if (!r.p.size && l.size) { r.p = Object.assign({}, r.p, { size: l.size, sizeUnit: l.sizeUnit, unit: r.p.unit || l.unit }); r.changed = true; }
     if (l.photo) { try { r.p = Object.assign({}, r.p, { image: await storePhoto(l.photo) }); r.changed = true; } catch (e) { toast('Photo not saved: ' + e.message, true); } }
     if (l.kitchen !== undefined && typeof isResto === 'function' && isResto() && KC.kitchenOnly(r.p) !== !!l.kitchen) { r.p = Object.assign({}, r.p, { kitchen: !!l.kitchen }); r.changed = true; } // Bar & Resto: for sale, or kept in the kitchen
-    if (r.isNew || r.changed) { await save('products', r.p); }
-    const local = h.shipmentId === '__local' || h.sourceType === 'Local (Cameroon)';
-    await save('lots', { id: uid('l_'), by: K.me.name || K.info.userLabel || '', productId: r.p.id, purchaseDate: l.purchaseDate || h.purchaseDate || todayStr(), sourceType: l.sourceType || h.sourceType, vendor: l.vendor || h.vendor || '', vendorPhone: h.vendorPhone || '', weightKg: num(l.weightKg) || null, poNumber: l.poNumber || h.poNumber || '', lotNumber: l.lotNumber || h.lotNumber || '', currency: h.currency || 'USD', regularPrice: l.regularPrice, unitCost: l.unitCost, unitTax: num(l.unitTax) || 0, qty: l.qty, expiry: l.expiry || '', condition: l.condition || 'New', working: l.working || 'Working', collected: h.puCollected !== 'no', shipmentId: local ? '' : (l.shipmentId || h.shipmentId || ''), inWarehouse: local, locationId: local ? K.loc : '', reservedFor: l.reservedFor || '', notes: l.notes || '', purchaseTxnId: h.purchaseTxnId || '' });
+    if (r.isNew || r.changed) { const pp = r.p; prodJobs.push(async () => { const ok = await save('products', pp); tick(); return ok; }); }
+    made.set(mk, r.p.id); l._pid = r.p.id;
   }
+  for (const l of todo) {
+    const local = h.shipmentId === '__local' || h.sourceType === 'Local (Cameroon)';
+    const lot = { id: l._lotId || (l._lotId = uid('l_')), by: K.me.name || K.info.userLabel || '', productId: l._pid, purchaseDate: l.purchaseDate || h.purchaseDate || todayStr(), sourceType: l.sourceType || h.sourceType, vendor: l.vendor || h.vendor || '', vendorPhone: h.vendorPhone || '', weightKg: num(l.weightKg) || null, poNumber: l.poNumber || h.poNumber || '', lotNumber: l.lotNumber || h.lotNumber || '', currency: h.currency || 'USD', regularPrice: l.regularPrice, unitCost: l.unitCost, unitTax: num(l.unitTax) || 0, qty: l.qty, expiry: l.expiry || '', condition: l.condition || 'New', working: l.working || 'Working', collected: h.puCollected !== 'no', shipmentId: local ? '' : (l.shipmentId || h.shipmentId || ''), inWarehouse: local, locationId: local ? K.loc : '', reservedFor: l.reservedFor || '', notes: l.notes || '', purchaseTxnId: h.purchaseTxnId || '' };
+    lotJobs.push(async () => { const ok = await save('lots', lot); if (ok) l._done = true; tick(ok); return ok; });
+  }
+  total = prodJobs.length + lotJobs.length; if (progress) progress(0, total, linesDone, lines.length);
+  if ((await runPool(prodJobs)).some((ok) => !ok)) return false; // an item not saved: its line waits (a retry sends it again)
+  return !(await runPool(lotJobs)).some((ok) => !ok);
+  } finally { K._bulk--; if (!K._bulk) recompute(); }
 }
 A.editLot = (el) => {
   const l = byId('lots', el.dataset.id); const p = byId('products', l.productId) || {}; const x = K.C.lotX[l.id];

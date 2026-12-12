@@ -1,0 +1,37 @@
+{
+  "_note": "Voice-over lines from docs/marketing/aahsso-ad-script.md. 'say' is the text sent to the speech engine (spelled for pronunciation); 'text' is the script line. slot = script time in seconds.",
+  "scenes": [
+    { "id": "hook",    "slot": 4.0, "en": { "text": "Still running your business from a notebook and a cash box?", "say": "Still running your business… from a notebook and a cash box?" },
+                                    "fr": { "text": "Votre commerce tient encore dans un cahier et une caisse ?", "say": "Votre commerce tient encore dans un cahier… et une caisse ?" } },
+    { "id": "intro",   "slot": 4.0, "en": { "text": "Aahsso runs it all from your phone, tablet or till.", "say": "Ahso runs it all, from your phone, tablet, or till." },
+                                    "fr": { "text": "Aahsso gère tout depuis votre téléphone, votre tablette ou votre caisse.", "say": "Assô gère tout, depuis votre téléphone, votre tablette, ou votre caisse." } },
+    { "id": "pos",     "slot": 4.5, "en": { "text": "Scan or tap, take cash, MTN MoMo or Orange Money: sold in seconds.", "say": "Scan or tap. Take cash, M T N Momo, or Orange Money. Sold, in seconds." },
+                                    "fr": { "text": "Scannez ou touchez, encaissez en espèces, MTN MoMo ou Orange Money : vendu en quelques secondes.", "say": "Scannez ou touchez. Encaissez en espèces, M T N Momo, ou Orange Money. Vendu, en quelques secondes." } },
+    { "id": "printer", "slot": 5.0, "en": { "text": "Connect your receipt printer, Bluetooth, USB or built-in, and print receipts with your logo.", "say": "Connect your receipt printer: Bluetooth, U S B, or built-in. And print receipts with your logo." },
+                                    "fr": { "text": "Connectez votre imprimante de reçus, Bluetooth, USB ou intégrée, et imprimez des reçus à votre logo.", "say": "Connectez votre imprimante de reçus : Bluetooth, U S B, ou intégrée. Et imprimez des reçus à votre logo." } },
+    { "id": "stock",   "slot": 4.5, "en": { "text": "Every sale updates your stock, in every shop and warehouse.", "say": "Every sale updates your stock, in every shop and warehouse." },
+                                    "fr": { "text": "Chaque vente met votre stock à jour, dans chaque boutique et chaque entrepôt.", "say": "Chaque vente met votre stock à jour, dans chaque boutique et chaque entrepôt." } },
+    { "id": "import",  "slot": 5.0, "en": { "text": "Importing? Freight and customs are spread over every item, so you know the real cost.", "say": "Importing? Freight and customs are spread over every item, so you know the real cost." },
+                                    "fr": { "text": "Vous importez ? Fret et douane sont répartis sur chaque article : vous connaissez le vrai coût.", "say": "Vous importez ? Fret et douane sont répartis sur chaque article : vous connaissez le vrai coût." } },
+    { "id": "credit",  "slot": 4.0, "en": { "text": "See who owes you, and send a reminder in one tap.", "say": "See who owes you, and send a reminder in one tap." },
+                                    "fr": { "text": "Voyez qui vous doit, et envoyez un rappel en un geste.", "say": "Voyez qui vous doit, et envoyez un rappel en un geste." } },
+    { "id": "resto",   "slot": 4.5, "en": { "text": "Bars and restaurants get tables, a QR menu, and kitchen and bar screens.", "say": "Bars and restaurants get tables, a Q R menu, and kitchen and bar screens." },
+                                    "fr": { "text": "Bars et restaurants : tables, menu QR, écrans cuisine et bar.", "say": "Bars et restaurants : tables, menu Q R, écrans cuisine et bar." } },
+    { "id": "online",  "slot": 4.5, "en": { "text": "Sell online with your own shop, and launch promotions in a click.", "say": "Sell online with your own shop, and launch promotions in a click." },
+                                    "fr": { "text": "Vendez en ligne avec votre propre boutique, et lancez vos promotions en un clic.", "say": "Vendez en ligne avec votre propre boutique, et lancez vos promotions en un clic." } },
+    { "id": "team",    "slot": 4.5, "en": { "text": "Your staff clock in, see only what you allow, and get paid on time.", "say": "Your staff clock in, see only what you allow, and get paid on time." },
+                                    "fr": { "text": "Vos employés pointent, ne voient que ce que vous autorisez, et sont payés à temps.", "say": "Vos employés pointent, ne voient que ce que vous autorisez, et sont payés à temps." } },
+    { "id": "close",   "slot": 4.5, "en": { "text": "Close the day in one tap, and see your real profit, every single day.", "say": "Close the day in one tap, and see your real profit. Every single day." },
+                                    "fr": { "text": "Clôturez la journée en un geste, et voyez votre vrai bénéfice, chaque jour.", "say": "Clôturez la journée en un geste, et voyez votre vrai bénéfice. Chaque jour." } },
+    { "id": "reports", "slot": 4.0, "en": { "text": "Best sellers, expenses, profit and loss: every report, ready in Excel.", "say": "Best sellers, expenses, profit and loss: every report, ready in Excel." },
+                                    "fr": { "text": "Meilleures ventes, dépenses, compte de résultat : tous vos rapports, prêts en Excel.", "say": "Meilleures ventes, dépenses, compte de résultat : tous vos rapports, prêts en Excel." } },
+    { "id": "offline", "slot": 3.5, "en": { "text": "No network? Keep selling. Everything syncs when you're back.", "say": "No network? Keep selling. Everything syncs when you're back." },
+                                    "fr": { "text": "Pas de réseau ? Continuez à vendre. Tout se synchronise au retour.", "say": "Pas de réseau ? Continuez à vendre. Tout se synchronise au retour." } },
+    { "id": "end",     "slot": 5.5, "en": { "text": "Aahsso. Try it free for 5 days at aahsso.com.", "say": "Ahso. Try it free for five days, at ahso dot com." },
+                                    "fr": { "text": "Aahsso. Essai gratuit de 5 jours sur aahsso.com.", "say": "Assô. Essai gratuit de cinq jours, sur assô point com." } }
+  ],
+  "cuts": {
+    "main":  ["hook", "intro", "pos", "printer", "stock", "import", "credit", "resto", "online", "team", "close", "reports", "offline", "end"],
+    "short": ["hook", "intro", "pos", "printer", "stock", "close", "end"]
+  }
+}
