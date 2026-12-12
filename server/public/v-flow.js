@@ -527,11 +527,182 @@ A.puImport = async (el) => {
   if (!window.XLSX) return toast('Excel library still loading — try again in a moment', true);
   const f = await pickFile('.xlsx,.xls,.csv'); if (!f) return;
   let lines;
-  try { const wb = await readSheet(f); const ws = wb.Sheets[wb.SheetNames.find((n) => /purch|manifest|item/i.test(n)) || wb.SheetNames[0]]; lines = parsePurchaseRows(XLSX.utils.sheet_to_json(ws, { defval: '' })); }
-  catch (e) { return toast('Could not read this file: ' + e.message, true); }
+  try {
+    const wb = await readSheet(f); const pick = colPick(wb);
+    if (!pick) return toast('This file has no rows to read', true);
+    if (pick.direct) lines = parsePurchaseRows(XLSX.utils.sheet_to_json(wb.Sheets[pick.sheet], { defval: '' })); // already the template: straight in
+    else { lines = await colMapSheet(wb, f.name, pick); if (!lines) return; } // another layout: match its columns first
+  } catch (e) { return toast('Could not read this file: ' + e.message, true); }
   if (!lines.length) return toast('No item rows found. Use the template column names.', true);
   puLoad(sh, lines);
 };
+/* ---------- any Excel layout → the template ----------
+ * A file laid out its own way (a title row above the column names, other names — "Item", "Type", "Cost/ pack",
+ * "Qty", "Pack Size" — or the seller in a column called "Notes") is matched to the template's columns: the header
+ * row is found, each column is matched by its name (or, for the seller, by what is in it), the person checks it, and
+ * the rows are read as the template's. The values themselves are never changed; only "tax per pack" becomes the
+ * template's Line Tax (tax per pack × quantity). */
+const TPL_COLS = [ // [key, template column, names it goes by (lower case, letters and digits only), required]
+  ['date', 'Date', ['date', 'purchasedate', 'datebought', 'orderdate', 'receiptdate', 'invoicedate', 'boughton', 'dateofpurchase']],
+  ['source', 'Bought From', ['boughtfrom', 'source', 'sourcetype', 'channel']],
+  ['vendor', 'Seller', ['seller', 'store', 'vendor', 'supplier', 'shop', 'merchant', 'boughtat', 'storename', 'sellername', 'vendorname', 'suppliername']],
+  ['po', 'Receipt', ['receipt', 'receiptno', 'receiptnumber', 'order', 'orderno', 'ordernumber', 'orderid', 'po', 'pono', 'ponumber', 'invoice', 'invoiceno', 'invoicenumber']],
+  ['name', 'Description', ['description', 'itemdescription', 'item', 'items', 'itemname', 'product', 'productname', 'productdescription', 'title', 'name', 'article', 'designation'], true],
+  ['category', 'Category', ['category', 'type', 'department', 'dept', 'cat', 'itemtype', 'producttype']],
+  ['subcategory', 'Subcategory', ['subcategory', 'subcat', 'class', 'subtype']],
+  ['brand', 'Brand', ['brand', 'make', 'manufacturer']],
+  ['model', 'Model', ['model', 'modelno', 'modelnumber', 'mpn']],
+  ['condition', 'Condition', ['condition', 'grade']],
+  ['shelf', 'Shelf Price', ['shelfprice', 'regularprice', 'retailprice', 'msrp', 'listprice', 'unitretail', 'originalprice', 'standardprice', 'retail', 'regular']],
+  ['price', 'Price Each', ['priceeach', 'pricepaid', 'unitcost', 'unitprice', 'costpack', 'costperpack', 'costeach', 'costperunit', 'cost', 'price', 'yourprice', 'saleprice', 'salesprice', 'ourprice'], true],
+  ['qty', 'Quantity', ['quantity', 'qty', 'units', 'count', 'qtybought', 'qtypurchased', 'qtyordered'], true],
+  ['total', 'Total', ['total', 'linetotal', 'totalprice', 'amount', 'extprice', 'extendedprice', 'totalcost']],
+  ['taxEach', 'Tax per pack', ['taxeach', 'taxpack', 'taxperpack', 'taxperitem', 'taxperunit', 'taxunit', 'taxitem']],
+  ['lineTax', 'Line Tax', ['linetax', 'taxamount', 'vatamount', 'taxamt']],
+  ['receiptTax', 'Receipt Tax', ['receipttax', 'totaltax', 'taxtotal']],
+  ['taxPct', 'Tax %', ['taxpct', 'tax', 'taxrate', 'vatpct', 'vat', 'vatrate', 'taxpercent']],
+  ['packOf', 'Pack Of', ['packof', 'packsize', 'unitsperpack', 'pack', 'perpack', 'casepack', 'casesize', 'innerpack']],
+  ['unit', 'Unit', ['unit', 'soldby', 'uom']],
+  ['size', 'Size', ['size']],
+  ['sizeUnit', 'Size Unit', ['sizeunit', 'weightunit']],
+  ['expiry', 'Expiry Date', ['expirydate', 'expiry', 'expiration', 'expirationdate', 'bestbefore', 'bestby', 'exp', 'expdate']],
+  ['barcode', 'Barcode', ['barcode', 'upc', 'ean', 'gtin', 'upccode']],
+  ['weight', 'Weight (kg)', ['weightkg', 'weight', 'kg']],
+  ['currency', 'Currency', ['currency']],
+  ['notes', 'Notes', ['notes', 'note', 'comments', 'comment', 'remarks', 'remark']],
+];
+/** the template's own columns, in its order (what "Download in template form" writes) */
+const TPL_HEAD = ['Date', 'Bought From', 'Seller', 'Receipt', 'Description', 'Category', 'Subcategory', 'Brand', 'Model', 'Condition', 'Shelf Price', 'Price Each', 'Quantity', 'Total', 'Line Tax', 'Receipt Tax', 'Pack Of', 'Unit', 'Size', 'Size Unit', 'Expiry Date', 'Barcode', 'Weight (kg)', 'Notes'];
+const colNorm = (h) => String(h ?? '').toLowerCase().replace(/%/g, 'pct').replace(/[^a-z0-9]/g, '');
+const colLetter = (i) => XLSX.utils.encode_col(i);
+const cellTxt = (v) => String(v ?? '').trim();
+const STORE_RE = /costco|sam'?s\s*club|wal-?mart|target|total\s*wine|dollar\s*(tree|general)|b-?stock|amazon|best\s*buy|home\s*depot|lowe'?s|kroger|aldi|publix|bj'?s|cvs|walgreens|trader\s*joe|whole\s*foods|marshalls|tj\s*maxx|ross|macy|kohl|ebay|liquidat|h-?e-?b\b|safeway|wegmans|meijer|food\s*lion|ikea|staples|office\s*depot|five\s*below|big\s*lots|burlington|sephora|ulta|carrefour|santa\s*lucia|mahima|casino|super\s*u|market|supermarch|march[eé]|store|shop|boutique|wholesale/i;
+/** the row with the column names: the one (of the first 25) whose cells best match the template's names */
+function colHeaderRow(rows) {
+  let best = { hr: -1, score: 0 };
+  for (let i = 0; i < Math.min(25, rows.length); i++) {
+    const got = new Set(); (rows[i] || []).forEach((c) => { const n = colNorm(c); if (!n) return; const t = TPL_COLS.find((f) => f[2].includes(n)); if (t) got.add(t[0]); });
+    if (got.size > best.score) best = { hr: i, score: got.size };
+  }
+  return best;
+}
+/** template column → the file's columns ([first choice, used when it is empty]) — by name, then the seller by what is in it */
+function colAutoMap(rows, hr) {
+  const head = (rows[hr] || []).map(colNorm); const map = {}; const used = new Set(); const why = {};
+  const width = rows.reduce((a, r) => Math.max(a, (r || []).length), 0);
+  TPL_COLS.forEach(([k, , names]) => {
+    const hits = []; names.forEach((n, rank) => head.forEach((h, c) => { if (h === n && !used.has(c)) hits.push([rank, c]); }));
+    hits.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    if (hits.length) { map[k] = hits.slice(0, k === 'shelf' ? 2 : 1).map((x) => x[1]); map[k].forEach((c) => used.add(c)); }
+  });
+  // looser names: "Item Desc.", "Store name", "Date bought" …
+  const loose = { name: /descr|product|article/, vendor: /seller|vendor|store|supplier|merchant/, date: /date/, qty: /qty|quantit/, barcode: /upc|ean|barcode/ };
+  Object.entries(loose).forEach(([k, re]) => { if (map[k]) return; const c = head.findIndex((h, i) => h && re.test(h) && !used.has(i) && !/exp|ship|best|total|tax/.test(h)); if (c >= 0) { map[k] = [c]; used.add(c); } });
+  // the seller: when no column is named for it (or that column is empty), the column whose values are store names
+  const vals = (c) => rows.slice(hr + 1).map((r) => cellTxt((r || [])[c])).filter(Boolean);
+  if (!map.vendor || !vals(map.vendor[0]).length) {
+    const known = new Set(['abroad', 'local'].flatMap((w) => puSellers(w).map((x) => x.name.toLowerCase().trim())));
+    let best = null;
+    for (let c = 0; c < width; c++) {
+      if (Object.entries(map).some(([k, cs]) => k !== 'notes' && k !== 'vendor' && cs.includes(c))) continue;
+      const v = vals(c).filter((x) => isNaN(num(x)) || !/^[\d.,\s$-]+$/.test(x)); if (!v.length) continue;
+      const hit = v.filter((x) => known.has(x.toLowerCase()) || STORE_RE.test(x)).length / v.length;
+      const kinds = new Set(v.map((x) => x.toLowerCase())).size;
+      if (hit >= 0.6 && kinds <= Math.max(3, v.length / 3) && (!best || hit > best.hit)) best = { c, hit };
+    }
+    if (best) { if (map.notes && map.notes[0] === best.c) delete map.notes; map.vendor = [best.c]; why.vendor = 'Found by what is in it: store names'; }
+  }
+  return { map, why };
+}
+/** the file's rows as template rows (column name → value); the values are not changed */
+function colConvert(rows, hr, map) {
+  const out = []; let skipped = 0;
+  for (let i = hr + 1; i < rows.length; i++) {
+    const r = rows[i] || []; if (!r.some((c) => cellTxt(c) !== '')) continue;
+    const get = (k) => { for (const c of map[k] || []) { const v = r[c]; if (cellTxt(v) !== '') return v; } return ''; };
+    const o = { __row: i };
+    TPL_COLS.forEach(([k, label]) => { if (k === 'taxEach') return; const v = get(k); if (v !== '') o[label] = typeof v === 'string' ? v.trim() : v; });
+    const te = get('taxEach'); if (te !== '' && o['Line Tax'] == null) o['Line Tax'] = Math.round(num(te) * (num(get('qty')) || 1) * 1e4) / 1e4; // tax per pack × packs = the line's tax
+    if (!cellTxt(o.Description)) { skipped++; continue; } // totals, notes, empty item rows
+    out.push(o);
+  }
+  return { rows: out, skipped };
+}
+const colRows = (ws) => XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', blankrows: true, raw: true });
+/** the tab to read and how: `direct` = already the template (column names on row 1, the template's own names) */
+function colPick(wb) {
+  let best = null;
+  wb.SheetNames.forEach((n, i) => {
+    const ws = wb.Sheets[n]; if (!ws || !ws['!ref']) return; const rows = colRows(ws); if (!rows.length) return;
+    const h = colHeaderRow(rows); const pref = /purch|manifest|item/i.test(n) ? 0.5 : 0;
+    if (!best || h.score + pref > best.score + best.pref) best = { sheet: n, rows, hr: h.hr, score: h.score, pref };
+  });
+  if (!best || best.hr < 0) return best ? Object.assign(best, { hr: 0 }, colAutoMap(best.rows, 0)) : null;
+  const am = colAutoMap(best.rows, best.hr);
+  const head = best.rows[best.hr].map(cellTxt);
+  const exact = (k, label) => am.map[k] && colNorm(head[am.map[k][0]]) === colNorm(label);
+  best.direct = best.hr === 0 && !am.why.vendor && exact('name', 'Description') && exact('qty', 'Quantity') && (exact('price', 'Price Each') || exact('total', 'Total'));
+  return Object.assign(best, am);
+}
+const COLMAP_KEY = 'aahsso-colmap';
+function colMapSheet(wb, fileName, pick) {
+  return new Promise((done) => {
+    const st = { sheet: pick.sheet, rows: pick.rows, hr: pick.hr, map: pick.map, why: pick.why, off: XLSX.utils.decode_range(wb.Sheets[pick.sheet]['!ref']).s };
+    const sig = () => st.sheet + '|' + (st.rows[st.hr] || []).map(colNorm).join('|');
+    const remember = () => { try { const m = JSON.parse(localStorage.getItem(COLMAP_KEY) || '{}'); return m[sig()]; } catch (e) { return null; } };
+    const applyRemembered = () => { const r = remember(); if (r && r.map) { st.map = r.map; st.why = {}; st.same = true; } else st.same = false; };
+    applyRemembered();
+    const sh = openSheet({ title: 'Match your file to the template', wide: true, body: '<div id="cmBody"></div>',
+      foot: '<button class="btn" id="cmDl">' + ic('dl') + 'Download in template form</button><button class="btn grow" data-a="sheetClose">Cancel</button><button class="btn pri grow" id="cmGo">' + ic('check') + 'Use this file</button>' });
+    sh._onClose = () => done(null);
+    const width = () => st.rows.reduce((a, r) => Math.max(a, (r || []).length), 0);
+    const result = () => { const cv = colConvert(st.rows, st.hr, st.map); let lines = []; try { lines = parsePurchaseRows(cv.rows); } catch (e) { /* shown as no items */ } return Object.assign(cv, { lines }); };
+    const draw = () => {
+      const head = st.rows[st.hr] || []; const W = width(); const res = result(); const L = res.lines;
+      const units = L.reduce((a, l) => a + (num(l.qty) || 0), 0), sub = L.reduce((a, l) => a + num(l.unitCost) * (num(l.qty) || 0), 0);
+      const nRec = L.length ? receiptGroups(L).length : 0;
+      const ex = (k) => { const cs = st.map[k] || []; const out = []; for (let i = st.hr + 1; i < st.rows.length && out.length < 3; i++) { const r = st.rows[i] || []; let v = ''; for (const c of cs) if (cellTxt(r[c]) !== '') { v = r[c]; break; } if (cellTxt(v) === '') continue; v = (k === 'date' || k === 'expiry') ? xlDate(v) : cellTxt(v); if (!out.includes(v)) out.push(v); } return out.map((v) => '<span class="cm-ex" translate="no">' + esc(String(v).slice(0, 42)) + '</span>').join(''); };
+      const opt = (c) => colLetter(c + st.off.c) + ' · ' + (cellTxt(head[c]) || '(no name)');
+      const row = ([k, label, , req]) => {
+        const cs = st.map[k] || []; const missing = req && !cs.length && !(k === 'price' && (st.map.total || []).length);
+        return '<tr' + (missing ? ' class="cm-miss"' : '') + '><td><b>' + esc(label) + '</b>' + (req ? ' <span class="cm-req">*</span>' : '') + (k === 'taxEach' ? '<span class="sub">becomes Line Tax (× quantity)</span>' : '') + (st.why[k] ? '<span class="sub">' + esc(st.why[k]) + '</span>' : '') + '</td>' +
+          '<td><select class="inp" data-cm="' + k + '"><option value="">— not in my file —</option>' + Array.from({ length: W }, (_, c) => '<option translate="no" value="' + c + '"' + (cs[0] === c ? ' selected' : '') + '>' + esc(opt(c)) + '</option>').join('') + '</select>' +
+          (cs.length > 1 ? '<span class="sub">when empty: <span translate="no">' + esc(opt(cs[1])) + '</span></span>' : '') + '</td><td class="cm-exs">' + (cs.length ? ex(k) : '') + '</td></tr>';
+      };
+      $('#cmBody', sh).innerHTML =
+        '<p class="small mb">' + esc(fileName) + ' is laid out differently from the template. Check which of its columns holds each detail — nothing in your file is changed.</p>' +
+        '<div class="grid2 mb">' + (wb.SheetNames.length > 1 ? field('Tab', sel('cmTab', wb.SheetNames, st.sheet, 'translate="no"')) : '<div></div>') +
+          field('Column names are on row', sel('cmHr', Array.from({ length: Math.min(25, st.rows.length) }, (_, i) => [String(i), String(i + 1 + st.off.r) + (cellTxt((st.rows[i] || []).find((c) => cellTxt(c))) ? ' · ' + cellTxt((st.rows[i] || []).filter((c) => cellTxt(c)).slice(0, 3).join(', ')).slice(0, 50) : '')]), String(st.hr), 'translate="no"')) + '</div>' +
+        (st.same ? '<div class="alert info mb">' + ic('check', 'sm') + '<div>Same layout as a file you used before — matched the same way.</div></div>' : '') +
+        (L.length ? '<div class="alert ok mb cm-sum">' + ic('check', 'sm') + '<div><b>' + fmt(L.length) + ' item line' + (L.length === 1 ? '' : 's') + '</b> · ' + fmt(units) + ' unit' + (units === 1 ? '' : 's') + ' · ' + fmt(nRec) + ' receipt' + (nRec === 1 ? '' : 's') + ' · ' + money(sub, (L[0] && L[0].currency) || 'USD') + ' before tax' + (res.skipped ? '<span class="sub">' + res.skipped + ' row' + (res.skipped === 1 ? '' : 's') + ' without an item name left out (totals, notes)</span>' : '') + '</div></div>'
+          : '<div class="alert bad mb cm-sum">No items found yet: choose the columns with the item names (Description), the quantity and the price.</div>') +
+        '<div class="card tw"><table class="t nonum cm-t"><thead><tr><th>Template column</th><th>Column in your file</th><th>First values</th></tr></thead><tbody>' + TPL_COLS.filter((c) => (st.map[c[0]] || []).length || c[3]).map(row).join('') + '</tbody></table></div>' +
+        (TPL_COLS.some((c) => !(st.map[c[0]] || []).length && !c[3]) ? '<details class="cm-more mt"' + (st.more ? ' open' : '') + '><summary>Other template columns, not found in your file (' + TPL_COLS.filter((c) => !(st.map[c[0]] || []).length && !c[3]).length + ')</summary><div class="card tw mt"><table class="t nonum cm-t"><tbody>' + TPL_COLS.filter((c) => !(st.map[c[0]] || []).length && !c[3]).map(row).join('') + '</tbody></table></div></details>' : '');
+      const d = $('.cm-more', sh); if (d) d.addEventListener('toggle', () => { st.more = d.open; });
+    };
+    sh.addEventListener('change', (e) => {
+      const t = e.target;
+      if (t.name === 'cmTab') { st.sheet = t.value; st.rows = colRows(wb.Sheets[st.sheet]); st.off = XLSX.utils.decode_range(wb.Sheets[st.sheet]['!ref'] || 'A1').s; const h = colHeaderRow(st.rows); st.hr = Math.max(0, h.hr); Object.assign(st, colAutoMap(st.rows, st.hr)); applyRemembered(); }
+      else if (t.name === 'cmHr') { st.hr = +t.value; Object.assign(st, colAutoMap(st.rows, st.hr)); applyRemembered(); }
+      else if (t.dataset && t.dataset.cm) { const k = t.dataset.cm; if (t.value === '') delete st.map[k]; else st.map[k] = [+t.value]; delete st.why[k]; st.same = false; }
+      else return;
+      draw();
+    });
+    draw();
+    $('#cmGo', sh).onclick = () => {
+      const res = result(); if (!res.lines.length) return toast('No items found yet — choose the Description, Quantity and Price Each columns', true);
+      try { const m = JSON.parse(localStorage.getItem(COLMAP_KEY) || '{}'); m[sig()] = { map: st.map }; const keys = Object.keys(m); if (keys.length > 30) delete m[keys[0]]; localStorage.setItem(COLMAP_KEY, JSON.stringify(m)); } catch (e) { /* private mode: not remembered */ }
+      sh._onClose = null; closeSheet(); done(res.lines);
+    };
+    $('#cmDl', sh).onclick = () => {
+      const res = result(); if (!res.rows.length) return toast('No items found yet — match the columns first', true);
+      const extra = ['Tax %', 'Currency'].filter((h) => res.rows.some((r) => r[h] != null));
+      const rows = res.rows.map((r) => { const o = {}; TPL_HEAD.concat(extra).forEach((h) => { let v = r[h] ?? ''; if ((h === 'Date' || h === 'Expiry Date') && v !== '') v = xlDate(v); o[h] = v; }); return o; });
+      xlsxDownload(fileName.replace(/\.(xlsx?|csv)$/i, '') + ' (template).xlsx', { Purchases: rows });
+      toast('Saved in template form: ' + rows.length + ' rows');
+    };
+  });
+}
 /** imported lines (Excel or a scanned receipt) into the purchase: several receipts → one purchase each (recommended) or all here */
 async function puLoad(sh, lines, from) {
   // items already in this purchase: the file replaces them (so nothing is counted twice), or is added to them
