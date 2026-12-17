@@ -423,8 +423,7 @@ function itemsTable(groups) {
   const oneCur = new Set(rows.map((r) => r.cur)).size === 1 ? (rows[0] || {}).cur : null;
   const curTotal = (f) => (rs) => oneCur ? money(dtSum(rs, f), oneCur) : '';
   const st = isStore();
-  const nP = groups.length;
-  return '<div class="hint mb">' + (nP === 1 ? '1 purchase' : 'All ' + fmt(nP) + ' purchases') + ' listed as one: each item once, with the quantities of every purchase added. Tap an item to see each time you bought it.</div>' + dataTable({
+  return dataTable({
     id: 'buyItems', rows, noun: 'item', limit: 500, footLabel: 'All purchases',
     empty: '<div class="big">📦</div>No items here yet.',
     rowAttr: (r) => ' data-a="itemHistory" data-id="' + esc(r.pid) + '"',
