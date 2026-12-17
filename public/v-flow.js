@@ -47,7 +47,7 @@ VIEWS.buy = {
         puqBanner() + '<div class="toolbar mb"><button class="btn pri" data-a="newPurchase">' + ic('plus') + 'New purchase</button>' + (K.info && K.info.receiptScan && has('receiptScan') ? '<button class="btn" data-a="scanPurchase">' + ic('cam') + 'Scan a receipt</button>' : '') + (typeof isResto === 'function' && isResto() ? '<button class="btn" data-a="buyDrinks">' + ic('glass') + 'Buy drinks</button>' + (typeof hasStation === 'function' && hasStation('kitchen') ? '<button class="btn" data-a="buyIngredients">' + ic('chef') + 'Buy ingredients</button>' : '') : '') +
           '<div class="search grow">' + ic('search') + '<input class="inp" placeholder="Search supplier, item, receipt or txn ID" value="' + esc(K.ui.buyQ || '') + '" data-c="buyQ"></div>' +
           (can('purchases') ? '<button class="btn ghost" data-a="rpScan" title="Find items on more than one line and purchases entered twice">' + ic('check') + 'Check for repeats</button>' : '') + (can('export') ? '<button class="btn ghost" data-a="exportPurch" title="Download as Excel">' + ic('dl') + 'Excel</button>' : '') + '</div>' +
-        purchaseTable(groups);
+        buyBySeg() + buyList(groups);
     }
     return '' +
       '<div class="kpis mb2">' + kpi('Bought this month', F(spent), 'tax included') + kpi('Tax this month', F(tax), spent ? pct(tax / Math.max(1, spent - tax) * 100) + ' on average' : '') + kpi('Owed to sellers', F(owed), 'unpaid or part paid') +
@@ -55,8 +55,8 @@ VIEWS.buy = {
       puqBanner() + '<div class="toolbar mb"><button class="btn pri" data-a="newPurchase">' + ic('plus') + 'New purchase</button>' + (K.info && K.info.receiptScan && has('receiptScan') ? '<button class="btn" data-a="scanPurchase">' + ic('cam') + 'Scan a receipt</button>' : '') +
         '<div class="search grow">' + ic('search') + '<input class="inp" placeholder="Search seller, item, receipt or txn ID" value="' + esc(K.ui.buyQ || '') + '" data-c="buyQ"></div>' +
         (can('purchases') ? '<button class="btn ghost" data-a="rpScan" title="Find items on more than one line and purchases entered twice">' + ic('check') + 'Check for repeats</button>' : '') + (can('export') ? '<button class="btn ghost" data-a="exportPurch" title="Download as Excel">' + ic('dl') + 'Excel</button>' : '') + '</div>' +
-      '<div class="chips mb">' + [['all', 'All'], ['us', 'Waiting to ship'], ['transit', 'Shipping'], ['warehouse', 'In stock']].map(([k, l]) => '<button class="chip' + (f === k ? ' on' : '') + '" data-a="buyF" data-v="' + k + '">' + l + '</button>').join('') + '</div>' +
-      purchaseTable(groups);
+      '<div class="row wrap between mb buy-bar"><div class="chips">' + [['all', 'All'], ['us', 'Waiting to ship'], ['transit', 'Shipping'], ['warehouse', 'In stock']].map(([k, l]) => '<button class="chip' + (f === k ? ' on' : '') + '" data-a="buyF" data-v="' + k + '">' + l + '</button>').join('') + '</div>' + buyBySeg(true) + '</div>' +
+      buyList(groups);
   },
 };
 
@@ -771,7 +771,7 @@ function combineLines(src) {
       vendor: same('vendor') ? f.vendor : '', purchaseDate: dates.length ? dates[dates.length - 1] : f.purchaseDate, poNumber: same('poNumber') ? f.poNumber : '',
       expiry: exps[0] || '', barcode: first('barcode'), category: first('category'), subcategory: first('subcategory'), brand: first('brand'), model: first('model'), weight: first('weight'),
       check: [...new Set(g.flatMap((l) => String(l.check || '').split('; ')).filter(Boolean))].join('; '),
-      notes: [...new Set(g.map((l) => String(l.notes || '').trim()).filter(Boolean))].concat(['Added up from ' + g.length + ' lines: ' + g.map((l) => [l.vendor, l.purchaseDate ? fmtDate(l.purchaseDate) : ''].filter(Boolean).join(' ') + ' ×' + fmt(num(l.qty)) + ' at ' + num(l.unitCost)).join('; ')]).join('; '),
+      notes: [...new Set(g.map((l) => String(l.notes || '').trim()).filter(Boolean))].concat(['Added up from ' + g.length + ' lines' + (recs.length > 1 ? ' on ' + recs.length + ' receipts' : '') + ': ' + g.map((l) => [l.vendor, l.purchaseDate ? fmtDate(l.purchaseDate) : ''].filter(Boolean).join(' ') + ' ×' + fmt(num(l.qty)) + ' at ' + num(l.unitCost)).join('; ')]).join('; '),
       _label: (recs.length === 1 ? recs[0] : recs.length + ' receipts') + ' · ' + g.length + ' lines added up', _combined: g.length,
     });
     if (!same('receiptKey')) { delete c.receiptKey; delete c.receiptTax; }

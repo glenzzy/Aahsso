@@ -370,6 +370,81 @@ function purchaseGroups(lots) {
 }
 const STAGE_BADGE = { us: '<span class="badge acc">Waiting to ship</span>', transit: '<span class="badge info">Shipping</span>', warehouse: '<span class="badge ok">In stock</span>' };
 const STAGE_NAME = { us: 'Waiting to ship', transit: 'Shipping', warehouse: 'In stock' };
+/* ---------- the Buy list three ways: by purchase, by receipt (a purchase imported "all in one" still shows its
+ * receipts), or every item together as one list (all purchases as one) ---------- */
+const BUY_BY = [['purch', 'Purchases'], ['rcpt', 'Receipts'], ['items', 'All items']];
+const buyBy = () => (BUY_BY.some((x) => x[0] === K.ui.buyBy) ? K.ui.buyBy : 'purch');
+function buyBySeg(inline) { return '<div class="seg buy-by' + (inline ? '' : ' mb') + '" role="group" aria-label="List by"><span class="buy-by-l">List by</span>' + BUY_BY.map(([k, l]) => '<button type="button" class="' + (buyBy() === k ? 'on' : '') + '" data-a="buyBy" data-v="' + k + '" aria-pressed="' + (buyBy() === k) + '">' + l + '</button>').join('') + '</div>'; }
+A.buyBy = (el) => { K.ui.buyBy = el.dataset.v; try { localStorage.setItem('aahsso-buyby', K.ui.buyBy); } catch (e) { } render(true); };
+try { if (!K.ui.buyBy) K.ui.buyBy = localStorage.getItem('aahsso-buyby') || ''; } catch (e) { }
+function buyList(groups) { const b = buyBy(); return b === 'rcpt' ? receiptTable(groups) : b === 'items' ? itemsTable(groups) : purchaseTable(groups); }
+/** a line's own receipt inside its purchase: its seller, date and receipt no. */
+const rcptKey = (l) => /Added up from \d+ lines on \d+ receipts/.test(l.notes || '') ? '~multi' : [String(l.vendor || '').toLowerCase().trim(), l.purchaseDate || '', String(l.poNumber || '').trim()].join('|');
+const lotSum = (ls) => ({ sub: ls.reduce((a, l) => a + num(l.unitCost) * num(l.qty), 0), tax: ls.reduce((a, l) => a + num(l.unitTax) * num(l.qty), 0), units: ls.reduce((a, l) => a + num(l.qty), 0) });
+const itemsTxt = (lots) => { const m = new Map(); lots.forEach((l) => { const n = (byId('products', l.productId) || {}).name || '?'; m.set(n, (m.get(n) || 0) + num(l.qty)); }); return [...m].map(([n, q]) => n + ' ×' + q).join(', '); };
+function receiptTable(groups) {
+  const rows = [];
+  groups.forEach((g) => {
+    const m = new Map(); g.lots.forEach((l) => { const k = rcptKey(l); if (!m.has(k)) m.set(k, []); m.get(k).push(l); });
+    const n = m.size; let i = 0;
+    for (const [rk, ls] of m) { i++; const t = lotSum(ls); const multi = rk === '~multi'; rows.push(Object.assign({ g, rk, lots: ls, date: multi ? g.date : ls[0].purchaseDate || g.date, vendor: multi ? 'Several receipts (items added up)' : ls[0].vendor || g.vendor, po: ls[0].poNumber || '', part: n > 1 ? i + ' of ' + n : '', total: t.sub + t.tax, totalX: ls.reduce((a, l) => a + K.C.lotX[l.id].paidX * num(l.qty), 0) }, t)); }
+  });
+  rows.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  const oneCur = new Set(rows.map((r) => r.g.cur)).size === 1 ? (rows[0] || {}).g && rows[0].g.cur : null;
+  const curTotal = (f) => (rs) => oneCur ? money(dtSum(rs, f), oneCur) : '';
+  const st = isStore();
+  return dataTable({
+    id: 'buyRcpt', rows, noun: 'receipt', limit: 400,
+    empty: '<div class="big">🧾</div>No receipts here yet.',
+    rowAttr: (r) => ' data-a="openPurchase" data-k="' + esc(r.g.key) + '" data-r="' + esc(r.rk) + '"',
+    cols: [
+      { k: 'date', label: 'Date', core: true, v: (r) => r.date, html: (r) => dtDate(r.date) },
+      { k: 'vendor', label: st ? 'Supplier' : 'Seller', core: true, v: (r) => r.vendor || 'Seller not given' },
+      { k: 'po', label: 'Receipt no.', v: (r) => r.po },
+      { k: 'purch', label: 'Purchase', core: true, v: (r) => (r.g.txnId || r.g.vendor || '') + (r.part ? ' · receipt ' + r.part : ''), cls: 'mut' },
+      { k: 'items', label: 'Items', core: true, wrap: true, v: (r) => itemsTxt(r.lots) },
+      { k: 'lines', label: 'Lines', num: true, v: (r) => r.lots.length, total: (rs) => fmt(dtSum(rs, (r) => r.lots.length)) },
+      { k: 'units', label: 'Units', core: true, num: true, v: (r) => r.units, total: (rs) => fmt(dtSum(rs, (r) => r.units)) },
+      { k: 'subt', label: 'Before tax', money: true, v: (r) => r.sub, html: (r) => money(r.sub, r.g.cur), total: curTotal((r) => r.sub) },
+      { k: 'tax', label: 'Tax', money: true, v: (r) => r.tax || '', html: (r) => r.tax ? money(r.tax, r.g.cur) : dtNil, total: curTotal((r) => r.tax) },
+      { k: 'total', label: 'Total', core: true, money: true, cls: 'b', v: (r) => r.total, html: (r) => money(r.total, r.g.cur), total: curTotal((r) => r.total) },
+      st ? null : { k: 'totalx', label: 'Total (' + baseCode() + ')', money: true, v: (r) => Math.round(r.totalX), total: (rs) => fmt(dtSum(rs, (r) => r.totalX)) },
+      st ? null : { k: 'where', label: 'Where', core: true, v: (r) => [...new Set(r.lots.map((l) => K.C.lotX[l.id].stage))].map((s) => STAGE_NAME[s]).join(', '), html: (r) => [...new Set(r.lots.map((l) => K.C.lotX[l.id].stage))].map((s) => STAGE_BADGE[s] || '').join(' ') },
+    ],
+  });
+}
+/** every purchase line together, one row per item (all purchases as one): quantities added, average price */
+function itemsTable(groups) {
+  const m = new Map();
+  groups.forEach((g) => g.lots.forEach((l) => { const k = l.productId + '|' + (l.currency || 'USD'); if (!m.has(k)) m.set(k, { pid: l.productId, cur: l.currency || 'USD', lots: [], purch: new Set() }); const o = m.get(k); o.lots.push(l); o.purch.add(g.key); }));
+  const rows = [...m.values()].map((o) => { const p = byId('products', o.pid) || {}; const t = lotSum(o.lots); const dates = o.lots.map((l) => l.purchaseDate).filter(Boolean).sort();
+    return Object.assign(o, t, { name: p.name || '?', cat: [p.category, p.subcategory].filter(Boolean).join(' · '), total: t.sub + t.tax, avg: t.units ? t.sub / t.units : 0, first: dates[0] || '', last: dates[dates.length - 1] || '', totalX: o.lots.reduce((a, l) => a + K.C.lotX[l.id].paidX * num(l.qty), 0), sellers: [...new Set(o.lots.map((l) => l.vendor).filter(Boolean))] }); });
+  rows.sort((a, b) => a.name.localeCompare(b.name));
+  const oneCur = new Set(rows.map((r) => r.cur)).size === 1 ? (rows[0] || {}).cur : null;
+  const curTotal = (f) => (rs) => oneCur ? money(dtSum(rs, f), oneCur) : '';
+  const st = isStore();
+  const nP = groups.length;
+  return '<div class="hint mb">' + (nP === 1 ? '1 purchase' : 'All ' + fmt(nP) + ' purchases') + ' listed as one: each item once, with the quantities of every purchase added. Tap an item to see each time you bought it.</div>' + dataTable({
+    id: 'buyItems', rows, noun: 'item', limit: 500, footLabel: 'All purchases',
+    empty: '<div class="big">📦</div>No items here yet.',
+    rowAttr: (r) => ' data-a="itemHistory" data-id="' + esc(r.pid) + '"',
+    cols: [
+      { k: 'name', label: 'Item', core: true, wrap: true, v: (r) => r.name, html: (r) => '<b>' + esc(r.name) + '</b>' },
+      { k: 'cat', label: 'Category', core: true, v: (r) => r.cat, cls: 'mut' },
+      { k: 'units', label: 'Units', core: true, num: true, v: (r) => r.units, total: (rs) => fmt(dtSum(rs, (r) => r.units)) },
+      { k: 'avg', label: 'Avg price each', core: true, money: true, v: (r) => r.avg, html: (r) => money(r.avg, r.cur) },
+      { k: 'subt', label: 'Before tax', money: true, v: (r) => r.sub, html: (r) => money(r.sub, r.cur), total: curTotal((r) => r.sub) },
+      { k: 'tax', label: 'Tax', money: true, v: (r) => r.tax || '', html: (r) => r.tax ? money(r.tax, r.cur) : dtNil, total: curTotal((r) => r.tax) },
+      { k: 'total', label: 'Total', core: true, money: true, cls: 'b', v: (r) => r.total, html: (r) => money(r.total, r.cur), total: curTotal((r) => r.total) },
+      st ? null : { k: 'totalx', label: 'Total (' + baseCode() + ')', money: true, v: (r) => Math.round(r.totalX), total: (rs) => fmt(dtSum(rs, (r) => r.totalX)) },
+      { k: 'lines', label: 'Lines', num: true, v: (r) => r.lots.length, total: (rs) => fmt(dtSum(rs, (r) => r.lots.length)) },
+      { k: 'np', label: 'Purchases', core: true, num: true, v: (r) => r.purch.size },
+      { k: 'sellers', label: st ? 'Suppliers' : 'Sellers', v: (r) => r.sellers.join(', '), cls: 'mut' },
+      { k: 'last', label: 'Last bought', v: (r) => r.last, html: (r) => dtDate(r.last) },
+      st ? null : { k: 'where', label: 'Where', core: true, v: (r) => [...new Set(r.lots.map((l) => K.C.lotX[l.id].stage))].map((s) => STAGE_NAME[s]).join(', '), html: (r) => [...new Set(r.lots.map((l) => K.C.lotX[l.id].stage))].map((s) => STAGE_BADGE[s] || '').join(' ') },
+    ],
+  });
+}
 function purchaseTable(groups) {
   const today = todayStr();
   const pays = (g) => g.bill ? (g.bill.payments || []).filter((p) => num(p.amount) > 0) : [];
@@ -422,20 +497,26 @@ A.purchCollected = async (el) => {
 A.exportPurch = () => xlsxDownload('Purchases-' + todayStr() + '.xlsx', { Purchases: (K._buyGroups || []).map(purchaseRow), 'Purchase lines': (K._buyGroups || []).flatMap((g) => g.lots.map((l) => ({ 'Transaction ID': g.txnId, Date: l.purchaseDate, Store: l.vendor || '', 'Order no': l.poNumber || '', Item: (byId('products', l.productId) || {}).name || '', Currency: l.currency, 'Weight each (kg)': num(l.weightKg) || '', 'Price each': num(l.unitCost), Qty: num(l.qty), Total: Math.round(num(l.unitCost) * num(l.qty) * 100) / 100, 'Line Tax': Math.round(num(l.unitTax) * num(l.qty) * 100) / 100, 'Total with tax': Math.round((num(l.unitCost) + num(l.unitTax)) * num(l.qty) * 100) / 100, 'Regular price': num(l.regularPrice) || '', Condition: l.condition || 'New', Working: l.working || 'Working', Collected: l.collected === false ? 'No' : 'Yes', Shipment: shipName(l.shipmentId), Stage: STAGE_NAME[K.C.lotX[l.id].stage] }))) });
 /** One purchase: its lines (tap a line to edit it) and how it was paid. */
 A.openPurchase = (el) => {
-  const key = el.dataset.k;
+  const key = el.dataset.k; const rk0 = el.dataset.r || '';
   const g0 = purchaseGroups(K.raw.lots).find((x) => x.key === key); if (!g0) return;
   const sh = openSheet({ title: (g0.vendor || 'Purchase') + (g0.po ? ' · #' + g0.po : ''), wide: true, body: '' });
   // redrawn after a line is edited or deleted (refreshSheets), so figures stay correct
+  sh._rk = rk0; // opened from the Receipts list: that receipt's lines (the rest one tap away)
   sh._refresh = () => {
-  const g = purchaseGroups(K.raw.lots).find((x) => x.key === key); if (!g) return closeSheet();
+  const g0 = purchaseGroups(K.raw.lots).find((x) => x.key === key); if (!g0) return closeSheet();
+  const nR = new Set(g0.lots.map(rcptKey)).size; if (nR < 2) sh._rk = '';
+  const rLots = sh._rk ? g0.lots.filter((l) => rcptKey(l) === sh._rk) : null; if (rLots && !rLots.length) sh._rk = '';
+  const g = sh._rk ? Object.assign({}, g0, { lots: rLots }) : g0; // the table, moves and repeats: this receipt; the money boxes: the whole purchase
   const cur = (v) => money(v, g.cur);
+  const rBar = sh._rk ? (() => { const t = lotSum(rLots); return '<div class="alert info mb rp-ban">' + ic('buy', 'sm') + '<div class="grow"><b>Receipt: ' + esc(receiptOfLots(rLots)) + '</b><span class="sub">' + rLots.length + ' of ' + g0.lots.length + ' lines of this purchase · ' + fmt(t.units) + ' units · ' + cur(t.sub + t.tax) + ' with tax</span></div><button class="btn sm" data-a="purchAllLines">Show all ' + g0.lots.length + ' lines</button></div>'; })()
+    : nR > 1 ? '<div class="hint mb">' + nR + ' receipts in this purchase — <a href="#" data-a="purchByRcpt">see them one by one</a></div>' : '';
   sh._mv = can('containers') ? g.lots.filter(lotMovable).map((l) => l.id) : []; if (!sh._mv.length) sh._mv = null; // lines that can move along: waiting to ship → shipment → stock
   sh._sel = new Set([...(sh._sel || [])].filter((id) => sh._mv && sh._mv.includes(id)));
   setSheetBody(sh,
     '<div class="small muted mb">' + fmtDate(g.date) + (g.source && !isStore() ? ' · ' + esc(g.source) : '') + (g.first.vendorPhone ? ' · ' + esc(g.first.vendorPhone) : '') + (g.txnId ? ' · txn ' + esc(g.txnId) : '') + ' · collected from ' + (isStore() ? 'supplier' : 'seller') + ': <b>' + (g.atSeller ? (g.atSeller === g.lots.length ? 'No' : 'partly (' + (g.lots.length - g.atSeller) + ' of ' + g.lots.length + ' lines)') : 'Yes') + '</b></div>' +
     (g.atSeller ? '<div class="alert info mb row between"><span>Goods still at the ' + (isStore() ? 'supplier' : 'seller') + ' — pick them up later.</span><button class="btn sm pri" data-a="purchCollected" data-k="' + esc(g.key) + '">' + ic('check', 'sm') + 'Mark collected</button></div>' : '') +
-    '<div class="grid4 mb">' + kpi('Total', cur(g.total), g.tax ? 'incl. ' + cur(g.tax) + ' tax' : g.cur !== baseCode() ? F(g.totalX) : '') + kpi('Paid', g.bx ? cur(g.bx.paid) : '—', g.bx && g.bx.fees > 0 ? '+ ' + cur(g.bx.fees) + ' MoMo charges' : '') + kpi('Owed', g.bx ? cur(Math.max(0, g.bx.balance)) : '—') + kpi('Units', fmt(g.units), g.lots.length + ' line(s)') + '</div>' +
-    (can('purchases') ? rpBanner(g) : '') + pmBar(sh, g) +
+    '<div class="grid4 mb">' + kpi('Total', cur(g0.total), g0.tax ? 'incl. ' + cur(g0.tax) + ' tax' : g.cur !== baseCode() ? F(g0.totalX) : '') + kpi('Paid', g0.bx ? cur(g0.bx.paid) : '—', g0.bx && g0.bx.fees > 0 ? '+ ' + cur(g0.bx.fees) + ' MoMo charges' : '') + kpi('Owed', g0.bx ? cur(Math.max(0, g0.bx.balance)) : '—') + kpi('Units', fmt(g0.units), g0.lots.length + ' line(s)') + '</div>' +
+    rBar + (can('purchases') ? rpBanner(g0) : '') + pmBar(sh, g) +
     '<div class="card tw mb"><table class="t sales"><thead><tr>' + (sh._mv ? '<th class="pm-tk"><input type="checkbox" id="pmAll" aria-label="Select all lines"' + (sh._mv.every((id) => sh._sel.has(id)) ? ' checked' : '') + '></th>' : '') + '<th>Item</th><th class="r">Qty</th>' + (isStore() ? '' : '<th class="r">Weight</th>') + '<th class="r">Price paid</th><th class="r">Tax share</th><th class="r">Line total</th><th>Where</th></tr></thead><tbody>' +
     g.lots.map((l) => { const p = byId('products', l.productId) || { name: '?' }; const sv = num(l.regularPrice) > num(l.unitCost) ? Math.round((1 - num(l.unitCost) / num(l.regularPrice)) * 100) : 0; return '<tr data-a="editLot" data-id="' + l.id + '">' + (sh._mv ? '<td class="pm-tk">' + (sh._mv.includes(l.id) ? '<input type="checkbox" data-pm="' + l.id + '" aria-label="Select ' + esc(p.name) + '"' + (sh._sel.has(l.id) ? ' checked' : '') + '>' : '') + '</td>' : '') + '<td class="wrap">' + esc(p.name) + '<span class="sub">' + esc([l.condition || p.condition || 'New', isStore() ? '' : l.working || 'Working', l.collected === false ? 'at ' + (isStore() ? 'supplier' : 'seller') : '', l.expiry ? 'exp ' + fmtDate(l.expiry) : '', l.reservedFor ? 'for ' + custName(l.reservedFor) : ''].filter(Boolean).join(' · ')) + '</span></td><td class="r">' + fmt(l.qty) + '</td>' + (isStore() ? '' : '<td class="r">' + (num(l.weightKg) ? fmtKg(num(l.weightKg) * num(l.qty)) : '<span class="faint">—</span>') + '</td>') + '<td class="r money">' + cur(l.unitCost) + '</td><td class="r money">' + (num(l.unitTax) ? cur(num(l.unitTax) * num(l.qty)) : '<span class="faint">—</span>') + (sv ? '<span class="sub">−' + sv + '% vs shelf</span>' : '') + '</td><td class="r money b">' + cur((num(l.unitCost) + num(l.unitTax)) * num(l.qty)) + '</td><td class="st">' + lotStageBadge(l) + '<span class="sub">' + esc(shipName(l.shipmentId)) + '</span>' + (sh._mv && sh._mv.includes(l.id) ? '<button class="btn sm pm-one" data-a="pmMove1" data-id="' + l.id + '">' + ic('chev', 'sm') + 'Move</button>' : '') + '</td></tr>'; }).join('') +
     '</tbody></table></div>' +
@@ -443,6 +524,9 @@ A.openPurchase = (el) => {
   };
   sh._refresh(); pmWire(sh);
 };
+const receiptOfLots = (ls) => rcptKey(ls[0]) === '~multi' ? 'several receipts (items added up)' : [ls[0].vendor || 'Seller not given', ls[0].purchaseDate ? fmtDate(ls[0].purchaseDate) : '', ls[0].poNumber ? 'receipt ' + ls[0].poNumber : ''].filter(Boolean).join(' · ');
+A.purchAllLines = (el) => { const sh = el.closest('.scrim'); sh._rk = ''; sh._sel = new Set(); sh._refresh(); };
+A.purchByRcpt = (el) => { while (K.sheets.length) closeSheet(); K.ui.buyBy = 'rcpt'; try { localStorage.setItem('aahsso-buyby', 'rcpt'); } catch (e) { } if (K.route !== 'buy') location.hash = 'buy'; render(true); };
 /* ---------- repeated lines: the same item on several lines of one purchase → one line ----------
  * Same item = same product, condition, state, expiry, where it is (shipment / stock / location), collected and
  * reserved-for. Quantities are added; the money stays exactly the same (price each and tax each = weighted averages).
