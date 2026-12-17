@@ -724,15 +724,60 @@ async function puLoad(sh, lines, from) {
     const key = (g) => String(g[0].vendor).toLowerCase().trim() + '|' + g[0].purchaseDate;
     const same = groups.every((g) => key(g) === key(groups[0])); // one seller and one date: they can be one purchase
     const tot = groups.flat(); const sum = tot.reduce((a, l) => a + num(l.unitCost) * num(l.qty), 0);
-    const box = openSheet({ title: 'This file has ' + groups.length + ' receipts', body: '<p class="small"><b>One purchase per receipt</b> (recommended): each receipt is saved with its own seller, date, payment and tax, one after the other.<br><b>All in one purchase</b>: one purchase and one payment for the whole file' + (same ? '.' : ' — each line keeps its own receipt\'s seller, date and tax.') + '</p><div class="tiny muted mb">' + tot.length + ' lines · ' + fmt(tot.reduce((a, l) => a + num(l.qty), 0)) + ' items · ' + money(sum, (tot[0] || {}).currency || 'USD') + ' before tax</div><div class="card list">' + groups.map((g, i) => '<div class="li" style="cursor:default"><div class="grow"><b>' + (i + 1) + ' · ' + esc(receiptLabel(g)) + '</b><div class="tiny muted">' + g.length + ' line' + (g.length === 1 ? '' : 's') + ' · ' + fmt(g.reduce((a, l) => a + num(l.qty), 0)) + ' items</div></div></div>').join('') + '</div>',
+    const nAll = combineLines(tot).length, nEach = groups.reduce((a, g) => a + combineLines(g).length, 0);
+    const box = openSheet({ title: 'This file has ' + groups.length + ' receipts', body: '<p class="small"><b>One purchase per receipt</b> (recommended): each receipt is saved with its own seller, date, payment and tax, one after the other.<br><b>All in one purchase</b>: one purchase and one payment for the whole file' + (same ? '.' : ' — each line keeps its own receipt\'s seller, date and tax.') + '</p><div class="tiny muted mb">' + tot.length + ' lines · ' + fmt(tot.reduce((a, l) => a + num(l.qty), 0)) + ' items · ' + money(sum, (tot[0] || {}).currency || 'USD') + ' before tax</div>' +
+      (nAll < tot.length ? '<label class="toggle ri-merge mb"><input type="checkbox" id="riMerge" checked><span><b>Add up the same items</b> — the same product on several lines becomes one line with the quantities added (the money stays exactly the same).<span class="sub">All in one purchase: <b>' + tot.length + ' lines → ' + nAll + '</b> · One purchase per receipt: <b>' + tot.length + ' → ' + nEach + '</b> (each purchase is added up on its own)</span></span></label>' : '') +
+      '<div class="card list">' + groups.map((g, i) => '<div class="li" style="cursor:default"><div class="grow"><b>' + esc(receiptLabel(g)) + '</b><div class="tiny muted">' + g.length + ' line' + (g.length === 1 ? '' : 's') + ' · ' + fmt(g.reduce((a, l) => a + num(l.qty), 0)) + ' items</div></div></div>').join('') + '</div>',
       foot: '<button class="btn" id="riAll">All in one purchase</button><button class="btn pri grow" id="riOne">One purchase per receipt</button>' });
     const pick = await new Promise((ok) => { $('#riOne', box).onclick = () => ok('one'); $('#riAll', box).onclick = () => ok('all'); box._onClose = () => ok(null); });
+    const merge = !$('#riMerge', box) || $('#riMerge', box).checked;
     if (K.sheets.includes(box)) { box._onClose = null; closeSheet(); }
     if (!pick) return;
-    if (pick === 'one') { puqSet({ groups, total: groups.length, done: 0 }); return puqOpen(sh); }
-    return puFill(sh, lines, groups.length + ' receipts in one purchase · ', { mixed: groups.length });
+    if (pick === 'one') { const gs = merge ? groups.map((g) => combineLines(g)) : groups; puqSet({ groups: gs, total: gs.length, done: 0 }); return puqOpen(sh); }
+    const all = merge ? combineLines(lines) : lines;
+    return puFill(sh, all, groups.length + ' receipts in one purchase · ' + (all.length < lines.length ? lines.length - all.length + ' repeated lines added together · ' : ''), { mixed: groups.length });
   }
-  puFill(sh, lines, from);
+  const one = combineLines(lines); // one receipt: the same item twice is one line
+  puFill(sh, one, (from || '') + (one.length < lines.length ? lines.length - one.length + ' repeated line' + (lines.length - one.length === 1 ? '' : 's') + ' added together · ' : ''));
+}
+/* ---------- the same item on several lines → one line ----------
+ * Same item = same name (case and spaces aside), condition, pack size and unit. The quantities are added; the money
+ * stays exactly the same: price each = the lines' cost ÷ all their units (a weighted average, to the millionth), the
+ * tax = the lines' tax added up (to the cent). Where each part came from is kept in the line's notes. The same name
+ * with another pack size stays a line of its own, marked ⚠ to check. Lines without a price are left as they are. */
+function combineLines(src) {
+  const norm = (t) => String(t || '').toLowerCase().replace(/\s+/g, ' ').trim();
+  const lines = src.map((l) => Object.assign({}, l));
+  const key = (l) => [norm(l.name), l.condition || 'New', Math.max(1, Math.floor(num(l.packOf) || 1)), norm(l.unit), l.currency || ''].join('|');
+  const m = new Map(); lines.forEach((l) => { const k = String(l.unitCost).trim() === '' ? 'np|' + Math.random() : key(l); if (!m.has(k)) m.set(k, []); m.get(k).push(l); });
+  const packs = new Map(); lines.forEach((l) => { const n = norm(l.name); if (!packs.has(n)) packs.set(n, new Set()); packs.get(n).add(Math.max(1, Math.floor(num(l.packOf) || 1))); });
+  const r2 = (v) => Math.round(v * 100) / 100; const out = [];
+  const addCk = (l, t) => { if (!String(l.check || '').includes(t)) l.check = [l.check, t].filter(Boolean).join('; '); };
+  for (const g of m.values()) {
+    if (packs.get(norm(g[0].name)).size > 1) g.forEach((l) => addCk(l, 'CHECK [Pack Of]: the same item is also in the file with another Pack Of'));
+    if (g.length === 1) { out.push(g[0]); continue; }
+    const f = g[0]; const q = g.reduce((a, l) => a + num(l.qty), 0); const V = g.reduce((a, l) => a + num(l.unitCost) * num(l.qty), 0);
+    const anyTax = g.some((l) => l.taxFix != null || String(l.taxPct ?? '') !== '');
+    const T = g.reduce((a, l) => a + (l.taxFix != null ? num(l.taxFix) : Math.round(num(l.unitCost) * num(l.qty) * num(l.taxPct)) / 100), 0);
+    const same = (k) => g.every((l) => String(l[k] ?? '') === String(f[k] ?? ''));
+    const first = (k) => (g.find((l) => String(l[k] ?? '').trim() !== '') || f)[k];
+    const rp = g.filter((l) => num(l.regularPrice) > 0); const rq = rp.reduce((a, l) => a + num(l.qty), 0);
+    const dates = g.map((l) => l.purchaseDate).filter(Boolean).sort(); const exps = g.map((l) => l.expiry).filter(Boolean).sort();
+    const recs = [...new Set(g.map((l) => receiptLabel([l])))];
+    const c = Object.assign({}, f, {
+      qty: q, unitCost: String(Math.round(V / q * 1e6) / 1e6), _lineV: V, total: '',
+      taxPct: anyTax ? String(V ? Math.round(T / V * 1e8) / 1e6 : 0) : '', taxFix: anyTax ? r2(T) : null,
+      regularPrice: rq ? r2(rp.reduce((a, l) => a + num(l.regularPrice) * num(l.qty), 0) / rq) : '',
+      vendor: same('vendor') ? f.vendor : '', purchaseDate: dates.length ? dates[dates.length - 1] : f.purchaseDate, poNumber: same('poNumber') ? f.poNumber : '',
+      expiry: exps[0] || '', barcode: first('barcode'), category: first('category'), subcategory: first('subcategory'), brand: first('brand'), model: first('model'), weight: first('weight'),
+      check: [...new Set(g.flatMap((l) => String(l.check || '').split('; ')).filter(Boolean))].join('; '),
+      notes: [...new Set(g.map((l) => String(l.notes || '').trim()).filter(Boolean))].concat(['Added up from ' + g.length + ' lines: ' + g.map((l) => [l.vendor, l.purchaseDate ? fmtDate(l.purchaseDate) : ''].filter(Boolean).join(' ') + ' ×' + fmt(num(l.qty)) + ' at ' + num(l.unitCost)).join('; ')]).join('; '),
+      _label: (recs.length === 1 ? recs[0] : recs.length + ' receipts') + ' · ' + g.length + ' lines added up', _combined: g.length,
+    });
+    if (!same('receiptKey')) { delete c.receiptKey; delete c.receiptTax; }
+    out.push(c);
+  }
+  return out;
 }
 /** categories (and subcategories) from the sheet that the business does not have yet: added to its list */
 function puAddCats(lines) {
@@ -876,7 +921,7 @@ function puFill(sh, lines, intro, opts) {
   const rates = [...new Set(lines.map((l) => l.taxPct).filter((t) => t !== ''))];
   const perLine = rates.length > 1 || (mixed && rates.length > 0); // different rates on different lines (or receipts): each line keeps its own
   if (!perLine && rates.length && num(rates[0]) > 0 && !$('#puTax', sh).value) { if (sh._taxMode !== 'pct') A.puTaxMode($('#puTaxMode [data-v=pct]', sh)); $('#puTax', sh).value = rates[0]; } // a rate from the file
-  sh._rows = sh._rows.filter((r) => r.name.trim()).concat(lines.map((l) => puRow({ taxFix: perLine && l.taxFix != null ? l.taxFix : null, fixKey: perLine && l.taxFix != null ? [l.qty, num(l.unitCost), l.taxPct || '0'].join('|') : '', src: mixed ? { vendor: l.vendor || '', purchaseDate: l.purchaseDate || '', poNumber: l.poNumber || '', label: receiptLabel([l]) } : null, name: l.name, brand: l.brand, model: l.model, taxPct: perLine ? l.taxPct || '0' : '', check: l.check, category: l.category, subcategory: l.subcategory, qty: String(l.qty), unitCost: l.unitCost === '' ? '' : String(num(l.unitCost)), condition: l.condition, regularPrice: l.regularPrice === '' ? '' : String(l.regularPrice), weight: l.weight === '' ? '' : String(l.weight), packOf: String(l.packOf), expiry: l.expiry, barcode: l.barcode, notes: l.notes, unit: l.unit, size: l.size, sizeUnit: l.sizeUnit })));
+  sh._rows = sh._rows.filter((r) => r.name.trim()).concat(lines.map((l) => puRow({ taxFix: perLine && l.taxFix != null ? l.taxFix : null, fixKey: perLine && l.taxFix != null ? [l.qty, num(l.unitCost), l.taxPct || '0'].join('|') : '', src: mixed ? { vendor: l.vendor || '', purchaseDate: l.purchaseDate || '', poNumber: l.poNumber || '', label: l._label || receiptLabel([l]) } : null, name: l.name, brand: l.brand, model: l.model, taxPct: perLine ? l.taxPct || '0' : '', check: l.check, category: l.category, subcategory: l.subcategory, qty: String(l.qty), unitCost: l.unitCost === '' ? '' : String(num(l.unitCost)), condition: l.condition, regularPrice: l.regularPrice === '' ? '' : String(l.regularPrice), weight: l.weight === '' ? '' : String(l.weight), packOf: String(l.packOf), expiry: l.expiry, barcode: l.barcode, notes: l.notes, unit: l.unit, size: l.size, sizeUnit: l.sizeUnit })));
   sh._draw();
   const noPrice = lines.filter((l) => l.unitCost === '').length;
   const checks = lines.filter((l) => l.check).length;
