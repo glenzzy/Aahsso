@@ -128,19 +128,24 @@ class RestStore {
   }
   async _flushRefresh() {
     const cols = [...(this._want || [])]; this._want = new Set(); if (!cols.length) return;
+    // answers can come back out of order: a collection takes only the answer to its latest request (an older one would undo newer changes)
+    const seq = (this._seq = (this._seq || 0) + 1); this._last = this._last || {}; cols.forEach((c) => (this._last[c] = seq));
     try {
       const r = await this.req('GET', '/api/data?cols=' + cols.join(','));
-      cols.forEach((c) => (this.subs[c] || []).forEach((cb) => cb((r.cols || {})[c] || [])));
+      cols.forEach((c) => { if (this._last[c] !== seq) return; (this.subs[c] || []).forEach((cb) => cb((r.cols || {})[c] || [])); });
     } catch (e) {
       if (/not found|unknown|which collections/i.test(e.message || '')) return cols.forEach((c) => this._refreshOne(c)); // an older server: one by one
       (this.errs || []).forEach((f) => f(e));
     }
   }
   async _refreshOne(col) {
-    try { const r = await this.req('GET', '/api/data/' + col); (this.subs[col] || []).forEach((cb) => cb(r.docs)); }
+    const seq = (this._seq = (this._seq || 0) + 1); this._last = this._last || {}; this._last[col] = seq;
+    try { const r = await this.req('GET', '/api/data/' + col); if (this._last[col] !== seq) return; (this.subs[col] || []).forEach((cb) => cb(r.docs)); }
     catch (e) { (this.errs || []).forEach((f) => f(e)); }
   }
   subscribe(col, cb, onErr) { (this.subs[col] = this.subs[col] || []).push(cb); if (onErr) (this.errs = this.errs || []).push(onErr); this._refresh(col); return () => { }; }
+  /** fetch these collections now and wait for them (after many changes at once, to show exactly what the server has) */
+  async refreshNow(cols) { cols = cols.filter((c) => this.subs[c]); if (!cols.length) return; clearTimeout(this._tq); cols.forEach((c) => (this._want = this._want || new Set()).add(c)); await this._flushRefresh(); }
   async put(col, id, data) { const body = JSON.parse(JSON.stringify(data)); delete body.id; await this.req('PUT', '/api/data/' + col + '/' + encodeURIComponent(id), body); this._refresh(col); }
   async del(col, id) { await this.req('DELETE', '/api/data/' + col + '/' + encodeURIComponent(id)); this._refresh(col); }
   async uploadImage(blob, purpose) { const r = await this.req('POST', '/api/images' + (purpose ? '?for=' + encodeURIComponent(purpose) : ''), blob, true); return r.id; }

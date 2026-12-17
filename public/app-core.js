@@ -272,8 +272,11 @@ async function flushOutbox() {
 setInterval(flushOutbox, 15000);
 window.addEventListener('online', () => setTimeout(flushOutbox, 500));
 /** Overlay not-yet-synced writes on top of data arriving from the server. */
+/* changes being sent right now: a download from the server that started before they arrived must not undo them on screen */
+const INFLIGHT = new Map(); // 'col|id' → { col, id, data|null, n }
+function inflight(col, id, data) { const k = col + '|' + id; const o = INFLIGHT.get(k) || { col, id, n: 0 }; o.data = data; o.n++; INFLIGHT.set(k, o); return () => { if (--o.n <= 0) INFLIGHT.delete(k); }; }
 function applyOutbox(col, docs) {
-  const mine = K.outbox.filter((o) => o.col === col); if (!mine.length) return docs;
+  const mine = K.outbox.filter((o) => o.col === col).concat([...INFLIGHT.values()].filter((o) => o.col === col)); if (!mine.length) return docs;
   const m = new Map(docs.map((d) => [d.id, d]));
   mine.forEach((o) => { if (o.data) m.set(o.id, Object.assign({ id: o.id }, o.data)); else m.delete(o.id); });
   return Array.from(m.values());
@@ -288,8 +291,10 @@ async function save(col, obj) {
   const copy = JSON.parse(JSON.stringify(obj));
   const after = () => { if (col === 'products' && typeof syncMenuPrices === 'function' && (!prevCopy || prevCopy.priceMax !== obj.priceMax || JSON.stringify(prevCopy.packs || []) !== JSON.stringify(obj.packs || []))) syncMenuPrices(obj); }; // one selling price everywhere
   if (K.outbox.length || navigator.onLine === false) { enqueue(col, obj.id, copy); flushOutbox(); cacheSoon(); logIt(true); after(); return true; }
-  try { await putWithApprovals(col, obj, copy); cacheSoon(); logIt(); after(); return true; }
+  const done = col === 'settings' ? () => {} : inflight(col, obj.id, copy);
+  try { await putWithApprovals(col, obj, copy); done(); cacheSoon(); logIt(); after(); return true; }
   catch (e) {
+    done();
     if (e && e.code === 'not_approved') { if (K.store._refresh) K.store._refresh(col); toast('Not saved — no manager approved it', true); return false; }
     if (isNetErr(e)) { enqueue(col, obj.id, copy); toast('Saved on this phone — will sync when the network is back'); cacheSoon(); logIt(true); return true; }
     console.error(e);
@@ -340,8 +345,9 @@ async function remove(col, id) {
   const prev = (K.raw[col] || []).find((x) => x.id === id); if (prev) logActivity(col, JSON.parse(JSON.stringify(prev)), null);
   K.raw[col] = K.raw[col].filter((x) => x.id !== id); recompute();
   if (K.outbox.length || navigator.onLine === false) { enqueue(col, id, null); flushOutbox(); return true; }
-  try { await withTimeout(K.store.del(col, id), 12000); return true; }
-  catch (e) { if (isNetErr(e)) { enqueue(col, id, null); return true; } toast('Could not delete: ' + (e.message || e.code), true); return false; }
+  const done = inflight(col, id, null);
+  try { await withTimeout(K.store.del(col, id), 12000); done(); return true; }
+  catch (e) { done(); if (isNetErr(e)) { enqueue(col, id, null); return true; } toast('Could not delete: ' + (e.message || e.code), true); return false; }
 }
 /* cached copy of the data so the app opens instantly and keeps working when the connection drops */
 const CACHE_KEY = () => 'aahsso-cache-' + (K.info.mode || '') + '-' + ((K.info.tenant && K.info.tenant.id) || '') + '-' + (K.me.id || '');

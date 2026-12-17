@@ -46,7 +46,7 @@ VIEWS.buy = {
       return '<div class="kpis mb2">' + kpi('Bought this month', F(spent), nMonth + ' purchase' + (nMonth === 1 ? '' : 's') + (tax ? ' · tax ' + fmt(tax) : '')) + kpi('Owed to suppliers', F(owed), 'unpaid or part paid') + '</div>' +
         puqBanner() + '<div class="toolbar mb"><button class="btn pri" data-a="newPurchase">' + ic('plus') + 'New purchase</button>' + (K.info && K.info.receiptScan && has('receiptScan') ? '<button class="btn" data-a="scanPurchase">' + ic('cam') + 'Scan a receipt</button>' : '') + (typeof isResto === 'function' && isResto() ? '<button class="btn" data-a="buyDrinks">' + ic('glass') + 'Buy drinks</button>' + (typeof hasStation === 'function' && hasStation('kitchen') ? '<button class="btn" data-a="buyIngredients">' + ic('chef') + 'Buy ingredients</button>' : '') : '') +
           '<div class="search grow">' + ic('search') + '<input class="inp" placeholder="Search supplier, item, receipt or txn ID" value="' + esc(K.ui.buyQ || '') + '" data-c="buyQ"></div>' +
-          (can('export') ? '<button class="btn ghost" data-a="exportPurch" title="Download as Excel">' + ic('dl') + 'Excel</button>' : '') + '</div>' +
+          (can('purchases') ? '<button class="btn ghost" data-a="rpScan" title="Find items on more than one line and purchases entered twice">' + ic('check') + 'Check for repeats</button>' : '') + (can('export') ? '<button class="btn ghost" data-a="exportPurch" title="Download as Excel">' + ic('dl') + 'Excel</button>' : '') + '</div>' +
         purchaseTable(groups);
     }
     return '' +
@@ -54,7 +54,7 @@ VIEWS.buy = {
         '<div class="card kpi"><div class="l">Waiting to ship</div><div class="v">' + fmt(waitU) + ' <span class="hint">units</span></div><div class="s">' + (waitU && can('containers') ? '<a href="#ship">Put them in a shipment →</a>' : 'bought, not shipped yet') + '</div></div></div>' +
       puqBanner() + '<div class="toolbar mb"><button class="btn pri" data-a="newPurchase">' + ic('plus') + 'New purchase</button>' + (K.info && K.info.receiptScan && has('receiptScan') ? '<button class="btn" data-a="scanPurchase">' + ic('cam') + 'Scan a receipt</button>' : '') +
         '<div class="search grow">' + ic('search') + '<input class="inp" placeholder="Search seller, item, receipt or txn ID" value="' + esc(K.ui.buyQ || '') + '" data-c="buyQ"></div>' +
-        (can('export') ? '<button class="btn ghost" data-a="exportPurch" title="Download as Excel">' + ic('dl') + 'Excel</button>' : '') + '</div>' +
+        (can('purchases') ? '<button class="btn ghost" data-a="rpScan" title="Find items on more than one line and purchases entered twice">' + ic('check') + 'Check for repeats</button>' : '') + (can('export') ? '<button class="btn ghost" data-a="exportPurch" title="Download as Excel">' + ic('dl') + 'Excel</button>' : '') + '</div>' +
       '<div class="chips mb">' + [['all', 'All'], ['us', 'Waiting to ship'], ['transit', 'Shipping'], ['warehouse', 'In stock']].map(([k, l]) => '<button class="chip' + (f === k ? ' on' : '') + '" data-a="buyF" data-v="' + k + '">' + l + '</button>').join('') + '</div>' +
       purchaseTable(groups);
   },

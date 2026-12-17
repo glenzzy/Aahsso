@@ -3322,3 +3322,7 @@ td.cm-exs{display:table-cell}
 .toggle.ri-merge{display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--brandSoft);font-size:13px}
 .toggle.ri-merge input{margin-top:3px;flex:none}
 .toggle.ri-merge .sub{display:block;margin-top:4px;font-size:12px;color:var(--ink2)}
+
+.rp-ban{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.rp-ban .sub{display:block;font-size:12px;font-weight:400;margin-top:2px}
+.rp-ban .btn{flex:none}

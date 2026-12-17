@@ -435,7 +435,7 @@ A.openPurchase = (el) => {
     '<div class="small muted mb">' + fmtDate(g.date) + (g.source && !isStore() ? ' · ' + esc(g.source) : '') + (g.first.vendorPhone ? ' · ' + esc(g.first.vendorPhone) : '') + (g.txnId ? ' · txn ' + esc(g.txnId) : '') + ' · collected from ' + (isStore() ? 'supplier' : 'seller') + ': <b>' + (g.atSeller ? (g.atSeller === g.lots.length ? 'No' : 'partly (' + (g.lots.length - g.atSeller) + ' of ' + g.lots.length + ' lines)') : 'Yes') + '</b></div>' +
     (g.atSeller ? '<div class="alert info mb row between"><span>Goods still at the ' + (isStore() ? 'supplier' : 'seller') + ' — pick them up later.</span><button class="btn sm pri" data-a="purchCollected" data-k="' + esc(g.key) + '">' + ic('check', 'sm') + 'Mark collected</button></div>' : '') +
     '<div class="grid4 mb">' + kpi('Total', cur(g.total), g.tax ? 'incl. ' + cur(g.tax) + ' tax' : g.cur !== baseCode() ? F(g.totalX) : '') + kpi('Paid', g.bx ? cur(g.bx.paid) : '—', g.bx && g.bx.fees > 0 ? '+ ' + cur(g.bx.fees) + ' MoMo charges' : '') + kpi('Owed', g.bx ? cur(Math.max(0, g.bx.balance)) : '—') + kpi('Units', fmt(g.units), g.lots.length + ' line(s)') + '</div>' +
-    pmBar(sh, g) +
+    (can('purchases') ? rpBanner(g) : '') + pmBar(sh, g) +
     '<div class="card tw mb"><table class="t sales"><thead><tr>' + (sh._mv ? '<th class="pm-tk"><input type="checkbox" id="pmAll" aria-label="Select all lines"' + (sh._mv.every((id) => sh._sel.has(id)) ? ' checked' : '') + '></th>' : '') + '<th>Item</th><th class="r">Qty</th>' + (isStore() ? '' : '<th class="r">Weight</th>') + '<th class="r">Price paid</th><th class="r">Tax share</th><th class="r">Line total</th><th>Where</th></tr></thead><tbody>' +
     g.lots.map((l) => { const p = byId('products', l.productId) || { name: '?' }; const sv = num(l.regularPrice) > num(l.unitCost) ? Math.round((1 - num(l.unitCost) / num(l.regularPrice)) * 100) : 0; return '<tr data-a="editLot" data-id="' + l.id + '">' + (sh._mv ? '<td class="pm-tk">' + (sh._mv.includes(l.id) ? '<input type="checkbox" data-pm="' + l.id + '" aria-label="Select ' + esc(p.name) + '"' + (sh._sel.has(l.id) ? ' checked' : '') + '>' : '') + '</td>' : '') + '<td class="wrap">' + esc(p.name) + '<span class="sub">' + esc([l.condition || p.condition || 'New', isStore() ? '' : l.working || 'Working', l.collected === false ? 'at ' + (isStore() ? 'supplier' : 'seller') : '', l.expiry ? 'exp ' + fmtDate(l.expiry) : '', l.reservedFor ? 'for ' + custName(l.reservedFor) : ''].filter(Boolean).join(' · ')) + '</span></td><td class="r">' + fmt(l.qty) + '</td>' + (isStore() ? '' : '<td class="r">' + (num(l.weightKg) ? fmtKg(num(l.weightKg) * num(l.qty)) : '<span class="faint">—</span>') + '</td>') + '<td class="r money">' + cur(l.unitCost) + '</td><td class="r money">' + (num(l.unitTax) ? cur(num(l.unitTax) * num(l.qty)) : '<span class="faint">—</span>') + (sv ? '<span class="sub">−' + sv + '% vs shelf</span>' : '') + '</td><td class="r money b">' + cur((num(l.unitCost) + num(l.unitTax)) * num(l.qty)) + '</td><td class="st">' + lotStageBadge(l) + '<span class="sub">' + esc(shipName(l.shipmentId)) + '</span>' + (sh._mv && sh._mv.includes(l.id) ? '<button class="btn sm pm-one" data-a="pmMove1" data-id="' + l.id + '">' + ic('chev', 'sm') + 'Move</button>' : '') + '</td></tr>'; }).join('') +
     '</tbody></table></div>' +
@@ -443,6 +443,104 @@ A.openPurchase = (el) => {
   };
   sh._refresh(); pmWire(sh);
 };
+/* ---------- repeated lines: the same item on several lines of one purchase → one line ----------
+ * Same item = same product, condition, state, expiry, where it is (shipment / stock / location), collected and
+ * reserved-for. Quantities are added; the money stays exactly the same (price each and tax each = weighted averages).
+ * A line already used by a sale, transfer, count or loss is never touched (those point to the line itself). */
+function lotRefs() { const s = JSON.stringify(Object.entries(K.raw).filter(([k]) => k !== 'lots' && k !== 'products' && k !== 'settings').map(([, v]) => v)); return (id) => s.includes('"' + id + '"'); }
+function lotRepeats(lots, used) {
+  used = used || lotRefs();
+  const free = (l) => { const x = K.C.lotX[l.id] || {}; return !num(x.sold) && !num(x.out) && !num(x.adj) && !used(l.id); };
+  const key = (l) => [l.productId, l.condition || 'New', l.working || '', l.expiry || '', l.shipmentId || '', l.inWarehouse ? 1 : 0, l.locationId || '', l.collected === false ? 0 : 1, l.reservedFor || '', l.currency || 'USD'].join('|');
+  const m = new Map(); let held = 0; const odd = [];
+  lots.forEach((l) => { const k = key(l); if (!m.has(k)) m.set(k, []); m.get(k).push(l); });
+  const out = [];
+  for (const g of m.values()) {
+    if (g.length < 2) continue; const f = g.filter(free); held += g.length - f.length; if (f.length < 2) continue;
+    const c = f.map((l) => num(l.unitCost)).filter((v) => v > 0); // a price each 3× another: most likely a wrong pack size — checked by a person, not averaged
+    if (c.length && Math.max(...c) > 3 * Math.min(...c)) { odd.push(f); continue; }
+    out.push(f);
+  }
+  return { groups: out, held, odd };
+}
+async function mergeLots(g) {
+  const r = (v, d) => Math.round(v * 10 ** d) / 10 ** d;
+  const q = g.reduce((a, l) => a + num(l.qty), 0); if (!(q > 0)) return false;
+  const V = g.reduce((a, l) => a + num(l.unitCost) * num(l.qty), 0), T = g.reduce((a, l) => a + num(l.unitTax) * num(l.qty), 0);
+  const rp = g.filter((l) => num(l.regularPrice) > 0), rq = rp.reduce((a, l) => a + num(l.qty), 0);
+  const same = (k) => g.every((l) => String(l[k] ?? '') === String(g[0][k] ?? ''));
+  const keep = Object.assign({}, g[0], {
+    qty: q, unitCost: r(V / q, 6), unitTax: r(T / q, 8),
+    regularPrice: rq ? r(rp.reduce((a, l) => a + num(l.regularPrice) * num(l.qty), 0) / rq, 2) : g[0].regularPrice,
+    weightKg: g.find((l) => num(l.weightKg)) ? num(g.find((l) => num(l.weightKg)).weightKg) : g[0].weightKg,
+    recvMissing: g.reduce((a, l) => a + num(l.recvMissing), 0) || undefined, recvDamaged: g.reduce((a, l) => a + num(l.recvDamaged), 0) || undefined,
+    poNumber: same('poNumber') ? g[0].poNumber : g[0].poNumber, barcode: g[0].barcode,
+    notes: [...new Set(g.map((l) => String(l.notes || '').trim()).filter(Boolean))].concat(['Added up from ' + g.length + ' lines: ' + g.map((l) => [l.vendor, l.purchaseDate ? fmtDate(l.purchaseDate) : ''].filter(Boolean).join(' ') + ' ×' + fmt(num(l.qty)) + ' at ' + num(l.unitCost)).join('; ')]).join('; '),
+  });
+  ['recvMissing', 'recvDamaged'].forEach((k) => { if (keep[k] === undefined) delete keep[k]; });
+  if (!(await save('lots', keep))) return false; // the kept line first: if that fails, nothing is lost
+  for (const l of g.slice(1)) await remove('lots', l.id);
+  return true;
+}
+async function combineGroups(groups) {
+  let ok = 0, bad = 0; K._bulk = (K._bulk || 0) + 1;
+  try { for (const g of groups) { if (await mergeLots(g)) ok++; else bad++; } } finally { K._bulk--; if (!K._bulk) recompute(); }
+  try { if (K.store.refreshNow && !K.outbox.length) { await K.store.refreshNow(['lots']); recompute(); } } catch (e) { /* offline: the phone's own copy is shown */ }
+  refreshSheets(); scheduleRender(); return { ok, bad };
+}
+function rpBanner(g) {
+  const r = lotRepeats(g.lots);
+  const oddTxt = r.odd.length ? '<div class="alert mb rp-ban">' + ic('alert', 'sm') + '<div class="grow"><b>Not combined: ' + r.odd.map((x) => esc((byId('products', x[0].productId) || {}).name || '?')).join(', ') + '</b><span class="sub">The same item at very different prices each (' + r.odd.map((x) => x.map((l) => money(l.unitCost, g.cur)).join(' / ')).join('; ') + ') — usually a wrong pack size. Tap the line to correct it.</span></div></div>' : '';
+  if (!r.groups.length) return oddTxt;
+  const n = r.groups.length, lines = r.groups.reduce((a, x) => a + x.length, 0);
+  return '<div class="alert warn mb rp-ban">' + ic('alert', 'sm') + '<div class="grow"><b>' + n + ' item' + (n === 1 ? ' is' : 's are') + ' on more than one line</b> (' + lines + ' lines)<span class="sub">Combine them: one line per item, quantities added — the total stays ' + money(g.total, g.cur) + '.</span></div><button class="btn sm pri" data-a="rpCombine" data-k="' + esc(g.key) + '">Combine repeated lines</button></div>' + oddTxt;
+}
+/** the preview: what becomes one line, then combine */
+function rpConfirm(groups, title) {
+  return new Promise((done) => {
+    const rows = groups.map((g) => { const p = byId('products', g[0].productId) || {}; const q = g.reduce((a, l) => a + num(l.qty), 0); const cur = g[0].currency || 'USD'; const V = g.reduce((a, l) => a + (num(l.unitCost) + num(l.unitTax)) * num(l.qty), 0);
+      return '<tr><td class="wrap">' + esc(p.name || '?') + '<span class="sub">' + g.map((l) => fmt(num(l.qty)) + ' at ' + money(l.unitCost, cur)).join(' + ') + '</span></td><td class="r">' + g.length + '</td><td class="r b">' + fmt(q) + '</td><td class="r money">' + money(V, cur) + '</td></tr>'; }).join('');
+    const sh = openSheet({ title, wide: true,
+      body: '<p class="small mb">Each item below becomes one line with the quantities added. Prices become the average of its lines, so every total stays exactly the same. Where each part came from is kept in the line\'s notes.</p><div class="card tw"><table class="t"><thead><tr><th>Item</th><th class="r">Lines</th><th class="r">Qty after</th><th class="r">Line total</th></tr></thead><tbody>' + rows + '</tbody></table></div>',
+      foot: '<button class="btn grow" data-a="sheetClose">Cancel</button><button class="btn pri grow" id="rpGo">' + ic('check') + 'Combine ' + groups.length + ' item' + (groups.length === 1 ? '' : 's') + '</button>' });
+    sh._onClose = () => done(false);
+    $('#rpGo', sh).onclick = () => { sh._onClose = null; closeSheet(); done(true); };
+  });
+}
+A.rpCombine = async (el) => {
+  const g = purchaseGroups(K.raw.lots).find((x) => x.key === el.dataset.k); if (!g) return;
+  const r = lotRepeats(g.lots); if (!r.groups.length) return toast('No repeated lines left');
+  if (!(await rpConfirm(r.groups, 'Combine repeated lines'))) return;
+  const before = r.groups.reduce((a, x) => a + x.length, 0); const res = await combineGroups(r.groups);
+  toast(res.bad ? res.bad + ' item' + (res.bad === 1 ? '' : 's') + ' could not be combined — check your connection and try again' : before + ' lines combined into ' + res.ok + ' · total unchanged', !!res.bad);
+};
+/** the Buy page: every purchase with repeated lines, and purchases that look entered twice */
+A.rpScan = () => { const sh = openSheet({ title: 'Check for repeats', wide: true, body: '' }); sh._refresh = () => setSheetBody(sh, rpScanHTML()); sh._refresh(); };
+function rpScanHTML() {
+  const used = lotRefs(); const groups = purchaseGroups(K.raw.lots);
+  const withRep = groups.map((g) => ({ g, r: lotRepeats(g.lots, used) })).filter((x) => x.r.groups.length);
+  // the same receipt saved twice: same seller, date, items and quantities, same total
+  const sig = (g) => [String(g.vendor || '').toLowerCase().trim(), g.date || '', Math.round(g.total * 100), g.lots.map((l) => l.productId + '×' + num(l.qty)).sort().join(',')].join('|');
+  const bySig = new Map(); groups.forEach((g) => { const k = sig(g); if (!bySig.has(k)) bySig.set(k, []); bySig.get(k).push(g); });
+  const twice = [...bySig.values()].filter((x) => x.length > 1);
+  const nItems = withRep.reduce((a, x) => a + x.r.groups.length, 0);
+  const pRow = (g, extra) => '<div class="li" data-a="openPurchase" data-k="' + esc(g.key) + '"><div class="grow"><b>' + esc(g.vendor || 'Purchase') + '</b> · ' + esc(fmtDate(g.date)) + '<div class="tiny muted">' + fmt(g.lots.length) + ' lines · ' + fmt(g.units) + ' units · ' + money(g.total, g.cur) + (g.txnId ? ' · txn ' + esc(g.txnId) : '') + '</div></div>' + (extra || '') + ic('chev', 'sm') + '</div>';
+  return (
+    '<h3 class="mb">The same item on several lines</h3>' +
+    (withRep.length ? '<div class="row between wrap mb"><span class="small">' + nItems + ' item' + (nItems === 1 ? '' : 's') + ' in ' + withRep.length + ' purchase' + (withRep.length === 1 ? '' : 's') + ' can be combined (totals stay the same).</span><button class="btn pri sm" data-a="rpAll">' + ic('check', 'sm') + 'Combine all</button></div><div class="card list mb">' + withRep.map((x) => pRow(x.g, '<span class="badge warn">' + x.r.groups.length + ' repeated</span>')).join('') + '</div>'
+      : '<div class="alert ok mb">' + ic('check', 'sm') + '<div>No purchase has the same item on several lines.</div></div>') +
+    '<h3 class="mb mt2">Purchases that look entered twice</h3>' +
+    (twice.length ? '<p class="small muted mb">Same seller, date, items, quantities and total. If one is a copy, open it and delete its lines (and its payment) — adding them together would count the goods twice.</p>' + twice.map((x) => '<div class="card list mb">' + x.map((g) => pRow(g)).join('') + '</div>').join('')
+      : '<div class="alert ok mb">' + ic('check', 'sm') + '<div>No purchase seems to be saved twice.</div></div>'));
+}
+A.rpAll = async (el) => {
+  const used = lotRefs(); const all = purchaseGroups(K.raw.lots).flatMap((g) => lotRepeats(g.lots, used).groups);
+  if (!all.length) return toast('No repeated lines left');
+  if (!(await rpConfirm(all, 'Combine repeated lines in all purchases'))) return;
+  const before = all.reduce((a, x) => a + x.length, 0); const res = await combineGroups(all);
+  toast(res.bad ? res.bad + ' item' + (res.bad === 1 ? '' : 's') + ' could not be combined — try again' : before + ' lines combined into ' + res.ok + ' · totals unchanged', !!res.bad);
+};
+
 /* ---------- moving a purchase's items along: waiting to ship → a shipment (and its steps) → in stock; all at once or line by line ---------- */
 const lotMovable = (l) => !isStore() && l.sourceType !== 'Local (Cameroon)';
 /** where a line is now: waiting, in a shipment (done = already unloaded), or in stock */
