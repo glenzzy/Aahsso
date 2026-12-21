@@ -20,10 +20,7 @@ VIEWS.cash = {
         (has('cashHandover') && (!ho || ho.status !== 'confirmed') ? '<button class="btn pri block mt" data-a="hoOpen" data-d="' + d + '">' + ic('wallet') + (ho ? 'Update my handover' : 'Close my day & hand over') + '</button>' : '') + '</div>';
     }
     if (can('handover') && has('cashHandover')) {
-      const people = {};
-      K.raw.sales.forEach((s) => (s.payments || []).forEach((p) => { if (p.date === d && p.byId) people[p.byId] = people[p.byId] || p.by || 'Staff'; }));
-      K.raw.handovers.filter((h) => h.date === d).forEach((h) => (people[h.userId] = people[h.userId] || h.userName));
-      const rows = Object.entries(people).map(([id, name]) => ({ id, name, exp: KC.collectedBy(K.raw, id, d), ho: byId('handovers', hoId(d, id)) }));
+      const rows = hoRowsFor(d);
       const all = dayWatch(d, null); const done = rows.filter((r) => r.ho && r.ho.status === 'confirmed').length; const diff = rows.reduce((a, r) => a + (r.ho ? num(r.ho.diff) : 0), 0);
       html += '<section class="card pad2 mb day-glance"><div class="row between wrap mb"><h2>Day at a glance · ' + esc(fmtDate(d)) + '</h2><button class="btn sm" data-a="dayCopy" data-d="' + d + '">' + ic('copy', 'sm') + 'Copy day report</button></div>' +
         '<div class="kpis mb">' + kpi('Sales', F(all.revenue), all.receipts + ' receipt' + (all.receipts === 1 ? '' : 's'), true) + kpi('Handovers', done + ' / ' + rows.length, rows.length ? (done === rows.length ? 'all confirmed' : (rows.length - done) + ' still open') : 'nobody collected money') + (rows.some((r) => r.ho) ? kpi('Cash difference', Math.abs(diff) < 1 ? 'None' : F(diff), Math.abs(diff) < 1 ? 'balanced so far' : diff < 0 ? 'short' : 'over') : kpi('Cash difference', '—', 'nobody handed over yet')) + kpi('Losses recorded', String(all.losses), all.lossValue && seeCost() ? F(all.lossValue) : '') + '</div>' +
@@ -40,6 +37,13 @@ VIEWS.cash = {
     return html;
   },
 };
+/** Everyone who collected money or handed over on a day: what they should have, and their handover. */
+function hoRowsFor(d) {
+  const people = {};
+  K.raw.sales.forEach((s) => (s.payments || []).forEach((p) => { if (p.date === d && p.byId) people[p.byId] = people[p.byId] || p.by || 'Staff'; }));
+  (K.raw.handovers || []).filter((h) => h.date === d).forEach((h) => (people[h.userId] = people[h.userId] || h.userName));
+  return Object.entries(people).map(([id, name]) => ({ id, name, exp: KC.collectedBy(K.raw, id, d), ho: byId('handovers', hoId(d, id)) }));
+}
 /** What happened during a day, for one person (userId) or the whole shop (null): items sold and the risky moments. */
 function dayWatch(d, userId) {
   const mineS = (s) => !userId || s.createdById === userId;

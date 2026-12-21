@@ -3,7 +3,7 @@
    Everything reads KC.cashLedger (sales, supplier bills, expenses incl. salaries, claims, equipment, capital & loans),
    so the tabs always agree; the starting capital gives the opening cash. */
 
-const FIN_TABS = [['summary', 'Summary', 'reports'], ['transactions', 'Transactions', 'reports'], ['cashflow', 'Cash Flow', 'reports'], ['pl', 'Profit & Loss', 'reports'], ['capital', 'Capital Structure', 'capital']];
+const FIN_TABS = [['summary', 'Summary', 'reports'], ['daycash', 'Cash handover', 'reports'], ['transactions', 'Transactions', 'reports'], ['cashflow', 'Cash Flow', 'reports'], ['pl', 'Profit & Loss', 'reports'], ['capital', 'Capital Structure', 'capital']];
 const finTabs = () => FIN_TABS.filter((t) => can(t[2]));
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const finLedger = () => KC.cashLedger(K.raw, S());
@@ -19,6 +19,7 @@ VIEWS.finance = {
     if (!op && can('capital')) html += '<div class="cap-cta"><div class="cap-cta-i">' + ic('wallet') + '</div><div class="grow"><b>Set your starting position</b><div class="tiny muted">The cash, bank and mobile money you had when you started with Aahsso — so the cash flow starts from the right balance.</div></div><button class="btn pri" data-a="capOpening">Set up</button></div>';
     html += '<div class="cap-tabs fin-tabs mb">' + tabs.map(([k, l]) => '<button class="' + (tab === k ? 'on' : '') + '" data-a="finTab" data-v="' + k + '">' + l + '</button>').join('') + '</div>';
     if (tab === 'summary') html += finSummary();
+    else if (tab === 'daycash') html += finDayCash();
     else if (tab === 'transactions') html += finTransactions();
     else if (tab === 'cashflow') html += finCashFlow();
     else if (tab === 'pl') html += repMonthly();
@@ -65,7 +66,11 @@ function finSummary() {
     (seeC ? finCard(net >= 0 ? 'Net profit' : 'Net loss', F(Math.abs(net)), 'sales − cost of goods − expenses − losses', net >= 0 ? 'emerald' : 'amber', 'chart') : '') +
     finCard('Money received', F(cashIn), 'all money in from operations', 'brand', 'dl') +
     finCard('Money paid out', F(cashOut), 'stock, expenses, refunds, charges', 'violet', 'up') +
-    finCard('Cash on hand', F(pos.total), pos.since ? 'since ' + fmtDate(pos.since) : 'set the starting position', pos.total >= 0 ? 'slate' : 'amber', 'wallet') + '</div>';
+    finCard('Cash on hand', F(pos.total), pos.since ? 'since ' + fmtDate(pos.since) : 'set the starting position', pos.total >= 0 ? 'slate' : 'amber', 'wallet') +
+    // sales money by channel: Cash, MTN MoMo, Orange Money (refunds taken off)
+    (() => { const by = {}, n = {}; live.filter((x) => x.src === 'sales').forEach((x) => { by[x.account] = (by[x.account] || 0) + x.dir * x.amount; if (x.dir > 0 && x.key === 'sales') n[x.account] = (n[x.account] || 0) + 1; });
+      const all = FIN_CHANNELS.reduce((a, [k]) => a + (by[k] || 0), 0);
+      return FIN_CHANNELS.map(([k, l, tone]) => finCard(l, F(by[k] || 0), (n[k] || 0) + ' payment' + (n[k] === 1 ? '' : 's') + (all > 0 ? ' · ' + Math.round((by[k] || 0) / all * 100) + '% of sales money' : ''), tone, 'wallet')).join(''); })() + '</div>';
   // where the money is + who owes
   const accs = Object.entries(pos.accounts).filter(([, v]) => Math.round(v)).sort((a, b) => b[1] - a[1]);
   h += '<div class="fin-row mb"><div class="card pad"><div class="row between mb"><b>Where the money is</b><span class="tiny muted">now</span></div>' +
@@ -84,6 +89,8 @@ function finSummary() {
     (seeC ? rpCard('Profit for the period', finMiniPL(st, expT, losses, at, interest, net)) : '') + '</div>';
   return h;
 }
+/** how customers pay: the three channels shown everywhere in Financials */
+const FIN_CHANNELS = [['Cash', 'Cash', 'emerald'], ['MTN MoMo', 'MTN MoMo', 'mtn'], ['Orange Money', 'Orange Money', 'om']];
 const finCard = (l, v, s, tone, icon) => '<div class="fin-card t-' + tone + '"><div class="fin-ci">' + ic(icon, 'sm') + '</div><div class="fin-cl">' + l + '</div><div class="fin-cv money">' + v + '</div><div class="fin-cs">' + s + '</div></div>';
 const finAccCls = (k) => ({ Cash: 'a-cash', 'MTN MoMo': 'a-mtn', 'Orange Money': 'a-om', Bank: 'a-bank' })[k] || 'a-other';
 function finMiniPL(st, expT, losses, at, interest, net) {
@@ -184,3 +191,64 @@ CH.cfAcc = (el) => { K.ui.cfAcc = el.value; render(true); setTimeout(finScroll, 
 A.cfXlsx = () => { const c = cfSetup(); xlsxDownload('Cash-flow-' + (c.mode === 'custom' ? c.from + '_' + c.to : c.label.replace(/\s/g, '')) + '.xlsx', { 'Cash flow': K._cfRows || [] }); };
 /** scroll the cash flow table to the current period */
 function finScroll() { const s = $('#cfScroll'); if (!s) return; const i = +s.dataset.now; const th = s.querySelectorAll('thead th')[i + 2]; if (i >= 0 && th) s.scrollLeft = Math.max(0, th.offsetLeft - s.clientWidth / 2); else s.scrollLeft = s.scrollWidth; }
+
+/* ================= Cash handover: the day's money, account by account =================
+ * Income (sales by channel, debts paid, advances) − expenses = balance; then for each account (Cash, MTN MoMo,
+ * Orange Money…): brought forward from the day before + money in − spent − withdrawn = balance at the end of the day.
+ * Everything comes from the cash ledger, so it always agrees with the Summary, Transactions and Cash Flow. */
+function dayCash(d) {
+  const L = finLedger(); const today = L.filter((x) => x.date === d);
+  const b4 = KC.cashPosition(K.raw, S(), KC.addDays(d, -1)).accounts, end = KC.cashPosition(K.raw, S(), d).accounts;
+  // a payment on a sale: paid for a sale of the day, a debt from an earlier day, or an advance (items not picked up yet)
+  const kind = (x) => { if (x.key === 'tips') return 'tips'; const s = byId('sales', x.id); if (!s) return 'sales'; if (s.delivered === false) return 'advance'; return saleDate(s) < d ? 'debt' : 'sales'; };
+  const inc = { sales: {}, debt: 0, advance: 0, tips: 0 }; const acc = {};
+  const A_ = (k) => (acc[k] = acc[k] || { k, bf: num(b4[k]), today: 0, other: 0, spent: 0, out: 0, end: num(end[k]) });
+  const outs = {};
+  today.forEach((x) => {
+    const a = A_(x.account);
+    if (x.dir > 0) {
+      if (x.src === 'sales') { const t = kind(x); if (t === 'sales') inc.sales[x.account] = (inc.sales[x.account] || 0) + x.amount; else inc[t] += x.amount; a.today += x.amount; }
+      else a.other += x.amount;
+    } else if (x.key === 'drawing') a.out += x.amount;
+    else { a.spent += x.amount; const lab = String(x.key).startsWith('exp:') ? (x.label && x.label !== KC.cfRow(x.key)[1] ? KC.cfRow(x.key)[1] + ' — ' + x.label : KC.cfRow(x.key)[1]) : KC.cfRow(x.key)[1]; const k = lab + '|' + x.account; (outs[k] = outs[k] || { label: lab, account: x.account, amount: 0 }).amount += x.amount; }
+  });
+  FIN_CHANNELS.forEach(([k]) => A_(k)); Object.keys(end).forEach((k) => { if (Math.round(num(end[k])) || Math.round(num(b4[k]))) A_(k); });
+  const salesT = Object.values(inc.sales).reduce((a, v) => a + v, 0); const income = salesT + inc.debt + inc.advance + inc.tips;
+  const expenses = Object.values(outs).sort((a, b) => b.amount - a.amount); const expT = expenses.reduce((a, e) => a + e.amount, 0);
+  const order = FIN_CHANNELS.map(([k]) => k); const accounts = Object.values(acc).sort((a, b) => (order.indexOf(a.k) + 1 || 9) - (order.indexOf(b.k) + 1 || 9));
+  accounts.forEach((a) => { a.total = a.bf + a.today + a.other; });
+  return { d, inc, salesT, income, expenses, expT, accounts, onHand: accounts.reduce((s, a) => s + a.end, 0), since: KC.openingCash(K.raw).date };
+}
+const dcRow = (l, v, cls) => '<div class="row between cl' + (cls ? ' ' + cls : '') + '"><span>' + l + '</span><b class="money' + (v < -0.5 ? ' f-neg' : '') + '">' + F(v) + '</b></div>';
+function finDayCash() {
+  const d = K.ui.dcDate || todayStr(); const c = dayCash(d);
+  let h = '<div class="fin-bar"><div class="fin-step"><button class="icon-btn" data-a="dcStep" data-d="-1" aria-label="Previous day">' + ic('chev', 'sm rot180') + '</button><input type="date" class="inp" value="' + d + '" data-c="dcDate" aria-label="Day"><button class="icon-btn" data-a="dcStep" data-d="1" aria-label="Next day"' + (d >= todayStr() ? ' disabled' : '') + '>' + ic('chev', 'sm') + '</button></div>' +
+    '<button class="btn" data-a="dcCopy">' + ic('copy', 'sm') + 'Copy for WhatsApp</button></div>';
+  if (!c.since && can('capital')) h += '<div class="hint mb">Set your <a href="#" data-a="capOpening">starting capital</a> so the amounts brought forward (B/F) start from the right balance.</div>';
+  // income · expenses · overall
+  h += '<div class="dc-grid">' +
+    '<section class="card pad dc-card"><h3 class="mb">Income</h3>' + FIN_CHANNELS.map(([k, l]) => dcRow('Sales ' + l, c.inc.sales[k] || 0)).join('') +
+      Object.keys(c.inc.sales).filter((k) => !FIN_CHANNELS.some(([x]) => x === k)).map((k) => dcRow('Sales ' + esc(k), c.inc.sales[k])).join('') +
+      dcRow('Sales total', c.salesT, 'b dc-sub') + dcRow('Debt payments', c.inc.debt) + dcRow('Advances', c.inc.advance) + (c.inc.tips ? dcRow('Tips (for staff)', c.inc.tips) : '') + dcRow('Total income', c.income, 'b dc-tot') + '</section>' +
+    '<section class="card pad dc-card"><h3 class="mb">Expenses</h3>' + (c.expenses.length ? c.expenses.map((e) => dcRow(esc(e.label) + ' <span class="tiny muted">· ' + esc(e.account) + '</span>', e.amount)).join('') : '<div class="muted small cl">Nothing paid out.</div>') + dcRow('Total expenses', c.expT, 'b dc-tot') + '</section>' +
+    '<section class="card pad dc-card"><h3 class="mb">Overall summary</h3>' + dcRow('Income', c.income) + dcRow('Expenses', c.expT) + dcRow('Balance', c.income - c.expT, 'b dc-tot') + '</section></div>';
+  // each account: B/F → balance
+  h += '<h3 class="mb mt2">Cash & mobile money balance</h3><div class="dc-grid">' + c.accounts.map((a) => '<section class="card pad dc-card"><div class="row between mb"><span class="fin-acc b"><i class="' + finAccCls(a.k) + '"></i>' + esc(a.k) + '</span></div>' +
+    dcRow('Brought forward (B/F)', a.bf) + dcRow('In today', a.today) + (a.other ? dcRow('Other money in', a.other) : '') + dcRow('Total', a.total, 'b dc-sub') + dcRow('Spent', a.spent) + dcRow('Withdrawal', a.out) + dcRow('Balance', a.end, 'b dc-tot') + '</section>').join('') +
+    '<section class="card pad dc-card dc-all"><h3 class="mb">Money on hand</h3>' + c.accounts.map((a) => dcRow('<span class="fin-acc"><i class="' + finAccCls(a.k) + '"></i>' + esc(a.k) + '</span>', a.end)).join('') + dcRow('Total', c.onHand, 'b dc-tot') + '</section></div>';
+  // the team's handovers for the day
+  if (has('cashHandover') && typeof hoRowsFor === 'function') { const rows = hoRowsFor(d); h += '<h3 class="mb mt2">Staff handovers · ' + esc(fmtDate(d)) + '</h3>' + (rows.length ? hoTable(rows, d) : '<div class="card pad muted small">Nobody collected money on this day.</div>'); }
+  return h;
+}
+function dayCashText(c) {
+  const L = (l, v) => l + ' = ' + F(v); const B = (l, v) => '*' + l + ' = ' + F(v) + '*';
+  const t = ['*Cash report — ' + fmtDate(c.d) + (S().businessName ? ' · ' + S().businessName : '') + '*', '', '*Income*']
+    .concat(FIN_CHANNELS.map(([k, l]) => L('Sales ' + l, c.inc.sales[k] || 0)), [L('Sales total', c.salesT), L('Debt payments', c.inc.debt), L('Advances', c.inc.advance)], c.inc.tips ? [L('Tips (for staff)', c.inc.tips)] : [], [B('Total', c.income), '', '*Expenses*'])
+    .concat(c.expenses.map((e) => L(e.label + ' (' + e.account + ')', e.amount)), [B('Total', c.expT), '', '*Overall summary*', 'Income: ' + F(c.income), 'Expenses: ' + F(c.expT), '*Balance: ' + F(c.income - c.expT) + '*']);
+  c.accounts.forEach((a) => { t.push('', '*' + a.k + '*', a.k + ' B/F: ' + F(a.bf), a.k + ' today: ' + F(a.today)); if (a.other) t.push('Other money in: ' + F(a.other)); t.push(a.k + ' total: ' + F(a.total), 'Spent: ' + F(a.spent), 'Withdrawal: ' + F(a.out), '*' + a.k + ' balance: ' + F(a.end) + '*'); });
+  t.push('', '*Money on hand*'); c.accounts.forEach((a) => t.push(a.k + ': ' + F(a.end))); t.push('*Total: ' + F(c.onHand) + '*');
+  return t.join('\n');
+}
+A.dcStep = (el) => { const d = KC.addDays(K.ui.dcDate || todayStr(), num(el.dataset.d)); K.ui.dcDate = d > todayStr() ? todayStr() : d; render(true); };
+CH.dcDate = (el) => { K.ui.dcDate = el.value || todayStr(); render(true); };
+A.dcCopy = () => copyText(dayCashText(dayCash(K.ui.dcDate || todayStr())));

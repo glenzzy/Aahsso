@@ -3388,3 +3388,13 @@ table.pu-t2:has(.pu-phb)>thead th:first-child{padding-left:46px}
 .lc-box{margin-top:4px}
 .lc-t td{font-size:12.5px;vertical-align:top}
 .lc-t .pc-s{display:block;font-size:11px;color:var(--ink3);margin-top:1px}
+/* Financials · cash handover: income, expenses, overall; then each account from B/F to balance */
+.t-mtn{--tone:#d9a400}.t-om{--tone:#ff7900}
+.dc-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:14px}
+.dc-card h3{font-size:14px}
+.dc-card .cl{padding:6px 0;font-size:13px}
+.dc-card .dc-sub{border-top:1px solid var(--line2);margin-top:2px}
+.dc-card .dc-tot{border-top:2px solid var(--line);margin-top:4px;padding-top:8px;font-size:14px}
+.fin-bar .fin-step .inp{height:36px}
+@media (max-width:899px){.dc-grid{grid-template-columns:1fr 1fr}}
+@media (max-width:560px){.dc-grid{grid-template-columns:1fr}}
