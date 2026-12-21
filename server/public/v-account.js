@@ -559,7 +559,7 @@ function planOnboard(b) {
     '<div class="small muted">' + (p ? (p.status === 'processing' ? 'Payment in progress — approve it on your phone.' : 'We are checking your payment. Aahsso opens as soon as it is confirmed.') : 'Pay to start your plan. Mobile money starts it straight away.') + '</div></div>' +
     '<div class="row gap6">' + (i.created_by === 'owner' && !p ? '<button class="btn sm ghost" data-a="billCancel" data-id="' + i.id + '">Change plan</button>' : '') + '<button class="btn pri" data-a="payOpen" data-id="' + i.id + '">' + ic('wallet', 'sm') + (p ? 'View payment' : 'Pay now') + '</button></div></div></div>'; }).join('');
   return '<div class="plans-head pg-head"><span class="ed-chip">' + esc(KC.editionOf(b.edition || (K.info && K.info.edition)).label) + '</span><h1>' + (open.length ? 'Complete your payment' : 'Choose your plan') + '</h1>' +
-    '<p>' + (open.length ? 'Your plan starts as soon as the payment is received.' : 'Pick the plan that fits your business to start using Aahsso. Free plans start a ' + (b.trialDays || 5) + '-day free trial — no payment needed.') + '</p>' + steps + '</div>' +
+    (open.length ? '<p>Your plan starts as soon as the payment is received.</p>' : '') + steps + '</div>' +
     waiting + (open.length ? '<h2 class="mt2 mb">Or choose another plan</h2>' : '') + planTable(b) +
     '<p class="hint plans-foot">Prices in ' + esc(curTxt) + '. <button type="button" class="btn sm ghost" data-a="logoutAsk">' + ic('logout', 'sm') + 'Log out</button></p>';
 }
