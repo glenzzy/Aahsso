@@ -8292,4 +8292,7 @@ i18nStart({"% / year":"% / an",
 "{0} receipts in this purchase —":"{0} reçus dans cet achat —",
 "see them one by one":"les voir un par un",
 "receipt {0} of {1}":"reçu {0} sur {1}",
-"{0} purchase listed as one: each item once, with the quantities of every purchase added. Tap an item to see each time you bought it.":"{0} achat affiché comme un seul : chaque article une fois, avec les quantités additionnées. Touchez un article pour voir chaque fois que vous l'avez acheté."});
+"{0} purchase listed as one: each item once, with the quantities of every purchase added. Tap an item to see each time you bought it.":"{0} achat affiché comme un seul : chaque article une fois, avec les quantités additionnées. Touchez un article pour voir chaque fois que vous l'avez acheté.",
+  "Add a photo of {0}":"Ajouter une photo de {0}",
+  "Change the photo of {0}":"Changer la photo de {0}",
+});

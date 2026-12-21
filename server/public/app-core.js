@@ -157,6 +157,9 @@ const imgSrc = (ref) => !ref ? '' : /^(data:|https:\/\/)/.test(String(ref)) ? re
 const CAT_COLORS = ['#0d5c63', '#b7791f', '#2f6fb3', '#7a4bb3', '#c2412d', '#1f8a4c', '#8a5a12', '#4a5868'];
 const catColor = (c) => { let h = 0; String(c || '').split('').forEach((ch) => (h = (h * 31 + ch.charCodeAt(0)) >>> 0)); return CAT_COLORS[h % CAT_COLORS.length]; };
 const thumb = (p, size = 40, radius = 10) => { const src = imgSrc(p && p.image); return src ? '<img class="thumb" src="' + esc(src) + '" alt="" loading="lazy" style="width:' + size + 'px;height:' + size + 'px;border-radius:' + radius + 'px">' : '<div class="thumb ph" style="width:' + size + 'px;height:' + size + 'px;border-radius:' + radius + 'px;background:' + catColor(p && p.category) + '">' + esc(initials(p && p.name)) + '</div>'; };
+/** the item's photo as a button: tap to add or change it, at any stage (bought, waiting, shipping, in stock). Read-only thumbnail for people who can't edit. */
+const canPhoto = () => has('photos') && (can('stockEdit') || can('purchases'));
+const photoBtn = (p, size = 36, radius = 9) => { if (!p || !p.id || !canPhoto()) return thumb(p, size, radius); const on = !!imgSrc(p.image); return '<button type="button" class="ph-btn' + (on ? ' has' : '') + '" data-a="quickPhoto" data-id="' + esc(p.id) + '" title="' + (on ? 'Change the photo' : 'Add a photo') + '" aria-label="' + (on ? 'Change the photo of ' : 'Add a photo of ') + esc(p.name || '') + '" style="width:' + size + 'px;height:' + size + 'px;border-radius:' + radius + 'px">' + (on ? thumb(p, size, radius) : ic('cam', 'sm')) + '</button>'; };
 const byId = (col, id) => K.raw[col].find((x) => x.id === id);
 const phoneWA = (p) => { let d = String(p || '').replace(/\D/g, ''); if (d.length === 9 && d[0] === '6') d = '237' + d; return d; };
 const saleDate = (s) => (s.date || s.createdAt || '').slice(0, 10);
@@ -865,6 +868,7 @@ A.syncIssues = () => {
     let box = td;
     for (let i = 0; i < 4; i++) { // step into a single wrapper (e.g. the clamp span, a row div) to find the lines
       const kids = [...box.childNodes].filter((n) => !empty(n));
+      if (kids.length === 1 && kids[0].nodeType === 1 && kids[0].matches('.ph-row')) { box = kids[0].lastElementChild || kids[0]; continue; } // photo + text: tidy the text beside the photo
       if (kids.length === 1 && kids[0].nodeType === 1 && !kids[0].matches('.badge, a, button') && hasBlockKids(kids[0])) box = kids[0]; else break;
     }
     const lines = [[]];
