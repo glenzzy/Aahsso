@@ -57,11 +57,12 @@ function cartHTML(inSheet, noGo) {
     else if (price < KC.priceFloor(K.C, l.productId, l.qty, cartCust())) warn = '<div class="tiny" style="color:' + (can('discount') ? 'var(--warn)' : 'var(--bad)') + '">Below minimum ' + fmt(KC.priceFloor(K.C, l.productId, l.qty, cartCust())) + (can('discount') ? '' : ' — not allowed') + '</div>';
     if (isWsLine(l)) warn += '<div class="tiny" style="color:var(--info)">Wholesale price' + (KC.isWholesale(cartCust()) ? '' : ' (bulk ' + px.bulkQty + '+)') + '</div>';
     const pks = KC.sellUnitsOf(p, S()); const st = lineStep(l);
-    return '<div class="cl"><div class="row between">' + thumb(p, 34, 8) + '<div class="grow b ellipsis">' + esc(p.name) + '</div><button class="icon-btn" data-a="cartDel" data-i2="' + i + '">' + ic('trash', 'sm') + '</button></div>' +
+    const unit = esc(l.pack ? l.pack.name : uName(p));
+    const note = warn + (px.promo && price === px.promo.price ? '<div class="tiny promo-t">' + esc(px.promo.name) + ' · usual ' + fmt(px.priceMax) + '</div>' : price !== num(px.priceMax) ? '<div class="tiny faint">Usual price ' + fmt(px.priceMax) + '</div>' : '');
+    return '<div class="cl cl2"><div class="cl-top">' + thumb(p, 32, 8) + '<div class="cl-nm"><div class="b ellipsis">' + esc(p.name) + '</div>' + note + '</div><b class="money cl-lt" data-lt="' + i + '">' + F(num(l.qty) * price) + '</b><button class="icon-btn cl-x" data-a="cartDel" data-i2="' + i + '" aria-label="Remove ' + esc(p.name) + '">' + ic('trash', 'sm') + '</button></div>' +
       (pks.length ? '<div class="seg pk-seg" role="group" aria-label="Sell by"><button type="button" class="' + (l.pack ? '' : 'on') + '" data-a="cartUnit" data-i2="' + i + '" data-v="-1">' + esc(uName(p)) + '</button>' + pks.map((k, j) => '<button type="button" class="' + (l.pack && l.pack.name === k.name && Math.abs(num(l.pack.size) - k.size) < 1e-9 ? 'on' : '') + '" data-a="cartUnit" data-i2="' + i + '" data-v="' + j + '">' + esc(k.name) + (k.uom ? '' : ' ×' + k.size) + '</button>').join('') + '</div>' : '') +
-      '<div class="row between mt" style="margin-top:6px"><div class="stepper"><button data-a="cartStep" data-i2="' + i + '" data-d="-1">−</button><input inputmode="' + (lineDec(l) ? 'decimal' : 'numeric') + '" value="' + r6(Math.round(num(l.qty) / st * 1000) / 1000) + '" data-i="cartQty" data-i2="' + i + '"><button data-a="cartStep" data-i2="' + i + '" data-d="1">+</button></div>' +
-      '<div class="row gap6"><span class="tiny faint">@</span><input class="inp price-in" inputmode="numeric" value="' + Math.round(num(l.unitPrice) * st) + '" data-i="cartPrice" data-i2="' + i + '" aria-label="Price per ' + esc(l.pack ? l.pack.name : uName(p)) + '"><span class="tiny faint">/' + esc(l.pack ? l.pack.name : uName(p)) + '</span></div></div>' +
-      '<div class="row between"><div>' + warn + (px.promo && price === px.promo.price ? '<div class="tiny promo-t">' + esc(px.promo.name) + ' · usual ' + fmt(px.priceMax) + '</div>' : price !== num(px.priceMax) ? '<div class="tiny faint">Usual price ' + fmt(px.priceMax) + '</div>' : '') + '</div><div class="b money" data-lt="' + i + '">' + F(num(l.qty) * price) + '</div></div></div>';
+      '<div class="cl-ctl"><div class="stepper"><button data-a="cartStep" data-i2="' + i + '" data-d="-1" aria-label="Less">−</button><input inputmode="' + (lineDec(l) ? 'decimal' : 'numeric') + '" value="' + r6(Math.round(num(l.qty) / st * 1000) / 1000) + '" data-i="cartQty" data-i2="' + i + '" aria-label="Quantity"><button data-a="cartStep" data-i2="' + i + '" data-d="1" aria-label="More">+</button></div>' +
+      '<label class="cl-px"><span class="faint">@</span><input class="inp price-in" inputmode="numeric" value="' + Math.round(num(l.unitPrice) * st) + '" data-i="cartPrice" data-i2="' + i + '" aria-label="Price per ' + unit + '"><span class="faint">/' + unit + '</span></label></div></div>';
   }).join('');
   return '<div class="' + (inSheet ? '' : 'card pad') + '">' +
     (inSheet ? '' : '<div class="row between mb"><h2>Cart</h2>' + (c.lines.length ? '<button class="btn sm ghost" data-a="cartClear">Clear</button>' : '') + '</div>') +
@@ -77,15 +78,16 @@ function nsListHTML() {
   return ps.map((p) => {
     const px = K.C.prodX[p.id], q = cartQty(p.id), av = availFor(p.id);
     const sub = [p.condition && p.condition !== 'New' ? p.condition : '', heldForCart(p.id) ? 'client order' : '', qtyTxt(av - q, ' in stock')].filter(Boolean).join(' · ');
-    return '<button type="button" class="ns-it' + (q ? ' in' : '') + (av - q <= 0 ? ' out' : '') + '" data-a="addCart" data-id="' + p.id + '"' + (av - q <= 0 ? ' aria-disabled="true"' : '') + '>' + thumb(p, 38, 9) +
+    return '<div class="ns-it' + (q ? ' in' : '') + (av - q <= 0 ? ' out' : '') + '"><button type="button" class="ns-main" data-a="addCart" data-id="' + p.id + '"' + (av - q <= 0 ? ' aria-disabled="true"' : '') + '>' + thumb(p, 34, 8) +
       '<span class="ns-tx"><span class="ns-n">' + esc(p.name) + (px.promo ? ' <span class="badge promo">' + esc(px.promo.type === 'pct' ? '−' + px.promo.value + '%' : 'Promo') + '</span>' : '') + '</span><span class="ns-s">' + esc(sub) + '</span></span><span class="ns-p money">' + (px.promo ? '<s class="faint">' + fmt(px.priceMax) + '</s> <span class="promo-p">' + fmt(px.promo.price) + '</span>' : fmt(px.priceMax)) + '</span>' +
-      (q ? '<span class="ns-q">' + q + '</span>' : '<span class="ns-add">' + ic('plus', 'sm') + '</span>') + '</button>';
+      (q ? '</button><span class="ns-stp"><button type="button" data-a="nsStep" data-id="' + p.id + '" data-d="-1" aria-label="One less">−</button><b>' + fmtQ(q) + '</b><button type="button" data-a="nsStep" data-id="' + p.id + '" data-d="1" aria-label="One more">+</button></span></div>' : '<span class="ns-add">' + ic('plus', 'sm') + '</span></button></div>');
   }).join('') + (all.length > ps.length ? '<div class="hint pad-x mt">Search to see the other ' + (all.length - ps.length) + ' items.</div>' : '');
 }
 const posSheet = () => K.sheets.find((s) => s._pos);
 function nsFoot(sh) {
   const n = cartCount(); const go = $('#nsGo', sh);
   $('#nsCount', sh).textContent = n ? n + ' item' + (n === 1 ? '' : 's') : 'No items yet';
+  const tn = $('#nsTabN', sh); if (tn) { tn.textContent = n ? fmtQ(n) : ''; tn.classList.toggle('hide', !n); }
   $('#nsTotal', sh).textContent = F(cartTotal()); if (go) go.disabled = !n;
 }
 function refreshPOS() {
@@ -101,9 +103,10 @@ A.newSale = () => {
   K.ui.posQ = '';
   const sh = openSheet({
     title: K.cart.editingId ? 'Edit sale ' + ((byId('sales', K.cart.editingId) || {}).no || '') : 'New sale', wide: true,
-    body: '<div class="ns"><div class="ns-pick"><div class="search">' + ic('search') + '<input class="inp" id="nsQ" placeholder="Search an item or scan its barcode" autocomplete="off" aria-label="Search items"></div><div class="ns-list" id="nsList"></div></div>' +
+    body: '<div class="seg ns-tabs" role="tablist"><button type="button" class="on" data-a="nsTab" data-v="items">' + ic('search', 'sm') + 'Items</button><button type="button" data-a="nsTab" data-v="cart">' + ic('cart', 'sm') + 'Cart<span class="ns-tn hide" id="nsTabN"></span></button></div>' +
+      '<div class="ns"><div class="ns-pick"><div class="search">' + ic('search') + '<input class="inp" id="nsQ" placeholder="Search an item or scan its barcode" autocomplete="off" aria-label="Search items"></div><div class="ns-list" id="nsList"></div></div>' +
       '<div class="ns-cart"><div class="ns-ch">Cart' + (K.cart.lines.length ? '' : '') + '</div><div id="nsCart"></div></div></div>',
-    foot: '<div class="ns-sum"><span class="hint" id="nsCount"></span><b class="money" id="nsTotal" data-ct></b></div><button class="btn pri lg" id="nsGo" data-a="checkout">Continue to payment</button>',
+    foot: '<div class="ns-sum" data-a="nsTab" data-v="cart"><span class="hint" id="nsCount"></span><b class="money" id="nsTotal" data-ct></b></div><button class="btn pri lg" id="nsGo" data-a="checkout">Continue to payment</button>',
   });
   sh._pos = true; sh.classList.add('ns-sheet');
   refreshPOS();
@@ -127,6 +130,10 @@ function addToCart(pid) {
   refreshPOS();
 }
 A.addCart = (el) => addToCart(el.dataset.id);
+/** −/+ on an item already in the cart, right in the item list */
+A.nsStep = (el) => { const i = K.cart.lines.map((l) => l.productId).lastIndexOf(el.dataset.id); if (i < 0) return; A.cartStep({ dataset: { i2: i, d: el.dataset.d } }); };
+/** phones: Items and Cart are two tabs, each with the whole screen */
+A.nsTab = (el) => { const sh = el.closest('.ns-sheet') || posSheet(); if (!sh) return; const cart = el.dataset.v === 'cart'; sh.classList.toggle('ns-v-cart', cart); $$('.ns-tabs button', sh).forEach((b) => b.classList.toggle('on', b.dataset.v === el.dataset.v)); const sc = $(cart ? '.ns-cart' : '.ns-list', sh); if (sc) sc.scrollTop = 0; };
 A.cartStep = (el) => { const l = K.cart.lines[+el.dataset.i2]; const n = r6(num(l.qty) + num(el.dataset.d) * lineStep(l)); if (n > availFor(l.productId) + 1e-9) return toast(stockCapped() ? 'Not enough in stock' : 'Only ' + fmtQ(availFor(l.productId)) + ' in stock', true); if (n <= 1e-9) K.cart.lines.splice(+el.dataset.i2, 1); else { l.qty = n; reprice(l); } refreshPOS(); };
 A.cartUnit = (el) => {
   const l = K.cart.lines[+el.dataset.i2]; const p = byId('products', l.productId); const j = +el.dataset.v; const pk = j >= 0 ? KC.sellUnitsOf(p, S())[j] : null;
