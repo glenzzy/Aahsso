@@ -3369,7 +3369,12 @@ td.cm-exs{display:table-cell}
 
 /* New purchase: compact inputs, one value per box (the money sits in the column title), Pack of in the row,
    the # number narrow and level with the row */
-table.pu-t2 td.pu-q{width:72px} table.pu-t2.pu-st td.pu-q{width:150px}
+table.pu-t2 td.pu-q{width:72px} table.pu-t2 td.pu-un{width:96px}
+table.pu-t2 td.pu-un .pu-us{width:100%;max-width:none;padding-left:8px;padding-right:22px}
+table.pu-t2 td:is(.pu-q,.pu-un,.pu-pk,.pu-w,.pu-p,.pu-sp) .inp{width:100%}
+/* each title starts at the left edge of the box under it (same side padding as the cells) */
+table.pu-t2>thead th{text-align:left;padding-left:6px;padding-right:6px;white-space:nowrap}
+table.pu-t2>thead th.r{text-align:right}
 table.pu-t2 td.pu-pk{width:62px} table.pu-t2 td.pu-w{width:76px} table.pu-t2 td.pu-p{width:96px} table.pu-t2 td.pu-sp{width:96px}
 table.pu-t2 td.pu-pk>.faint{display:block;text-align:right;padding-right:8px}
 table.pu-t2 .in-unit span[data-unit]:empty{display:none}
@@ -3378,3 +3383,4 @@ table.pu-t2 .in-unit:has(span[data-unit]:empty) .inp{padding-right:8px}
   table.pu-t2.pu-t2:not(.nonum):not(.rota):not(.fee-tbl)>thead>tr::before{width:14px;padding:7px 2px 7px 8px;text-align:center;vertical-align:middle}
   table.pu-t2.pu-t2:not(.nonum):not(.rota):not(.fee-tbl)>tbody>tr::before{width:14px;padding:0 2px 0 8px;text-align:center;vertical-align:middle}
 }
+table.pu-t2:has(.pu-phb)>thead th:first-child{padding-left:46px}
