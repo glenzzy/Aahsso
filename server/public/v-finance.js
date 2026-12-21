@@ -264,13 +264,19 @@ A.dcCopy = () => copyText(dayCashText(dayCash(K.ui.dcDate || todayStr())));
 /* record from the Cash handover tab: a customer paying a debt or an advance on an order, on the chosen day */
 A.dcPayIn = (el) => {
   const d = el.dataset.d || todayStr(); const adv = el.dataset.k === 'advance';
-  const list = K.raw.sales.filter((s) => { const x = K.C.saleX[s.id]; return x && x.status !== 'cancelled' && x.balance > 0.5 && (adv ? s.delivered === false && saleDate(s) <= d : s.delivered !== false && saleDate(s) < d); }) // a debt: from an earlier day
+  // everything still owed up to that day (same list as "Customers owe us"); orders not picked up are advances
+  const owed = visibleSales().filter((s) => { const x = K.C.saleX[s.id]; return x && x.status !== 'cancelled' && x.balance > 0.5 && saleDate(s) <= d; });
+  const isAdv = (s) => s.delivered === false;
+  const others = owed.filter((s) => isAdv(s) !== adv), otherT = others.reduce((a, s) => a + K.C.saleX[s.id].balance, 0);
+  const list = owed.filter((s) => isAdv(s) === adv)
     .sort((a, b) => (a.customerName || '').localeCompare(b.customerName || '') || saleDate(b).localeCompare(saleDate(a)));
-  const row = (s) => { const x = K.C.saleX[s.id]; return '<button type="button" class="li dc-pick" data-a="addPay" data-id="' + s.id + '" data-d="' + d + '" data-q="' + esc(((s.customerName || '') + ' ' + (s.no || '')).toLowerCase()) + '"><div class="grow"><b>' + esc(s.customerName || 'Walk-in customer') + '</b><div class="tiny muted">Sale ' + esc(s.no || '') + ' · ' + esc(fmtDate(saleDate(s))) + '</div></div><b class="money">' + F(x.balance) + '</b></button>'; };
+  const row = (s) => { const x = K.C.saleX[s.id]; return '<button type="button" class="li dc-pick" data-a="addPay" data-id="' + s.id + '" data-d="' + d + '" data-q="' + esc(((s.customerName || '') + ' ' + (s.no || '')).toLowerCase()) + '"><div class="grow"><b>' + esc(s.customerName || 'Walk-in customer') + '</b><div class="tiny muted">Sale ' + esc(s.no || '') + ' · ' + esc(fmtDate(saleDate(s))) + '</div>' + (!adv && saleDate(s) === d ? '<div class="tiny muted">Sold that day: counts as a sale</div>' : '') + '</div><b class="money">' + F(x.balance) + '</b></button>'; };
   const sh = openSheet({ title: (adv ? 'Advance on an order' : 'Debt payment') + ' · ' + fmtDate(d),
     body: '<div class="hint mb">' + (adv ? 'Orders not picked up yet. Pick one to record the money received. A new order with a deposit is made from the till.' : 'Customers who still owe. Pick a sale to record what they paid.') + '</div>' +
+      (list.length ? '<div class="row between small mb"><span class="muted">Total still owed</span><b class="money">' + F(list.reduce((a, s) => a + K.C.saleX[s.id].balance, 0)) + '</b></div>' : '') +
       (list.length > 6 ? '<input class="inp mb" id="dcQ" placeholder="Search a customer or receipt" autocomplete="off">' : '') +
       (list.length ? '<div class="card list" id="dcL">' + list.map(row).join('') + '</div>' : '<div class="card pad muted small">' + (adv ? 'No order waiting to be picked up with money still to pay.' : 'Nobody owes anything.') + '</div>') +
+      (otherT > 0.5 ? '<div class="hint mt">' + '<span>' + (adv ? 'Debts from customers (use Debt payment):' : 'Orders not picked up yet (use Advance):') + '</span> <b class="money">' + F(otherT) + '</b>' + '</div>' : '') +
       (adv && can('sell') ? '<button class="btn block mt" data-a="go" data-r="sell">' + ic('plus', 'sm') + 'New order with a deposit</button>' : ''),
     foot: '<button class="btn grow" data-a="sheetClose">Close</button>' });
   const q = $('#dcQ', sh); if (q) q.addEventListener('input', () => { const t = q.value.trim().toLowerCase(); $$('#dcL [data-q]', sh).forEach((b) => b.classList.toggle('hide', !!t && !b.dataset.q.includes(t))); });
