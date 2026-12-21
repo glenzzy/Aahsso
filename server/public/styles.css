@@ -3340,3 +3340,5 @@ td.cm-exs{display:table-cell}
 .ph-btn.has:hover{outline:2px solid var(--brand);outline-offset:1px}
 .ph-row{display:flex;align-items:center;gap:10px;min-width:0}
 .ph-row>div{min-width:0}
+/* Aahsso Store purchase: price paid + selling price */
+table.pu-t2.pu-st td:nth-child(3){width:120px} table.pu-t2.pu-st td:nth-child(4){width:130px} table.pu-t2.pu-st td:nth-child(5){width:84px} table.pu-t2.pu-st td:nth-child(6){width:76px}
