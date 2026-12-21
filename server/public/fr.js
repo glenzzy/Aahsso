@@ -8383,7 +8383,6 @@ i18nStart({"% / year":"% / an",
   "No order waiting to be picked up with money still to pay.":"Aucune commande en attente avec un reste à payer.",
   "Search a customer or receipt":"Chercher un client ou un reçu",
   "Total still owed":"Total encore dû",
-  "Sold that day: counts as a sale":"Vendu ce jour-là : compte comme une vente",
   "Debts from customers (use Debt payment):":"Dettes des clients (utilisez Paiement de dette) :",
   "Orders not picked up yet (use Advance):":"Commandes pas encore retirées (utilisez Avance) :",
 });

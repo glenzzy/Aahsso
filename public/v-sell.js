@@ -817,7 +817,7 @@ A.addPay = (el) => {
   const sh = openSheet({ title: 'Add payment · ' + s.no, body: '<div class="alert info mb">Balance due: <b class="money">' + F(x.balance) + '</b>' + (s.customerName ? ' · ' + esc(s.customerName) : '') + (d ? '<br>Recorded on <b>' + esc(fmtDate(d)) + '</b>' : '') + '</div>' + payFields(x.balance), foot: '<button class="btn grow" data-a="sheetClose">Cancel</button><button class="btn pri grow" id="pSave">Save payment</button>' });
   syncPayCharges(sh);
   $('#pSave', sh).onclick = async () => {
-    const p = readPayment(formVals(sh)); if (p === false) return; if (!p) return toast('Enter an amount', true); if (d) p.date = d;
+    const p = readPayment(formVals(sh)); if (p === false) return; if (!p) return toast('Enter an amount', true); if (d) p.date = d; p.later = true; // paid after the sale: a debt payment in the Cash handover
     const cur = byId('sales', s.id);
     const next = applySaleTxnId(Object.assign({}, cur, { payments: (cur.payments || []).concat([p]) }));
     if (await save('sales', next)) { closeSheet(); refreshSheets(); scheduleRender(); toast('Payment recorded'); Printer.auto(next); }

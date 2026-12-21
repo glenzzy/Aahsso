@@ -199,8 +199,10 @@ function finScroll() { const s = $('#cfScroll'); if (!s) return; const i = +s.da
 function dayCash(d) {
   const L = finLedger(); const today = L.filter((x) => x.date === d);
   const b4 = KC.cashPosition(K.raw, S(), KC.addDays(d, -1)).accounts, end = KC.cashPosition(K.raw, S(), d).accounts;
-  // a payment on a sale: paid for a sale of the day, a debt from an earlier day, or an advance (items not picked up yet)
-  const kind = (x) => { if (x.key === 'tips') return 'tips'; const s = byId('sales', x.id); if (!s) return 'sales'; if (s.delivered === false) return 'advance'; return saleDate(s) < d ? 'debt' : 'sales'; };
+  // a payment on a sale: paid at the till, a debt (a sale from an earlier day, or a payment added after the sale
+  // was made, even the same day), or an advance (items not picked up yet)
+  const later = (s, id) => { const p = (s.payments || []).find((q) => q.id === id); return !!p && (!!p.later || (!!p.at && !!s.createdAt && Date.parse(p.at) - Date.parse(s.createdAt) > 5 * 60000)); };
+  const kind = (x) => { if (x.key === 'tips') return 'tips'; const s = byId('sales', x.id); if (!s) return 'sales'; if (s.delivered === false) return 'advance'; return saleDate(s) < d || later(s, x.pay) ? 'debt' : 'sales'; };
   const inc = { sales: {}, debt: 0, advance: 0, tips: 0 }; const acc = {};
   const A_ = (k) => (acc[k] = acc[k] || { k, bf: num(b4[k]), today: 0, other: 0, spent: 0, out: 0, end: num(end[k]) });
   const outs = {}, drawn = {};
@@ -270,7 +272,7 @@ A.dcPayIn = (el) => {
   const others = owed.filter((s) => isAdv(s) !== adv), otherT = others.reduce((a, s) => a + K.C.saleX[s.id].balance, 0);
   const list = owed.filter((s) => isAdv(s) === adv)
     .sort((a, b) => (a.customerName || '').localeCompare(b.customerName || '') || saleDate(b).localeCompare(saleDate(a)));
-  const row = (s) => { const x = K.C.saleX[s.id]; return '<button type="button" class="li dc-pick" data-a="addPay" data-id="' + s.id + '" data-d="' + d + '" data-q="' + esc(((s.customerName || '') + ' ' + (s.no || '')).toLowerCase()) + '"><div class="grow"><b>' + esc(s.customerName || 'Walk-in customer') + '</b><div class="tiny muted">Sale ' + esc(s.no || '') + ' · ' + esc(fmtDate(saleDate(s))) + '</div>' + (!adv && saleDate(s) === d ? '<div class="tiny muted">Sold that day: counts as a sale</div>' : '') + '</div><b class="money">' + F(x.balance) + '</b></button>'; };
+  const row = (s) => { const x = K.C.saleX[s.id]; return '<button type="button" class="li dc-pick" data-a="addPay" data-id="' + s.id + '" data-d="' + d + '" data-q="' + esc(((s.customerName || '') + ' ' + (s.no || '')).toLowerCase()) + '"><div class="grow"><b>' + esc(s.customerName || 'Walk-in customer') + '</b><div class="tiny muted">Sale ' + esc(s.no || '') + ' · ' + esc(fmtDate(saleDate(s))) + '</div>' + '</div><b class="money">' + F(x.balance) + '</b></button>'; };
   const sh = openSheet({ title: (adv ? 'Advance on an order' : 'Debt payment') + ' · ' + fmtDate(d),
     body: '<div class="hint mb">' + (adv ? 'Orders not picked up yet. Pick one to record the money received. A new order with a deposit is made from the till.' : 'Customers who still owe. Pick a sale to record what they paid.') + '</div>' +
       (list.length ? '<div class="row between small mb"><span class="muted">Total still owed</span><b class="money">' + F(list.reduce((a, s) => a + K.C.saleX[s.id].balance, 0)) + '</b></div>' : '') +

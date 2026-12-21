@@ -1500,7 +1500,7 @@
     (raw.sales || []).forEach((s) => {
       const t = saleTotals(s); const tipShare = t.due > 0 && t.tip > 0 ? t.tip / t.due : 0; const who = s.customerName || 'Walk-in customer';
       (s.payments || []).forEach((p) => {
-        const a = num(p.amount); const base1 = { method: p.method, ref: p.ref || s.no || '', who, label: 'Sale ' + (s.no || ''), src: 'sales', id: s.id, locationId: s.locationId || 'main' };
+        const a = num(p.amount); const base1 = { method: p.method, ref: p.ref || s.no || '', who, label: 'Sale ' + (s.no || ''), src: 'sales', id: s.id, pay: p.id, locationId: s.locationId || 'main' };
         if (a > 0) { const tp = Math.round(a * tipShare); push(p.date, 'sales', 1, a - tp, base1); if (tp) push(p.date, 'tips', 1, tp, Object.assign({}, base1, { label: 'Tip · sale ' + (s.no || '') })); }
         else if (a < 0) push(p.date, 'refunds', -1, -a, Object.assign({}, base1, { label: 'Refund · sale ' + (s.no || '') }));
       });
