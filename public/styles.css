@@ -3398,3 +3398,9 @@ table.pu-t2:has(.pu-phb)>thead th:first-child{padding-left:46px}
 .fin-bar .fin-step .inp{height:36px}
 @media (max-width:899px){.dc-grid{grid-template-columns:1fr 1fr}}
 @media (max-width:560px){.dc-grid{grid-template-columns:1fr}}
+
+.dc-rec{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.dc-rec-l{display:flex;flex-direction:column;gap:2px}
+.dc-card .dc-link{cursor:pointer}.dc-card .dc-link:hover span:first-child{text-decoration:underline}
+.dc-wd{margin-top:10px;padding-top:6px;border-top:1px dashed var(--line)}
+.dc-pick{width:100%;text-align:left;background:none;border:0;display:flex;align-items:center;gap:10px;cursor:pointer}

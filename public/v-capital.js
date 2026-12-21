@@ -185,7 +185,7 @@ function capFields(type, e, L) {
     '<div class="grid2">' + field('Price paid between them', inp('price', '', 'inputmode="numeric" placeholder="Optional"')) + note + '</div><div class="cap-note hide" id="cfNote"></div>';
 }
 function capEntryModal(type, o) {
-  const editing = !!(o.entry || o.loan); const e0 = o.entry ? Object.assign({}, o.entry) : { funderId: o.funderId || '', loanId: o.loanId || '' };
+  const editing = !!(o.entry || o.loan); const e0 = o.entry ? Object.assign({}, o.entry) : { funderId: o.funderId || '', loanId: o.loanId || '', date: o.date || '' };
   let T = type; const L = o.loan ? Object.assign({}, o.loan) : null;
   const tiles = editing ? '' : '<div class="cap-tiles">' + Object.keys(CAP_LABEL).map((k) => '<button type="button" data-tile="' + k + '" class="' + (k === T ? 'on' : '') + '"' + ((k === 'repayment' && !Object.values(capS().loans).some((y) => !y.repaid)) || (k === 'transfer' && equityFunders().length < 2) ? ' disabled' : '') + '><i>' + ic(CAP_ICON[k]) + '</i><span>' + CAP_LABEL[k] + '</span></button>').join('') + '</div>';
   const sh = openSheet({ title: editing ? 'Edit · ' + CAP_LABEL[T] : 'Record financial entry',

@@ -15,7 +15,7 @@ VIEWS.finance = {
     let tab = K.ui.finTab; if (!tabs.some((t) => t[0] === tab)) tab = tabs[0][0];
     const op = byId('capital', 'opening');
     let html = '<div class="cap-head"><div><h2>Financials</h2><div class="hint">Income, expenses, cash flow and capital — for the whole business</div></div><div class="row">' +
-      (can('capital') ? (op ? '' : '<button class="btn desk-only" data-a="capOpening">' + ic('wallet', 'sm') + 'Starting capital</button>') + '<button class="btn pri" data-a="capNew">' + ic('plus', 'sm') + 'Record entry</button>' : '') + '</div></div>';
+      (can('capital') && tab === 'capital' ? (op ? '' : '<button class="btn desk-only" data-a="capOpening">' + ic('wallet', 'sm') + 'Starting capital</button>') + '<button class="btn pri" data-a="capNew">' + ic('plus', 'sm') + 'Record entry</button>' : '') + '</div></div>';
     if (!op && can('capital')) html += '<div class="cap-cta"><div class="cap-cta-i">' + ic('wallet') + '</div><div class="grow"><b>Set your starting position</b><div class="tiny muted">The cash, bank and mobile money you had when you started with Aahsso — so the cash flow starts from the right balance.</div></div><button class="btn pri" data-a="capOpening">Set up</button></div>';
     html += '<div class="cap-tabs fin-tabs mb">' + tabs.map(([k, l]) => '<button class="' + (tab === k ? 'on' : '') + '" data-a="finTab" data-v="' + k + '">' + l + '</button>').join('') + '</div>';
     if (tab === 'summary') html += finSummary();
@@ -203,34 +203,42 @@ function dayCash(d) {
   const kind = (x) => { if (x.key === 'tips') return 'tips'; const s = byId('sales', x.id); if (!s) return 'sales'; if (s.delivered === false) return 'advance'; return saleDate(s) < d ? 'debt' : 'sales'; };
   const inc = { sales: {}, debt: 0, advance: 0, tips: 0 }; const acc = {};
   const A_ = (k) => (acc[k] = acc[k] || { k, bf: num(b4[k]), today: 0, other: 0, spent: 0, out: 0, end: num(end[k]) });
-  const outs = {};
+  const outs = {}, drawn = {};
   today.forEach((x) => {
     const a = A_(x.account);
     if (x.dir > 0) {
       if (x.src === 'sales') { const t = kind(x); if (t === 'sales') inc.sales[x.account] = (inc.sales[x.account] || 0) + x.amount; else inc[t] += x.amount; a.today += x.amount; }
       else a.other += x.amount;
     } else if (x.key === 'drawing') a.out += x.amount;
-    else { a.spent += x.amount; const lab = String(x.key).startsWith('exp:') ? (x.label && x.label !== KC.cfRow(x.key)[1] ? KC.cfRow(x.key)[1] + ' — ' + x.label : KC.cfRow(x.key)[1]) : KC.cfRow(x.key)[1]; const k = lab + '|' + x.account; (outs[k] = outs[k] || { label: lab, account: x.account, amount: 0 }).amount += x.amount; }
+    else { a.spent += x.amount; const lab = String(x.key).startsWith('exp:') ? (x.label && x.label !== KC.cfRow(x.key)[1] ? KC.cfRow(x.key)[1] + ' — ' + x.label : KC.cfRow(x.key)[1]) : KC.cfRow(x.key)[1]; const k = x.src === 'expenses' ? 'e|' + x.id : lab + '|' + x.account; (outs[k] = outs[k] || { label: lab, account: x.account, amount: 0, src: x.src, id: x.id }).amount += x.amount; }
+    if (x.key === 'drawing') { (drawn[x.id] = drawn[x.id] || { label: x.who ? 'Withdrawal — ' + x.who : 'Withdrawal', account: x.account, amount: 0, id: x.id }).amount += x.amount; }
   });
   FIN_CHANNELS.forEach(([k]) => A_(k)); Object.keys(end).forEach((k) => { if (Math.round(num(end[k])) || Math.round(num(b4[k]))) A_(k); });
   const salesT = Object.values(inc.sales).reduce((a, v) => a + v, 0); const income = salesT + inc.debt + inc.advance + inc.tips;
   const expenses = Object.values(outs).sort((a, b) => b.amount - a.amount); const expT = expenses.reduce((a, e) => a + e.amount, 0);
   const order = FIN_CHANNELS.map(([k]) => k); const accounts = Object.values(acc).sort((a, b) => (order.indexOf(a.k) + 1 || 9) - (order.indexOf(b.k) + 1 || 9));
   accounts.forEach((a) => { a.total = a.bf + a.today + a.other; });
-  return { d, inc, salesT, income, expenses, expT, accounts, onHand: accounts.reduce((s, a) => s + a.end, 0), since: KC.openingCash(K.raw).date };
+  return { d, inc, salesT, income, expenses, expT, accounts, withdrawals: Object.values(drawn), onHand: accounts.reduce((s, a) => s + a.end, 0), since: KC.openingCash(K.raw).date };
 }
 const dcRow = (l, v, cls) => '<div class="row between cl' + (cls ? ' ' + cls : '') + '"><span>' + l + '</span><b class="money' + (v < -0.5 ? ' f-neg' : '') + '">' + F(v) + '</b></div>';
 function finDayCash() {
   const d = K.ui.dcDate || todayStr(); const c = dayCash(d);
   let h = '<div class="fin-bar"><div class="fin-step"><button class="icon-btn" data-a="dcStep" data-d="-1" aria-label="Previous day">' + ic('chev', 'sm rot180') + '</button><input type="date" class="inp" value="' + d + '" data-c="dcDate" aria-label="Day"><button class="icon-btn" data-a="dcStep" data-d="1" aria-label="Next day"' + (d >= todayStr() ? ' disabled' : '') + '>' + ic('chev', 'sm') + '</button></div>' +
     '<button class="btn" data-a="dcCopy">' + ic('copy', 'sm') + 'Copy for WhatsApp</button></div>';
+  const rec = [
+    can('expenses') ? '<button class="btn" data-a="expEdit" data-d="' + d + '">' + ic('wallet', 'sm') + 'Expense</button>' : '',
+    can('payments') ? '<button class="btn" data-a="dcPayIn" data-d="' + d + '" data-k="debt">' + ic('dl', 'sm') + 'Debt payment</button><button class="btn" data-a="dcPayIn" data-d="' + d + '" data-k="advance">' + ic('dl', 'sm') + 'Advance</button>' : '',
+    can('capital') ? '<button class="btn" data-a="dcCap" data-d="' + d + '" data-t="drawing">' + ic('up', 'sm') + 'Withdrawal</button><button class="btn" data-a="dcCap" data-d="' + d + '" data-t="injection">' + ic('plus', 'sm') + 'Money put in</button>' : '',
+  ].join('');
+  if (rec) h += '<div class="dc-rec card pad mb"><div class="dc-rec-l"><b>Record for ' + esc(fmtDate(d)) + '</b><span class="tiny muted">Sales come from the till; record everything else here.</span></div><div class="row wrap gap6">' + rec + '</div></div>';
   if (!c.since && can('capital')) h += '<div class="hint mb">Set your <a href="#" data-a="capOpening">starting capital</a> so the amounts brought forward (B/F) start from the right balance.</div>';
   // income · expenses · overall
   h += '<div class="dc-grid">' +
     '<section class="card pad dc-card"><h3 class="mb">Income</h3>' + FIN_CHANNELS.map(([k, l]) => dcRow('Sales ' + l, c.inc.sales[k] || 0)).join('') +
       Object.keys(c.inc.sales).filter((k) => !FIN_CHANNELS.some(([x]) => x === k)).map((k) => dcRow('Sales ' + esc(k), c.inc.sales[k])).join('') +
       dcRow('Sales total', c.salesT, 'b dc-sub') + dcRow('Debt payments', c.inc.debt) + dcRow('Advances', c.inc.advance) + (c.inc.tips ? dcRow('Tips (for staff)', c.inc.tips) : '') + dcRow('Total income', c.income, 'b dc-tot') + '</section>' +
-    '<section class="card pad dc-card"><h3 class="mb">Expenses</h3>' + (c.expenses.length ? c.expenses.map((e) => dcRow(esc(e.label) + ' <span class="tiny muted">· ' + esc(e.account) + '</span>', e.amount)).join('') : '<div class="muted small cl">Nothing paid out.</div>') + dcRow('Total expenses', c.expT, 'b dc-tot') + '</section>' +
+    '<section class="card pad dc-card"><h3 class="mb">Expenses</h3>' + (c.expenses.length ? c.expenses.map((e) => dcRow(esc(e.label) + ' <span class="tiny muted">· ' + esc(e.account) + '</span>', e.amount, e.src === 'expenses' && can('expenses') ? 'dc-link" data-a="expEdit" data-id="' + esc(e.id) : '')).join('') : '<div class="muted small cl">Nothing paid out.</div>') + dcRow('Total expenses', c.expT, 'b dc-tot') +
+      (c.withdrawals.length ? '<div class="dc-wd">' + c.withdrawals.map((w) => dcRow(esc(w.label) + ' <span class="tiny muted">· ' + esc(w.account) + '</span>', w.amount, can('capital') ? 'dc-link" data-a="capEntry" data-id="' + esc(w.id) : '')).join('') + '</div>' : '') + '</section>' +
     '<section class="card pad dc-card"><h3 class="mb">Overall summary</h3>' + dcRow('Income', c.income) + dcRow('Expenses', c.expT) + dcRow('Balance', c.income - c.expT, 'b dc-tot') + '</section></div>';
   // each account: B/F → balance
   h += '<h3 class="mb mt2">Cash & mobile money balance</h3><div class="dc-grid">' + c.accounts.map((a) => '<section class="card pad dc-card"><div class="row between mb"><span class="fin-acc b"><i class="' + finAccCls(a.k) + '"></i>' + esc(a.k) + '</span></div>' +
@@ -252,3 +260,19 @@ function dayCashText(c) {
 A.dcStep = (el) => { const d = KC.addDays(K.ui.dcDate || todayStr(), num(el.dataset.d)); K.ui.dcDate = d > todayStr() ? todayStr() : d; render(true); };
 CH.dcDate = (el) => { K.ui.dcDate = el.value || todayStr(); render(true); };
 A.dcCopy = () => copyText(dayCashText(dayCash(K.ui.dcDate || todayStr())));
+
+/* record from the Cash handover tab: a customer paying a debt or an advance on an order, on the chosen day */
+A.dcPayIn = (el) => {
+  const d = el.dataset.d || todayStr(); const adv = el.dataset.k === 'advance';
+  const list = K.raw.sales.filter((s) => { const x = K.C.saleX[s.id]; return x && x.status !== 'cancelled' && x.balance > 0.5 && (adv ? s.delivered === false && saleDate(s) <= d : s.delivered !== false && saleDate(s) < d); }) // a debt: from an earlier day
+    .sort((a, b) => (a.customerName || '').localeCompare(b.customerName || '') || saleDate(b).localeCompare(saleDate(a)));
+  const row = (s) => { const x = K.C.saleX[s.id]; return '<button type="button" class="li dc-pick" data-a="addPay" data-id="' + s.id + '" data-d="' + d + '" data-q="' + esc(((s.customerName || '') + ' ' + (s.no || '')).toLowerCase()) + '"><div class="grow"><b>' + esc(s.customerName || 'Walk-in customer') + '</b><div class="tiny muted">Sale ' + esc(s.no || '') + ' · ' + esc(fmtDate(saleDate(s))) + '</div></div><b class="money">' + F(x.balance) + '</b></button>'; };
+  const sh = openSheet({ title: (adv ? 'Advance on an order' : 'Debt payment') + ' · ' + fmtDate(d),
+    body: '<div class="hint mb">' + (adv ? 'Orders not picked up yet. Pick one to record the money received. A new order with a deposit is made from the till.' : 'Customers who still owe. Pick a sale to record what they paid.') + '</div>' +
+      (list.length > 6 ? '<input class="inp mb" id="dcQ" placeholder="Search a customer or receipt" autocomplete="off">' : '') +
+      (list.length ? '<div class="card list" id="dcL">' + list.map(row).join('') + '</div>' : '<div class="card pad muted small">' + (adv ? 'No order waiting to be picked up with money still to pay.' : 'Nobody owes anything.') + '</div>') +
+      (adv && can('sell') ? '<button class="btn block mt" data-a="go" data-r="sell">' + ic('plus', 'sm') + 'New order with a deposit</button>' : ''),
+    foot: '<button class="btn grow" data-a="sheetClose">Close</button>' });
+  const q = $('#dcQ', sh); if (q) q.addEventListener('input', () => { const t = q.value.trim().toLowerCase(); $$('#dcL [data-q]', sh).forEach((b) => b.classList.toggle('hide', !!t && !b.dataset.q.includes(t))); });
+};
+A.dcCap = (el) => { while (K.sheets.length) closeSheet(); capEntryModal(el.dataset.t, { date: el.dataset.d }); };
