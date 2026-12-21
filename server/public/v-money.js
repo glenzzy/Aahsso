@@ -187,7 +187,7 @@ A.tillReview = (el) => {
 };
 
 /* ================= SUPPLIERS & BILLS ================= */
-const SUP_TYPES = ['Store / wholesaler', 'Auction (B-Stock…)', 'Shipping line', 'Trucker', 'Loading / unloading crew', 'Clearing agent', 'Customs / port', 'Other'];
+const SUP_TYPES = ['Store / wholesaler', 'Market', 'Auction (B-Stock…)', 'Shipping line', 'Trucker', 'Loading / unloading crew', 'Clearing agent', 'Customs / port', 'Other'];
 const supName = (id) => (byId('suppliers', id) || {}).name || '—';
 const billX = (b) => KC.billTotals(b, S());
 const billDue = (b) => b.dueDate || b.date;
@@ -276,6 +276,15 @@ async function createBillFor({ supplierId, newSupplier, newSupplierType, descrip
  * One list: who you buy from, their phone, how much you bought and what you still owe them. Tap one to call,
  * WhatsApp, pay a bill, see every purchase, or buy from them again. Purchases are matched by the supplier's name. */
 const supKey = (n) => String(n || '').trim().toLowerCase();
+/** Aahsso Store: a ready "Market" supplier for things bought at the market — made once per business (deleting it keeps it gone) */
+let _mkSeeding = false;
+async function seedMarket() {
+  if (_mkSeeding || !isStore() || !K.raw.settings || K.raw.settings.marketSeeded || !(can('suppliers') || can('purchases'))) return; _mkSeeding = true;
+  try {
+    if (!K.raw.suppliers.some((s) => supKey(s.name) === 'market')) await save('suppliers', { id: 'su_market', name: 'Market', type: 'Market', phone: '', notes: 'For things bought at the market' });
+    await saveSettings({ marketSeeded: true });
+  } catch (e) { console.warn('market supplier', e); } finally { _mkSeeding = false; }
+}
 function supPurchases(s) { const k = supKey(s.name); return purchaseGroups(K.raw.lots.filter((l) => supKey(l.vendor) === k)).sort((a, b) => (b.date || '').localeCompare(a.date || '')); }
 function storeSupStats() {
   const by = {}; purchaseGroups(K.raw.lots).forEach((g) => { const k = supKey(g.vendor); if (!k) return; const o = (by[k] = by[k] || { bought: 0, n: 0, last: '' }); o.bought += g.totalX; o.n++; if ((g.date || '') > o.last) o.last = g.date || ''; });

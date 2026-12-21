@@ -151,7 +151,9 @@ function puSellers(where) {
   if (isStore()) K.raw.suppliers.slice().sort((a, b) => a.name.localeCompare(b.name)).forEach((s) => { const k = supKey(s.name); if (k && !m.has(k)) m.set(k, { name: s.name.trim(), type: 'Local (Cameroon)', phone: s.phone || '', local: true }); });
   (S().vendors || []).forEach((n) => { if (!m.has(n.toLowerCase())) m.set(n.toLowerCase(), { name: n, type: /b-?stock/i.test(n) ? 'Auction' : 'Store', phone: '', local: false }); });
   const all = [...m.values()]; const fits = (v) => (where === 'local') === v.local;
-  return all.filter(fits).concat(all.filter((v) => !fits(v)));
+  const out = all.filter(fits).concat(all.filter((v) => !fits(v)));
+  if (isStore()) { const i = out.findIndex((v) => v.name.trim().toLowerCase() === 'market'); if (i > 0) out.unshift(out.splice(i, 1)[0]); } // Market first: the quick pick
+  return out;
 }
 function purchaseForm(pre) {
   const names = [...new Set(K.raw.products.map((p) => p.name))];

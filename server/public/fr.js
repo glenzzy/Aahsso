@@ -8334,4 +8334,6 @@ i18nStart({"% / year":"% / an",
   "Not a full {0} in stock ({1} {2} left)":"Pas un(e) {0} complet(e) en stock ({1} {2} restant)",
   "Only {0} {1} in stock":"Seulement {0} {1} en stock",
   "Quantities must be above 0":"Les quantités doivent être supérieures à 0",
+  "Market":"Marché",
+  "For things bought at the market":"Pour les achats faits au marché",
 });
