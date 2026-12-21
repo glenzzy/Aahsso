@@ -22,6 +22,10 @@ const uid = (p = '') => p + Date.now().toString(36) + Math.random().toString(36)
 const GRP = window.LANG === 'fr' ? '\u202f' : ','; // 25,000 in English, 25 000 in French
 const grp = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, GRP);
 const fmt = (n) => (n < 0 ? '−' : '') + grp(Math.abs(num(n)));
+/** a quantity: whole numbers as before, part units with up to 3 decimals (2.5 kg, 0.25 L) */
+const fmtQ = (n) => { const v = Math.round(num(n) * 1000) / 1000; const a = Math.abs(v), i = Math.floor(a + 1e-9); const d = String(Math.round((a - i) * 1000)).padStart(3, '0').replace(/0+$/, ''); return (v < 0 ? '−' : '') + grp(i) + (d && d !== '000' ? (window.LANG === 'fr' ? ',' : '.') + d : ''); };
+/** the unit an item counts its stock in */
+const uName = (p) => (p && p.unit && p.unit !== 'unit' ? p.unit : 'piece');
 const baseSym = () => KC.currencySymbolOf(S());
 const F = (n) => fmt(n) + ' ' + baseSym();
 /* ---------- number inputs show thousands separators: 150,000 · 655.957 · 1,250.5 ----------
@@ -131,7 +135,7 @@ const stockCapped = () => myStockCap() !== null;
 /** a stock count as this person may see it: "1,000 left" for a manager, "30+ left" or "In stock" for others */
 /** the customer's name on a receipt: none for a walk-in, a guest at a table or the counter */
 function receiptName(s) { const n = String((s && s.customerName) || '').trim(); return !n || (s.noName && !s.customerId) || n === 'Walk-in customer' ? '' : n; }
-function qtyTxt(n, suffix) { const s = KC.stockShown(num(n), myStockCap()); return s !== null ? s + (myStockCap() === 0 ? '' : suffix || '') : fmt(n) + (suffix || ''); }
+function qtyTxt(n, suffix) { const s = KC.stockShown(num(n), myStockCap()); return s !== null ? s + (myStockCap() === 0 ? '' : suffix || '') : fmtQ(n) + (suffix || ''); }
 /** staff who must clock in first see only the clock-in screen (the owner never) */
 const clockLocked = () => !!(K.member && KC.mustClock(S(), K.member.role) && has('attendance') && typeof meStaffId === 'function' && !KC.isClockedIn(K.raw, meStaffId(), new Date().toISOString(), S()));
 const roleLabel = () => (KC.rolesWith(S().roles)[(K.member || {}).role] || { label: 'Custom' }).label;

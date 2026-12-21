@@ -20,11 +20,14 @@ function creditInfo(cu, extraDue) {
 }
 const cartQty = (pid) => { const l = K.cart.lines.find((x) => x.productId === pid); return l ? num(l.qty) : 0; };
 const cartCust = () => K.cart.customerId && byId('customers', K.cart.customerId);
-function reprice(l) { if (l.pack && l.pack.price) { l.unitPrice = l.pack.price / l.pack.size; return; } if (!l.manual) l.unitPrice = KC.autoPrice(K.C, l.productId, l.qty, cartCust()); }
-const lineStep = (l) => (l.pack && num(l.pack.size) > 1 ? num(l.pack.size) : 1); // a carton line moves by whole cartons
+function reprice(l) { if (l.pack && l.pack.price) { l.unitPrice = l.pack.price / l.pack.size; return; } if (l.manual) return; const base = KC.autoPrice(K.C, l.productId, l.qty, cartCust()); l.unitPrice = l.pack && l.pack.uom ? KC.uomAutoPrice(base, l.pack.size, S()) / l.pack.size : base; } // by the cup: the kg price × the cup's size, rounded
+const lineStep = (l) => (l.pack && num(l.pack.size) > 0 ? num(l.pack.size) : 1); // a carton line moves by whole cartons, a cup line by cups
+const r6 = (v) => Math.round(num(v) * 1e6) / 1e6;
+/** part units can be typed (2.5 kg, 1.5 cups) when the item is weighed / measured or sold by another unit */
+const lineDec = (l) => { const p = byId('products', l.productId); return !!(l.pack && l.pack.uom) || (!l.pack && KC.uomDecimal(uName(p), S())); };
 const isWsLine = (l) => { const px = K.C.prodX[l.productId]; return px && num(l.unitPrice) === px.priceWholesale && px.priceWholesale < px.priceMax; };
 const cartTotal = () => K.cart.lines.reduce((a, l) => a + num(l.qty) * num(l.unitPrice), 0);
-const cartCount = () => K.cart.lines.reduce((a, l) => a + num(l.qty), 0);
+const cartCount = () => K.cart.lines.reduce((a, l) => a + (lineDec(l) ? 1 : num(l.qty)), 0); // a weighed line (1.2 kg, 4 cups) is one item
 
 function posProducts() {
   const q = K.ui.posQ.toLowerCase(), cat = K.ui.posCat;
@@ -53,11 +56,11 @@ function cartHTML(inSheet, noGo) {
     if (seeCost() && px.avgCost && price < px.avgCost) warn = '<div class="tiny" style="color:var(--bad)">Below cost (' + fmt(px.avgCost) + ')</div>';
     else if (price < KC.priceFloor(K.C, l.productId, l.qty, cartCust())) warn = '<div class="tiny" style="color:' + (can('discount') ? 'var(--warn)' : 'var(--bad)') + '">Below minimum ' + fmt(KC.priceFloor(K.C, l.productId, l.qty, cartCust())) + (can('discount') ? '' : ' — not allowed') + '</div>';
     if (isWsLine(l)) warn += '<div class="tiny" style="color:var(--info)">Wholesale price' + (KC.isWholesale(cartCust()) ? '' : ' (bulk ' + px.bulkQty + '+)') + '</div>';
-    const pks = KC.packsOf(p); const st = lineStep(l);
+    const pks = KC.sellUnitsOf(p, S()); const st = lineStep(l);
     return '<div class="cl"><div class="row between">' + thumb(p, 34, 8) + '<div class="grow b ellipsis">' + esc(p.name) + '</div><button class="icon-btn" data-a="cartDel" data-i2="' + i + '">' + ic('trash', 'sm') + '</button></div>' +
-      (pks.length ? '<div class="seg pk-seg" role="group" aria-label="Sell by"><button type="button" class="' + (l.pack ? '' : 'on') + '" data-a="cartUnit" data-i2="' + i + '" data-v="-1">' + esc(p.unit && p.unit !== 'unit' ? p.unit : 'piece') + '</button>' + pks.map((k, j) => '<button type="button" class="' + (l.pack && num(l.pack.size) === k.size ? 'on' : '') + '" data-a="cartUnit" data-i2="' + i + '" data-v="' + j + '">' + esc(k.name) + ' ×' + k.size + '</button>').join('') + '</div>' : '') +
-      '<div class="row between mt" style="margin-top:6px"><div class="stepper"><button data-a="cartStep" data-i2="' + i + '" data-d="-1">−</button><input inputmode="numeric" value="' + (num(l.qty) / st) + '" data-i="cartQty" data-i2="' + i + '"><button data-a="cartStep" data-i2="' + i + '" data-d="1">+</button></div>' +
-      '<div class="row gap6"><span class="tiny faint">@</span><input class="inp price-in" inputmode="numeric" value="' + Math.round(num(l.unitPrice) * st) + '" data-i="cartPrice" data-i2="' + i + '" aria-label="Price per ' + esc(l.pack ? l.pack.name : 'piece') + '"></div></div>' +
+      (pks.length ? '<div class="seg pk-seg" role="group" aria-label="Sell by"><button type="button" class="' + (l.pack ? '' : 'on') + '" data-a="cartUnit" data-i2="' + i + '" data-v="-1">' + esc(uName(p)) + '</button>' + pks.map((k, j) => '<button type="button" class="' + (l.pack && l.pack.name === k.name && Math.abs(num(l.pack.size) - k.size) < 1e-9 ? 'on' : '') + '" data-a="cartUnit" data-i2="' + i + '" data-v="' + j + '">' + esc(k.name) + (k.uom ? '' : ' ×' + k.size) + '</button>').join('') + '</div>' : '') +
+      '<div class="row between mt" style="margin-top:6px"><div class="stepper"><button data-a="cartStep" data-i2="' + i + '" data-d="-1">−</button><input inputmode="' + (lineDec(l) ? 'decimal' : 'numeric') + '" value="' + r6(Math.round(num(l.qty) / st * 1000) / 1000) + '" data-i="cartQty" data-i2="' + i + '"><button data-a="cartStep" data-i2="' + i + '" data-d="1">+</button></div>' +
+      '<div class="row gap6"><span class="tiny faint">@</span><input class="inp price-in" inputmode="numeric" value="' + Math.round(num(l.unitPrice) * st) + '" data-i="cartPrice" data-i2="' + i + '" aria-label="Price per ' + esc(l.pack ? l.pack.name : uName(p)) + '"><span class="tiny faint">/' + esc(l.pack ? l.pack.name : uName(p)) + '</span></div></div>' +
       '<div class="row between"><div>' + warn + (px.promo && price === px.promo.price ? '<div class="tiny promo-t">' + esc(px.promo.name) + ' · usual ' + fmt(px.priceMax) + '</div>' : price !== num(px.priceMax) ? '<div class="tiny faint">Usual price ' + fmt(px.priceMax) + '</div>' : '') + '</div><div class="b money" data-lt="' + i + '">' + F(num(l.qty) * price) + '</div></div></div>';
   }).join('');
   return '<div class="' + (inSheet ? '' : 'card pad') + '">' +
@@ -117,19 +120,20 @@ function addToCart(pid) {
   const p = byId('products', pid); if (!p) return;
   const l = K.cart.lines.find((x) => x.productId === pid);
   const step = l ? lineStep(l) : 1;
-  if (cartQty(pid) + step > availFor(pid)) { toast(stockCapped() ? 'Not enough in stock' : 'Only ' + availFor(pid) + ' in stock', true); return; }
-  if (l) { l.qty = num(l.qty) + step; reprice(l); } else { const nl = { productId: pid, name: p.name, qty: 1, unitPrice: 0 }; reprice(nl); K.cart.lines.push(nl); }
+  const room = r6(availFor(pid) - cartQty(pid)); const dec = !l && KC.uomDecimal(uName(p), S()); // weighed items: what is left when less than 1 kg
+  if (step > room + 1e-9 && !(dec && room > 0)) { toast(stockCapped() ? 'Not enough in stock' : 'Only ' + fmtQ(availFor(pid)) + ' ' + uName(p) + ' in stock', true); return; }
+  if (l) { l.qty = r6(num(l.qty) + step); reprice(l); } else { const nl = { productId: pid, name: p.name, qty: dec ? Math.min(1, room) : 1, unitPrice: 0 }; reprice(nl); K.cart.lines.push(nl); }
   if (navigator.vibrate) try { navigator.vibrate(15); } catch (e) { }
   refreshPOS();
 }
 A.addCart = (el) => addToCart(el.dataset.id);
-A.cartStep = (el) => { const l = K.cart.lines[+el.dataset.i2]; const n = num(l.qty) + num(el.dataset.d) * lineStep(l); if (n > availFor(l.productId)) return toast(stockCapped() ? 'Not enough in stock' : 'Only ' + availFor(l.productId) + ' in stock', true); if (n <= 0) K.cart.lines.splice(+el.dataset.i2, 1); else { l.qty = n; reprice(l); } refreshPOS(); };
+A.cartStep = (el) => { const l = K.cart.lines[+el.dataset.i2]; const n = r6(num(l.qty) + num(el.dataset.d) * lineStep(l)); if (n > availFor(l.productId) + 1e-9) return toast(stockCapped() ? 'Not enough in stock' : 'Only ' + fmtQ(availFor(l.productId)) + ' in stock', true); if (n <= 1e-9) K.cart.lines.splice(+el.dataset.i2, 1); else { l.qty = n; reprice(l); } refreshPOS(); };
 A.cartUnit = (el) => {
-  const l = K.cart.lines[+el.dataset.i2]; const p = byId('products', l.productId); const j = +el.dataset.v; const pk = j >= 0 ? KC.packsOf(p)[j] : null;
+  const l = K.cart.lines[+el.dataset.i2]; const p = byId('products', l.productId); const j = +el.dataset.v; const pk = j >= 0 ? KC.sellUnitsOf(p, S())[j] : null;
   if (pk) {
     const n = Math.max(1, Math.round(num(l.qty) / pk.size)); const room = availFor(l.productId) - (cartQty(l.productId) - num(l.qty));
-    if (n * pk.size > room) { if (room < pk.size) return toast('Not a full ' + pk.name + ' in stock (' + room + ' left)', true); }
-    l.qty = Math.min(n, Math.floor(room / pk.size)) * pk.size; l.pack = { name: pk.name, size: pk.size, price: pk.price }; l.manual = false;
+    if (n * pk.size > room + 1e-9) { if (room + 1e-9 < pk.size) return toast('Not a full ' + pk.name + ' in stock (' + fmtQ(room) + ' ' + uName(p) + ' left)', true); }
+    l.qty = r6(Math.min(n, Math.floor(room / pk.size + 1e-9)) * pk.size); l.pack = Object.assign({ name: pk.name, size: pk.size, price: pk.price }, pk.uom ? { uom: true } : {}); l.manual = false;
   } else { l.pack = null; l.manual = false; }
   reprice(l); refreshPOS();
 };
@@ -140,7 +144,9 @@ function liveCartTotals(el, i) {
   const lt = $('[data-lt="' + i + '"]', root); if (lt) lt.textContent = F(num(l.qty) * num(l.unitPrice));
   $$('[data-ct]').forEach((x) => (x.textContent = F(cartTotal()))); saveCart();
 }
-I.cartQty = (el) => { const i = +el.dataset.i2, l = K.cart.lines[i]; const st = lineStep(l); let n = Math.max(0, Math.floor(num(el.value))) * st; if (st > 1 && n > availFor(l.productId)) { const mx = Math.floor(availFor(l.productId) / st); el.value = mx; n = mx * st; toast('Only ' + mx + ' ' + l.pack.name + (mx === 1 ? '' : 's') + ' in stock', true); } const av = availFor(l.productId); if (n > av) { n = av; el.value = av; toast('Only ' + av + ' in stock', true); } l.qty = n; const before = l.unitPrice; reprice(l); if (before !== l.unitPrice) { const pi = $('[data-i="cartPrice"][data-i2="' + i + '"]', el.closest('.sheet') || document); if (pi) pi.value = l.unitPrice; } liveCartTotals(el, i); };
+I.cartQty = (el) => { const i = +el.dataset.i2, l = K.cart.lines[i]; const st = lineStep(l); const dec = lineDec(l); const w = dec ? Math.round(Math.max(0, num(el.value)) * 1000) / 1000 : Math.max(0, Math.floor(num(el.value))); let n = r6(w * st); const av = availFor(l.productId); const nm = l.pack ? l.pack.name : uName(byId('products', l.productId));
+  if (n > av + 1e-9) { const mx = dec ? Math.floor(av / st * 1000) / 1000 : Math.floor(av / st + 1e-9); el.value = mx; n = r6(mx * st); toast('Only ' + fmtQ(mx) + ' ' + nm + ' in stock', true); }
+  l.qty = n; const before = l.unitPrice; reprice(l); if (before !== l.unitPrice) { const pi = $('[data-i="cartPrice"][data-i2="' + i + '"]', el.closest('.sheet') || document); if (pi) pi.value = Math.round(l.unitPrice * st * 100) / 100; } liveCartTotals(el, i); };
 I.cartPrice = (el) => { const i = +el.dataset.i2; const l = K.cart.lines[i]; if (l.pack) l.pack = Object.assign({}, l.pack, { price: null }); K.cart.lines[i].unitPrice = Math.max(0, num(el.value)) / lineStep(l); K.cart.lines[i].manual = true; liveCartTotals(el, i); };
 A.openCart = () => { const s = openSheet({ title: 'Cart', body: cartHTML(true), onClose: () => refreshPOS() }); s._cart = true; };
 
@@ -187,7 +193,7 @@ function cartConditionFields(bare) {
   if (!K.cart.lines.length) return '';
   const opt = (list, v) => list.map((o) => '<option' + (o === v ? ' selected' : '') + '>' + esc(o) + '</option>').join('');
   return (bare ? '' : '<h3 class="mt">Items — condition</h3>') + '<div class="' + (bare ? '' : 'card pad ') + 'col" style="gap:8px">' + K.cart.lines.map((l, i) =>
-    '<div><div class="b small ellipsis">' + esc(l.name) + ' <span class="muted">× ' + fmt(l.qty) + '</span></div><div class="grid2" style="margin-top:4px">' +
+    '<div><div class="b small ellipsis">' + esc(l.name) + ' <span class="muted">× ' + fmtQ(l.qty) + '</span></div><div class="grid2" style="margin-top:4px">' +
     '<select class="inp" data-lc="' + i + '" data-k="condition" aria-label="Condition of ' + esc(l.name) + '">' + opt(KC.CONDITIONS, lineCond(l)) + '</select>' +
     '<select class="inp" data-lc="' + i + '" data-k="working" aria-label="Is ' + esc(l.name) + ' working?">' + opt(KC.WORKING, lineWork(l)) + '</select></div></div>').join('') + '</div>';
 }
@@ -504,7 +510,7 @@ async function completeSale(v) {
     const alloc = KC.allocate(K.C, K.raw.lots, l.productId, num(l.qty), extra, K.cart.customerId, K.loc);
     if (!alloc) { toast('Not enough stock for ' + l.name + (stockCapped() ? '' : ' (' + availFor(l.productId) + ' left)'), true); return false; }
     const pm = (K.C.prodX[l.productId] || {}).promo;
-    lines.push(Object.assign({ productId: l.productId, name: (byId('products', l.productId) || l).name, qty: num(l.qty), unitPrice: num(l.unitPrice), pack: l.pack && num(l.pack.size) > 1 ? { name: l.pack.name, size: num(l.pack.size) } : undefined, condition: lineCond(l), working: lineWork(l), alloc, returns: [] }, pm && num(l.unitPrice) === pm.price ? { promoId: pm.id, promoName: pm.name } : l.promoId ? { promoId: l.promoId, promoName: l.promoName } : {}));
+    lines.push(Object.assign({ productId: l.productId, name: (byId('products', l.productId) || l).name, qty: num(l.qty), unitPrice: num(l.unitPrice), pack: l.pack && l.pack.uom && num(l.pack.size) > 0 ? { name: l.pack.name, size: num(l.pack.size), uom: true } : l.pack && num(l.pack.size) > 1 ? { name: l.pack.name, size: num(l.pack.size) } : undefined, condition: lineCond(l), working: lineWork(l), alloc, returns: [] }, pm && num(l.unitPrice) === pm.price ? { promoId: pm.id, promoName: pm.name } : l.promoId ? { promoId: l.promoId, promoName: l.promoName } : {}));
   }
   let cu = K.cart.customerId && byId('customers', K.cart.customerId);
   const qc = !cu ? await quickCustomer(v) : null; if (qc && qc.cu) cu = qc.cu; // the POS's name / phone fields

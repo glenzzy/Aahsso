@@ -291,7 +291,7 @@ A.expEdit = (el) => {
 
 /* ---------- settings + backup ---------- */
 /* ---------- settings page: section menu + one card per section ---------- */
-const SET_SECTIONS = [['business', 'Business', 'home'], ['clockin', 'Clock-in & location', 'clock'], ['currency', 'Currency', 'wallet'], ['pricing', 'Pricing', 'tag'], ['credit', 'Wholesale & credit', 'users'], ['approvals', 'Approvals', 'key'], ['money', 'Mobile money', 'wallet'], ['reminders', 'Reminders', 'wa'], ['catalogue', 'Stores & categories', 'buy'], ['delivery', 'Delivery', 'ship'], ['staff', 'Staff & pay', 'clock'], ['shop', 'Online shop', 'sell'], ['branches', 'Branches', 'home'], ['backup', 'Backup', 'dl'], ['account', 'Account', 'gear']];
+const SET_SECTIONS = [['business', 'Business', 'home'], ['clockin', 'Clock-in & location', 'clock'], ['currency', 'Currency', 'wallet'], ['pricing', 'Pricing', 'tag'], ['credit', 'Wholesale & credit', 'users'], ['approvals', 'Approvals', 'key'], ['money', 'Mobile money', 'wallet'], ['reminders', 'Reminders', 'wa'], ['catalogue', 'Stores & categories', 'buy'], ['units', 'Units of measure', 'tag'], ['delivery', 'Delivery', 'ship'], ['staff', 'Staff & pay', 'clock'], ['shop', 'Online shop', 'sell'], ['branches', 'Branches', 'home'], ['backup', 'Backup', 'dl'], ['account', 'Account', 'gear']];
 const SET_FEATURE = { clockin: ['attendance'], reminders: ['reminders'], delivery: ['delivery'], staff: ['attendance', 'leave', 'payroll'], shop: ['onlineShop'], branches: ['branches'], backup: ['excel'] };
 const ST_SET_HIDE = ['credit', 'approvals']; // Aahsso Store: kept simple (the saved values stay as they are)
 const setSections = () => SET_SECTIONS.filter(([k]) => !SET_FEATURE[k] || hasAny(...SET_FEATURE[k]));
@@ -328,7 +328,7 @@ VIEWS.settings = {
   render() {
     const s = S();
     K.ui.feeDraft = feeCopy(s.momoFeeTables);
-    K.ui.storeDraft = (s.vendors || []).slice(); K.ui.agDraft = (s.shopAgencies || []).slice(); K.ui.catDraft = catDraftFrom(s.categories); K.ui.catOpen = K.ui.catOpen || {}; K.ui.catRen = null;
+    K.ui.storeDraft = (s.vendors || []).slice(); K.ui.uomDraft = KC.unitsOf(s).map((u) => ({ name: u.name, eq: u.eq ?? '', of: u.of || '' })); K.ui.agDraft = (s.shopAgencies || []).slice(); K.ui.catDraft = catDraftFrom(s.categories); K.ui.catOpen = K.ui.catOpen || {}; K.ui.catRen = null;
     if (!can('settings')) return '<div class="card pad2 mb"><h2 class="mb">Downloads</h2><div class="row wrap"><button class="btn" data-a="backupXlsx">' + ic('dl') + 'All data as Excel</button><button class="btn" data-a="backupJson">' + ic('dl') + 'Full backup</button></div></div>';
     const cats = s.categories || KC.CATEGORIES; const subN = Object.values(cats).reduce((a, v) => a + v.length, 0);
     const secs = setSections().filter(([k]) => ((k !== 'account' && k !== 'approvals') || K.info.mode === 'saas') && !(isStore() && ST_SET_HIDE.includes(k)));
@@ -367,6 +367,9 @@ VIEWS.settings = {
       setCard('catalogue', 'Stores & categories', 'Lists that make adding purchases and items faster.',
         '<h3>' + (isStore() ? 'Suppliers you buy from' : 'Stores you buy from') + '</h3><p class="hint" style="margin:2px 0 10px">Suggested when you add a purchase. Type a name and press Enter.</p>' + storeEditor() +
         '<div class="set-sub"><h3>Categories</h3><p class="hint" style="margin:2px 0 12px">Used to group your items in stock, sales reports and the online shop. Open a category to manage its subcategories.</p>' + catEditor() + '</div>' +
+        '<button type="button" class="btn pri lg block mt2" data-a="saveSettings">' + ic('check') + 'Save settings</button>') +
+      setCard('units', 'Units of measure', 'The units you buy and sell by — kg, g, cups, bags, buckets… Each item counts its stock in one of them and can be bought or sold in any other that converts.',
+        '<p class="hint" style="margin:0 0 12px">Give a unit a size to convert it (1 cup = 250 g). kg, g, litre, mL and the like always convert. Each item can use its own size (a cup of groundnuts weighs more than a cup of salt) — set it on the item, in Stock.</p>' + uomEditor() +
         '<button type="button" class="btn pri lg block mt2" data-a="saveSettings">' + ic('check') + 'Save settings</button>') +
       (!has('delivery') ? '' : setCard('delivery', 'Delivery', 'Agencies you send parcels with, and how customers pay for deliveries.',
         '<h3>Travel agencies</h3><p class="hint" style="margin:2px 0 10px">Suggested at checkout and offered to customers in the online shop. Type a name and press Enter.</p>' + agEditor() +
@@ -504,7 +507,8 @@ A.saveSettings = async () => {
   const momoFeeTables = fee.tables;
   const rates = isStore() ? Object.assign({}, S().fxRates || {}) : {}; $$('[data-fxc]').forEach((i) => { const c = i.value.trim().toUpperCase(); const r = num($('[data-fxr="' + i.dataset.fxc + '"]').value); if (c && r > 0 && c !== v.baseCurrency) rates[c] = r; });
   const curInfo = KC.CURRENCIES.find((c) => c[0] === v.baseCurrency) || [v.baseCurrency, v.baseCurrency];
-  const patch = { currency: v.baseCurrency || 'XAF', currencySymbol: v.currencySymbol || curInfo[1], fxRates: rates, fxRate: rates.USD || num(S().fxRate) || 600, businessName: v.businessName || 'My Business', tagline: v.tagline, phone: v.phone, address: v.address, receiptFooter: v.receiptFooter, socials: Object.fromEntries(KC.SOCIALS.map(([k]) => [k, String(v['so_' + k] || '').trim().slice(0, 120)]).filter((x) => x[1])), tipsOn: !!v.tipsOn,  defaultMarkup: num(v.defaultMarkup), minMarkup: num(v.minMarkup), roundTo: num(v.roundTo), lowStock: num(v.lowStock), expiryWarnDays: num(v.expiryWarnDays), wholesaleMarkup: num(v.wholesaleMarkup), bulkQty: num(v.bulkQty), creditDays: num(v.creditDays) || 14, reminderTemplate: v.reminderTemplate, reminderEvery: num(v.reminderEvery) || 7, defaultCreditLimit: v.defaultCreditLimit === '' ? null : num(v.defaultCreditLimit),
+  const uo = uomDraftForSave(); if (uo.error) { toast(uo.error, true); const ed = $('#uomEd'); if (ed) ed.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+  const patch = { ...(uo.units ? { units: uo.units } : {}), currency: v.baseCurrency || 'XAF', currencySymbol: v.currencySymbol || curInfo[1], fxRates: rates, fxRate: rates.USD || num(S().fxRate) || 600, businessName: v.businessName || 'My Business', tagline: v.tagline, phone: v.phone, address: v.address, receiptFooter: v.receiptFooter, socials: Object.fromEntries(KC.SOCIALS.map(([k]) => [k, String(v['so_' + k] || '').trim().slice(0, 120)]).filter((x) => x[1])), tipsOn: !!v.tipsOn,  defaultMarkup: num(v.defaultMarkup), minMarkup: num(v.minMarkup), roundTo: num(v.roundTo), lowStock: num(v.lowStock), expiryWarnDays: num(v.expiryWarnDays), wholesaleMarkup: num(v.wholesaleMarkup), bulkQty: num(v.bulkQty), creditDays: num(v.creditDays) || 14, reminderTemplate: v.reminderTemplate, reminderEvery: num(v.reminderEvery) || 7, defaultCreditLimit: v.defaultCreditLimit === '' ? null : num(v.defaultCreditLimit),
     ...(v.clockCardOn ? { clockRequired: !!v.clockRequired, clockGeo: readClockGeo(v) } : {}),
     ...(K.info.mode === 'saas' && v.apDiscountPct !== undefined ? { approvals: { discountPct: v.apDiscountPct === '' ? null : Math.max(0, Math.min(100, num(v.apDiscountPct))), refundAbove: v.apRefundAbove === '' ? null : Math.max(0, num(v.apRefundAbove)), cancel: !!v.apCancel } } : {}), momoAccounts: mm, momoFeeTables, vendors: K.ui.storeDraft.slice(), shopAgencies: (K.ui.agDraft || []).slice(0, 30), staffRules: readStaffRules(v), shifts: readShifts(), categories: Object.keys(cats).length ? cats : KC.CATEGORIES };
   if (await saveSettings(patch)) {
@@ -814,6 +818,40 @@ document.addEventListener('keydown', (e) => {
 });
 document.addEventListener('focusout', (e) => { if (e.target.id === 'storeIn' && e.target.value.trim()) storeAdd(e.target.value); });
 document.addEventListener('click', (e) => { if (e.target.id === 'storeBox') $('#storeIn').focus(); });
+
+/* units of measure: name · size (1 cup = 250 g) */
+const UOM_OF = ['g', 'kg', 'mL', 'litre', 'piece', 'metre'];
+function uomEditor() { return '<div id="uomEd">' + uomEditorInner() + '</div>'; }
+function uomEditorInner() {
+  const d = K.ui.uomDraft || []; const names = d.map((u) => u.name).filter(Boolean);
+  return '<div class="card tw mb"><table class="t nonum uom-t"><thead><tr><th>Unit</th><th>Size of one</th><th></th></tr></thead><tbody>' + d.map((u, i) => {
+    const std = KC.isStdUnit(u.name);
+    const ofs = [...new Set(UOM_OF.concat(names.filter((n) => KC.uomKey(n) !== KC.uomKey(u.name))))];
+    return '<tr><td><input class="inp" data-uo="name" data-i="' + i + '" value="' + esc(u.name) + '" placeholder="e.g. cup" aria-label="Unit name" maxlength="24" translate="no"></td>' +
+      '<td>' + (std ? '<span class="hint">Standard — always converts</span>' : '<div class="row gap6 nowrap"><span class="hint">1 ' + esc(u.name || 'unit') + ' =</span><input class="inp r" style="width:84px" data-uo="eq" data-i="' + i + '" value="' + esc(u.eq) + '" inputmode="decimal" placeholder="—" aria-label="Size"><select class="inp" style="width:auto" data-uo="of" data-i="' + i + '" aria-label="Measured in"><option value="">no fixed size</option>' + ofs.map((o) => '<option' + (KC.uomKey(o) === KC.uomKey(u.of) ? ' selected' : '') + ' translate="no">' + esc(o) + '</option>').join('') + '</select></div>') + '</td>' +
+      '<td class="r"><button type="button" class="icon-btn" data-a="uomDel" data-i="' + i + '" aria-label="Remove ' + esc(u.name) + '">' + ic('x', 'sm') + '</button></td></tr>';
+  }).join('') + '</tbody></table></div><div class="row wrap"><button type="button" class="btn sm" data-a="uomAdd">' + ic('plus', 'sm') + 'Add a unit</button><button type="button" class="btn sm ghost" data-a="uomReset">Put back the usual list</button></div>';
+}
+const uomRedraw = () => { const ed = $('#uomEd'); if (ed) ed.innerHTML = uomEditorInner(); };
+A.uomAdd = () => { K.ui.uomDraft.push({ name: '', eq: '', of: '' }); setDirty(); uomRedraw(); const ins = $$('#uomEd [data-uo=name]'); if (ins.length) ins[ins.length - 1].focus(); };
+A.uomDel = (el) => { K.ui.uomDraft.splice(+el.dataset.i, 1); setDirty(); uomRedraw(); };
+A.uomReset = () => { K.ui.uomDraft = KC.DEFAULT_UNITS.map((u) => ({ name: u.name, eq: u.eq ?? '', of: u.of || '' })); setDirty(); uomRedraw(); };
+document.addEventListener('input', (e) => { const f = e.target.dataset && e.target.dataset.uo; if (!f || !K.ui.uomDraft) return; const u = K.ui.uomDraft[+e.target.dataset.i]; if (!u) return; u[f] = e.target.value; setDirty(); });
+document.addEventListener('change', (e) => { const f = e.target.dataset && e.target.dataset.uo; if (!f || !K.ui.uomDraft) return; const u = K.ui.uomDraft[+e.target.dataset.i]; if (!u) return; u[f] = e.target.value; if (f === 'name') uomRedraw(); });
+function uomDraftForSave() {
+  if (!$('#uomEd') || !K.ui.uomDraft) return {};
+  const out = []; const seen = new Set();
+  for (const u of K.ui.uomDraft) {
+    const name = String(u.name || '').trim().slice(0, 24); if (!name) continue; const k = KC.uomKey(name);
+    if (seen.has(k)) return { error: 'The unit "' + name + '" is in the list twice' }; seen.add(k);
+    const eq = num(u.eq) > 0 ? num(u.eq) : null; const of = eq && u.of && KC.uomKey(u.of) !== k ? String(u.of) : '';
+    out.push(Object.assign({ name }, eq && of && !KC.isStdUnit(name) ? { eq, of } : {}));
+  }
+  if (!out.length) return { error: 'Keep at least one unit' };
+  const test = { units: out }; const loop = out.find((u) => u.eq && !KC.uomBase(u.name, test)); // 1 cup = 2 tins, 1 tin = 3 cups…
+  if (loop) return { error: 'Give "' + loop.of + '" a size too, so "' + loop.name + '" can convert (or pick g, kg, litre…)' };
+  return { units: out };
+}
 
 /* travel agencies: chips + "type and press Enter" */
 function agEditor() {

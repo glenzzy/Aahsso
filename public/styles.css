@@ -3342,3 +3342,10 @@ td.cm-exs{display:table-cell}
 .ph-row>div{min-width:0}
 /* Aahsso Store purchase: price paid + selling price */
 table.pu-t2.pu-st td:nth-child(3){width:120px} table.pu-t2.pu-st td:nth-child(4){width:130px} table.pu-t2.pu-st td:nth-child(5){width:84px} table.pu-t2.pu-st td:nth-child(6){width:76px}
+/* units of measure: Settings list, the item's other units, the purchase unit picker */
+.uom-t td{vertical-align:middle}
+.uom-t .toggle{margin:0}
+.pu-qw.pu-qu{display:flex;gap:4px;align-items:center}
+.pu-qw.pu-qu .inp[data-f=qty]{min-width:0;flex:1}
+.pu-qw.pu-qu .pu-us{width:auto;max-width:86px;flex:none;padding-left:6px;padding-right:22px}
+table.pu-t2.pu-st td:nth-child(2){width:170px}

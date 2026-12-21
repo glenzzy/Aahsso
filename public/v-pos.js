@@ -34,9 +34,9 @@ function posTiles() {
     const px = K.C.prodX[p.id] || {}; const q = cartQty(p.id); const left = availFor(p.id) - q; const src = imgSrc(p.image);
     const price = px.promo ? px.promo.price : px.priceMax;
     return '<button type="button" class="pos-t' + (q ? ' in' : '') + (left <= 0 ? ' out' : '') + '" data-a="posAdd" data-id="' + p.id + '"' + (left <= 0 ? ' aria-disabled="true"' : '') + '>' +
-      (q ? '<span class="pos-q">' + q + '</span>' : '') +
+      (q ? '<span class="pos-q">' + fmtQ(q) + '</span>' : '') +
       (src ? '<span class="pos-img"><img src="' + esc(src) + '" alt="" loading="lazy"></span>' : '<span class="pos-img ph" style="background:' + catColor(p.category) + '">' + esc(initials(p.name)) + '</span>') +
-      '<span class="pos-n">' + esc(p.name) + '</span><span class="pos-p money">' + fmt(price) + (px.promo ? ' <s>' + fmt(px.priceMax) + '</s>' : '') + '</span>' +
+      '<span class="pos-n">' + esc(p.name) + '</span><span class="pos-p money">' + fmt(price) + (KC.uomDecimal(uName(p), S()) ? '<small>/' + esc(uName(p)) + '</small>' : '') + (px.promo ? ' <s>' + fmt(px.priceMax) + '</s>' : '') + '</span>' +
       '<span class="pos-s">' + (left <= 0 ? 'Sold out' : qtyTxt(left, ' left')) + '</span></button>';
   }).join('');
 }
@@ -44,10 +44,10 @@ function posCartLines() {
   const c = K.cart;
   if (!c.lines.length) return '<div class="pos-cempty">' + ic('sell') + '<div>Tap an item or scan a barcode</div></div>';
   return c.lines.map((l, i) => {
-    const p = byId('products', l.productId) || { name: l.name }; const st = lineStep(l); const pks = KC.packsOf(p);
+    const p = byId('products', l.productId) || { name: l.name }; const st = lineStep(l); const pks = KC.sellUnitsOf(p, S());
     return '<div class="pos-l"><div class="pos-ln"><b>' + esc(p.name) + '</b><span class="money">' + fmt(num(l.qty) * num(l.unitPrice)) + '</span></div>' +
-      '<div class="pos-lr"><div class="pos-step"><button type="button" data-a="cartStep" data-i2="' + i + '" data-d="-1" aria-label="One less">' + ic('minus') + '</button><span>' + (num(l.qty) / st) + (l.pack ? ' ' + esc(l.pack.name) : '') + '</span><button type="button" data-a="cartStep" data-i2="' + i + '" data-d="1" aria-label="One more">' + ic('plus') + '</button></div>' +
-      (pks.length ? '<button type="button" class="pos-pk" data-a="posPack" data-i2="' + i + '">' + (l.pack ? 'by ' + esc(p.unit || 'piece') : 'by ' + esc(pks[0].name)) + '</button>' : '') +
+      '<div class="pos-lr"><div class="pos-step"><button type="button" data-a="cartStep" data-i2="' + i + '" data-d="-1" aria-label="One less">' + ic('minus') + '</button><span>' + fmtQ(num(l.qty) / st) + ' ' + esc(KC.uomPlural(l.pack ? l.pack.name : uName(p), num(l.qty) / st)) + '</span><button type="button" data-a="cartStep" data-i2="' + i + '" data-d="1" aria-label="One more">' + ic('plus') + '</button></div>' +
+      (pks.length ? '<button type="button" class="pos-pk" data-a="posPack" data-i2="' + i + '" title="Change the unit">' + ic('chev', 'sm') + 'by ' + esc(posNextUnit(l, p, pks).name) + '</button>' : '') +
       '<span class="tiny muted">@ ' + fmt(num(l.unitPrice) * st) + '</span><button type="button" class="pos-del" data-a="cartDel" data-i2="' + i + '" aria-label="Remove">' + ic('trash', 'sm') + '</button></div></div>';
   }).join('');
 }
@@ -96,7 +96,9 @@ function posRefresh() {
 A.posAdd = (el) => { if (el.getAttribute('aria-disabled') === 'true') return toast('Sold out', true); addToCart(el.dataset.id); el.classList.add('tap'); setTimeout(() => el.classList.remove('tap'), 180); };
 A.posCat = (el) => { POS.cat = el.dataset.v; $$('#posCats button').forEach((b) => b.classList.toggle('on', b === el)); $('#posGrid').innerHTML = posTiles(); $('#posGrid').scrollTop = 0; };
 A.posClear = async () => { if (K.cart.lines.length > 1 && !(await confirmBox('Clear the cart?', 'Clear'))) return; A.cartClear(); };
-A.posPack = (el) => { const l = K.cart.lines[+el.dataset.i2]; A.cartUnit({ dataset: { i2: el.dataset.i2, v: l.pack ? '-1' : '0' } }); }; // by the bottle ⇄ by the crate
+/** the till's unit button: the next way to sell it (piece → carton → … → piece; kg → cup → bag → kg) */
+function posNextUnit(l, p, pks) { const at = l.pack ? pks.findIndex((k) => k.name === l.pack.name && Math.abs(k.size - num(l.pack.size)) < 1e-9) : -1; const j = at + 1 < pks.length ? at + 1 : -1; return { j, name: j < 0 ? uName(p) : pks[j].name }; }
+A.posPack = (el) => { const l = K.cart.lines[+el.dataset.i2]; const p = byId('products', l.productId); A.cartUnit({ dataset: { i2: el.dataset.i2, v: String(posNextUnit(l, p, KC.sellUnitsOf(p, S())).j) } }); };
 A.posCartSheet = () => { const sh = openSheet({ title: 'Cart', body: posPanel() }); sh._posCart = true; sh.classList.add('pos-sheet'); };
 A.posExit = () => { if (document.fullscreenElement) document.exitFullscreen().catch(() => { }); go(can('salesAll') || can('payments') ? 'sales' : 'home'); };
 A.posFull = () => { const d = document.documentElement; if (document.fullscreenElement) document.exitFullscreen().catch(() => { }); else if (d.requestFullscreen) d.requestFullscreen().catch(() => toast('Full screen is not available on this device', true)); };

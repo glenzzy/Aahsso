@@ -40,7 +40,7 @@
   const DEFAULT_SETTINGS = {
     approvals: { discountPct: null, refundAbove: null, cancel: false }, // when even staff allowed to do it need a manager's PIN (Settings → Approvals)
     businessName: 'My Business', tagline: '', phone: '', whatsapp: '', address: 'Douala, Cameroon', logo: '',
-    fxRate: 600, currency: 'XAF', currencySymbol: 'FCFA', fxRates: { USD: 600, EUR: 655.957 }, defaultMarkup: 100, minMarkup: 50, roundTo: 50, lowStock: 3, expiryWarnDays: 60,
+    fxRate: 600, currency: 'XAF', currencySymbol: 'FCFA', fxRates: { USD: 600, EUR: 655.957 }, units: null, defaultMarkup: 100, minMarkup: 50, roundTo: 50, lowStock: 3, expiryWarnDays: 60,
     staffSeeCosts: false, wholesaleMarkup: 60, bulkQty: 0, creditDays: 14,
     reminderTemplate: 'Hello {name}, this is a friendly reminder from {business}. Your balance is {balance} (due {due}). You can pay by Cash or Mobile Money: {momo}. Thank you!',
     tipsOn: true, socials: {}, reminderEvery: 7, receiptFooter: 'Thank you for your business! Goods sold in good condition.',
@@ -245,7 +245,7 @@
     if (!c) return 'Choose why the stock was lost';
     const lines = Array.isArray(L.lines) ? L.lines : [];
     if (!lines.length) return 'Add at least one item';
-    for (const l of lines) { if (!l || !l.productId) return 'An item is missing'; const q = num(l.qty); if (!(q > 0) || Math.floor(q) !== q) return 'Quantities must be whole numbers above 0'; }
+    for (const l of lines) { if (!l || !l.productId) return 'An item is missing'; const q = num(l.qty); if (!(q > 0)) return 'Quantities must be above 0'; }
     if (new Set(lines.map((l) => l.productId)).size !== lines.length) return 'Each item only once';
     if (c.photo && !(Array.isArray(L.photos) && L.photos.length)) return 'Add a photo — it is required for ' + c.label.toLowerCase();
     if (c.k === 'other' && String(L.notes || '').trim().length < 3) return 'Explain what happened in the note';
@@ -795,8 +795,8 @@
       .filter((c) => c.av > 0)
       .sort((a, b) => (!!b.l.reservedFor - !!a.l.reservedFor) || (a.l.expiry || '9999') < (b.l.expiry || '9999') ? -1 : (a.l.expiry || '9999') > (b.l.expiry || '9999') ? 1 : (a.l.purchaseDate || '') < (b.l.purchaseDate || '') ? -1 : 1);
     let need = num(qty); const out = [];
-    for (const c of cands) { if (need <= 0) break; const take = Math.min(need, c.av); out.push({ lotId: c.l.id, qty: take }); need -= take; }
-    return need > 0 ? null : out;
+    for (const c of cands) { if (need <= 1e-9) break; const take = r3(Math.min(need, c.av)); if (take <= 0) continue; out.push({ lotId: c.l.id, qty: take }); need = Math.round((need - take) * 1e6) / 1e6; }
+    return need > 1e-6 ? null : out;
   }
 
   /** Server/client check: does this sale fit in stock? Returns list of problems. */
@@ -884,7 +884,7 @@
     return full + ' ' + plural(pk.name, full) + (rest ? ' + ' + rest + ' ' + plural(u, rest) : '');
   }
   /** a sale line, in words: "2 × carton of 24 @ 30,000" or "3 × 1,250" */
-  const lineQtyText = (l, fmtN) => l.pack && num(l.pack.size) > 1 ? (num(l.qty) / num(l.pack.size)) + ' × ' + l.pack.name + ' of ' + l.pack.size + ' @ ' + fmtN(num(l.unitPrice) * num(l.pack.size)) : l.qty + ' × ' + fmtN(l.unitPrice);
+  const lineQtyText = (l, fmtN) => l.pack && l.pack.uom ? r3(num(l.qty) / num(l.pack.size)) + ' ' + uomPlural(l.pack.name, num(l.qty) / num(l.pack.size)) + ' @ ' + fmtN(num(l.unitPrice) * num(l.pack.size)) : l.pack && num(l.pack.size) > 1 ? (num(l.qty) / num(l.pack.size)) + ' × ' + l.pack.name + ' of ' + l.pack.size + ' @ ' + fmtN(num(l.unitPrice) * num(l.pack.size)) : l.qty + ' × ' + fmtN(l.unitPrice);
 
   /* ---------------- units of measure ---------------- */
   const SELL_UNITS = ['piece', 'pack', 'packet', 'box', 'case', 'carton', 'bottle', 'can', 'tin', 'jar', 'bag', 'sachet', 'cube', 'bunch', 'heap', 'tray', 'roll', 'pair', 'set', 'dozen', 'kg', 'lb', 'litre', 'gallon', 'metre', 'unit'];
@@ -905,6 +905,54 @@
     if (u[0] === 'screen') return r2(v * 2.54) + ' cm';
     return '';
   }
+  /* ---------------- units of measure: what you buy and sell by ----------------
+   * Settings → Units of measure lists the units (kg, g, cup, bag…), each with an optional size ("1 cup = 250 g").
+   * kg, g, lb, oz, L, mL… are standard and always convert. An item counts its stock in its own unit (product.unit)
+   * and can give its own size for any unit: product.unitEq = { cup: 0.3 } → 1 cup of THIS item = 0.3 of its unit.
+   * product.unitPrices = { cup: 400 } fixes the price of one cup (else worked out from the item's price).
+   * product.unitOff = ['g'] → not offered when selling. A sale line sold by another unit keeps qty in the item's
+   * unit and carries pack: { name, size, price, uom: true } (size = item units in one of it). */
+  const STD_UOM = { g: ['mass', 1], gram: ['mass', 1], grams: ['mass', 1], kg: ['mass', 1000], kilo: ['mass', 1000], lb: ['mass', 453.59237], oz: ['mass', 28.349523125], t: ['mass', 1e6], tonne: ['mass', 1e6],
+    ml: ['vol', 1], cl: ['vol', 10], dl: ['vol', 100], l: ['vol', 1000], litre: ['vol', 1000], liter: ['vol', 1000], gallon: ['vol', 3785.411784], gal: ['vol', 3785.411784],
+    piece: ['count', 1], pcs: ['count', 1], unit: ['count', 1], m: ['len', 100], metre: ['len', 100], meter: ['len', 100], cm: ['len', 1] };
+  const DEFAULT_UNITS = [{ name: 'piece' }, { name: 'kg' }, { name: 'g' }, { name: 'litre' }, { name: 'mL' }, { name: 'cup', eq: 250, of: 'g' }, { name: 'bag', eq: 50, of: 'kg' }, { name: 'bucket', eq: 5, of: 'litre' },
+    { name: 'tin' }, { name: 'heap' }, { name: 'bunch' }, { name: 'packet' }, { name: 'bottle' }, { name: 'carton' }, { name: 'metre' }];
+  const uomKey = (n) => String(n || '').trim().toLowerCase();
+  /** "3 cups", "2.5 kg" (short signs never take an s) */
+  const uomPlural = (name, n) => (num(n) <= 1 || /^(kg|g|mg|lb|lbs|oz|ml|cl|dl|l|t|gal|m|cm|mm|pcs)$/i.test(String(name).trim()) ? name : /(s|x|ch|sh)$/.test(name) ? name + 'es' : name + 's');
+  const unitsOf = (S) => (S && Array.isArray(S.units) && S.units.length ? S.units : DEFAULT_UNITS).filter((u) => u && uomKey(u.name));
+  const isStdUnit = (n) => !!STD_UOM[uomKey(n)];
+  /** [kind, amount in the kind's smallest unit] for one of this unit (standard, or sized in Settings), or null */
+  function uomBase(name, S, depth) {
+    const k = uomKey(name); if (STD_UOM[k]) return STD_UOM[k]; if ((depth || 0) > 4) return null;
+    const u = unitsOf(S).find((x) => uomKey(x.name) === k); if (!u || !(num(u.eq) > 0) || !u.of) return null;
+    const b = uomBase(u.of, S, (depth || 0) + 1); return b ? [b[0], b[1] * num(u.eq)] : null;
+  }
+  /** how many `to` in one `from` (for this item when given: its own sizes first), or null when they don't convert */
+  function uomFactor(from, to, S, p) {
+    if (!uomKey(from) || !uomKey(to)) return null; if (uomKey(from) === uomKey(to)) return 1;
+    const plain = (f, t) => { const a = uomBase(f, S), b = uomBase(t, S); return a && b && a[0] === b[0] ? a[1] / b[1] : null; };
+    const own = p && (p.unit || 'piece');
+    if (own) { const eq = (u) => { const v = p.unitEq && p.unitEq[uomKey(u)]; return num(v) > 0 ? num(v) : null; };
+      const toOwn = (u) => uomKey(u) === uomKey(own) ? 1 : eq(u) || plain(u, own); const a = toOwn(from), b = toOwn(to); if (a && b) return a / b; }
+    return plain(from, to);
+  }
+  /** quantities in this unit can have decimals (2.5 kg) — weight / volume / length, or anything sized by weight… */
+  const uomDecimal = (name, S) => { const b = uomBase(name, S); return !!b && b[0] !== 'count'; };
+  const r3 = (v) => Math.round(num(v) * 1000) / 1000;
+  /** the other units this item sells by: { name, size (item units in one), price | null, uom: true } */
+  function uomsOf(p, S) {
+    if (!p) return []; const own = p.unit || 'piece'; const off = new Set((p.unitOff || []).map(uomKey)); const out = []; const seen = new Set([uomKey(own)]);
+    const measured = uomDecimal(own, S); const mine = Object.keys(p.unitEq || {}).filter((k) => num(p.unitEq[k]) > 0);
+    const names = unitsOf(S).map((u) => u.name).filter((n) => measured || mine.includes(uomKey(n))).concat(mine);
+    names.forEach((n) => { const k = uomKey(n); if (seen.has(k) || off.has(k)) return; seen.add(k); const size = uomFactor(n, own, S, p); if (!(size > 0)) return;
+      const pr = p.unitPrices && num(p.unitPrices[k]) > 0 ? num(p.unitPrices[k]) : null; out.push({ name: (unitsOf(S).find((u) => uomKey(u.name) === k) || { name: n }).name, size, price: pr, uom: true }); });
+    return out;
+  }
+  /** every way the item can be sold besides its own unit: cartons / crates (packs), then other units */
+  const sellUnitsOf = (p, S) => { const pk = packsOf(p); const names = new Set(pk.map((k) => uomKey(k.name))); return pk.concat(uomsOf(p, S).filter((u) => !names.has(uomKey(u.name)))); };
+  /** the price of one of `u` when not fixed: the item's price × size, rounded like your prices (small units: to 1) */
+  const uomAutoPrice = (base, size, S) => { const raw = num(base) * num(size); const rt = num(S && S.roundTo) || 1; return raw >= rt * 10 ? Math.ceil(raw / rt - 1e-9) * rt : raw >= 1 ? Math.ceil(raw - 1e-9) : Math.round(raw * 100) / 100; };
   function sizeLabel(p) { if (!p || !num(p.size) || !p.sizeUnit) return ''; const c = convertSize(p.size, p.sizeUnit); return num(p.size) + ' ' + p.sizeUnit + (c ? ' (' + c + ')' : ''); }
 
   /* ---------------- analytics ---------------- */
@@ -1822,7 +1870,7 @@
   function creditLimitOf(S, c) { if (!c) return null; const v = c.creditLimit; if (v !== undefined && v !== null && v !== '') return num(v); const d = S.defaultCreditLimit; return d !== undefined && d !== null && d !== '' ? num(d) : null; }
 
   return { ASSET_CATS, ASSET_LIFE, ASSET_STATUSES, ASSET_GONE, DEP_METHODS, assetCost, assetStart, assetLife, assetMethod, assetBookOn, assetValue, assetDepreciation, assetTotals, assetSchedule, assetGone, assetCheck,
-    PACK_NAMES, packsOf, packText, lineQtyText, LOSS_CAUSES, lossCause, lossCauseOf, lossCheck, ACT_TYPES, describeChange, rolesWith, rateOf, RETURN_REASONS, TRANSFER_REASONS, CURRENCIES, validateTransfer, isWholesale, autoPrice, priceFloor, collectedBy, billTotals, dueDateOf, lotCap, customerBalance, creditLimitOf, num, roundTo, DEFAULT_SETTINGS, DEFAULT_MOMO_FEE_TABLES, CATEGORIES, SOURCE_TYPES, EXPENSE_STAGES, EXPENSE_PHASES, expenseStage, allocTax, sellingPrices, PROMO_TYPES, promoStatus, promoActive, promoCovers, promoPriceOf, localDay, currencySymbolOf, shipPhase, CONDITIONS, WORKING, DELIVERY_MODES, OUR_DELIVERY, DELIVERY_PAY_WHEN, deliveryRule, handOverBlock, DELIVERY_PAYERS, DELIVERY_STATUSES, deliveryModeLabel, isDelivery, deliveryFeeDue, cleanDelivery, shopCatalog, FEATURES, FEATURE_KEYS, EDITIONS, EDITION_KEYS, editionOf, locWord, limitLabel, editionHas, featuresOf, featureOn, anyOn, PERM_FEATURE, permFeatureOn, ROUTE_FEATURE, routeFeatureOn, COLLECTION_FEATURE, HIDDEN_WHEN_OFF, permsWithFeatures, staffIdOf, PAY_TYPES, isWeekKey, weekOf, inPeriod, payEvery, periodOf, LEAVE_TYPES, LEAVE_STATUS, CLOCK, STAFF_DEFAULTS, DEFAULT_SHIFTS, dowOf, shiftsOf, isOvernight, shiftMins, shiftTimes, rotaId, planOf, plannedShift, clockDayFor, staffRules, dayState, clockNext, leaveDates, leavePaid, leaveBalance, leaveOverlaps, staffMonth, payslipDraft, tillMoves, monthDays, datesBetween, shopSlugify, shopSlugError, SHOP_SLUG_RE, publicItem, validateShopOrder, PAY_METHODS, SALE_PAY_METHODS, PURCHASE_PAY_METHODS, newTxnId, EQUITY_ROLES, LENDER_ROLES, CAPITAL_TYPES, CAPITAL_METHODS, loanSchedule, capitalSummary, openingTotals, capitalInterest, capitalCheck, geoDistance, GEO_MIN_RADIUS, clockPlace, clockWhere, mustClock, isClockedIn, stockCapOf, stockShown, orderOuts, serveBlocked, kitchenOnly, CF_SECTIONS, CF_ROWS, cfRow, accountOf, cashLedger, openingCash, cfPeriods, cashFlow, cashPosition, isMobileMoney, momoNetwork, MOMO_USES, momoAccountsFor, calcMomoFee, validatePayment, saleTxnId, billTxnId, paymentFees, SHIP_STATUSES, COST_CATEGORIES, ADJ_REASONS, EXPENSE_CATS, saleTotals, saleTip, SOCIALS, socialLinks, computeAll, allocate, validateSale,
+    PACK_NAMES, packsOf, packText, lineQtyText, STD_UOM, DEFAULT_UNITS, unitsOf, isStdUnit, uomKey, uomBase, uomFactor, uomDecimal, uomPlural, uomsOf, sellUnitsOf, uomAutoPrice, LOSS_CAUSES, lossCause, lossCauseOf, lossCheck, ACT_TYPES, describeChange, rolesWith, rateOf, RETURN_REASONS, TRANSFER_REASONS, CURRENCIES, validateTransfer, isWholesale, autoPrice, priceFloor, collectedBy, billTotals, dueDateOf, lotCap, customerBalance, creditLimitOf, num, roundTo, DEFAULT_SETTINGS, DEFAULT_MOMO_FEE_TABLES, CATEGORIES, SOURCE_TYPES, EXPENSE_STAGES, EXPENSE_PHASES, expenseStage, allocTax, sellingPrices, PROMO_TYPES, promoStatus, promoActive, promoCovers, promoPriceOf, localDay, currencySymbolOf, shipPhase, CONDITIONS, WORKING, DELIVERY_MODES, OUR_DELIVERY, DELIVERY_PAY_WHEN, deliveryRule, handOverBlock, DELIVERY_PAYERS, DELIVERY_STATUSES, deliveryModeLabel, isDelivery, deliveryFeeDue, cleanDelivery, shopCatalog, FEATURES, FEATURE_KEYS, EDITIONS, EDITION_KEYS, editionOf, locWord, limitLabel, editionHas, featuresOf, featureOn, anyOn, PERM_FEATURE, permFeatureOn, ROUTE_FEATURE, routeFeatureOn, COLLECTION_FEATURE, HIDDEN_WHEN_OFF, permsWithFeatures, staffIdOf, PAY_TYPES, isWeekKey, weekOf, inPeriod, payEvery, periodOf, LEAVE_TYPES, LEAVE_STATUS, CLOCK, STAFF_DEFAULTS, DEFAULT_SHIFTS, dowOf, shiftsOf, isOvernight, shiftMins, shiftTimes, rotaId, planOf, plannedShift, clockDayFor, staffRules, dayState, clockNext, leaveDates, leavePaid, leaveBalance, leaveOverlaps, staffMonth, payslipDraft, tillMoves, monthDays, datesBetween, shopSlugify, shopSlugError, SHOP_SLUG_RE, publicItem, validateShopOrder, PAY_METHODS, SALE_PAY_METHODS, PURCHASE_PAY_METHODS, newTxnId, EQUITY_ROLES, LENDER_ROLES, CAPITAL_TYPES, CAPITAL_METHODS, loanSchedule, capitalSummary, openingTotals, capitalInterest, capitalCheck, geoDistance, GEO_MIN_RADIUS, clockPlace, clockWhere, mustClock, isClockedIn, stockCapOf, stockShown, orderOuts, serveBlocked, kitchenOnly, CF_SECTIONS, CF_ROWS, cfRow, accountOf, cashLedger, openingCash, cfPeriods, cashFlow, cashPosition, isMobileMoney, momoNetwork, MOMO_USES, momoAccountsFor, calcMomoFee, validatePayment, saleTxnId, billTxnId, paymentFees, SHIP_STATUSES, COST_CATEGORIES, ADJ_REASONS, EXPENSE_CATS, saleTotals, saleTip, SOCIALS, socialLinks, computeAll, allocate, validateSale,
     servedUnpaid, stockMovements, MOVE_TYPES, orderNoText, venueClock, recipeShort, takeawayOf, validateTakeaway, takeawayStage, RESTO_FEATURES, VENUE_TYPES, venueLabel, VENUE_PLANS, venueStations, stationOf, MENU_CATS, DRINK_CATS, hhActive, menuPrice, menuUnits, allocUpTo, allocMenu, tabLines, validateMenuOrder, orderState, loyaltyPoints, RESV_STATUSES, menuKind,
     PERMS, ROLES, permsFor, SELL_UNITS, SIZE_UNITS, convertSize, sizeLabel, saleFacts, groupBy, summarize, inventoryHealth, projections, addDays, daysBetween };
 });

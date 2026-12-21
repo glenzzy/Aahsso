@@ -60,14 +60,14 @@ function stockRows(list) {
       { k: 'size', label: 'Size', v: (p) => KC.sizeLabel(p) || '' },
       { k: 'unit', label: 'Unit', v: (p) => p.unit || '', cls: 'mut' },
       { k: 'barcode', label: 'Barcode', v: (p) => p.barcode || '', cls: 'mut' },
-      { k: 'qty', label: multi ? 'In stock here' : 'In stock', core: true, num: true, cls: 'b', v: here, html: (p) => (stockCapped() ? qtyTxt(here(p)) : fmt(here(p))) + (X(p).inService > 0 ? '<div class="tiny np-t" title="Served on open bills: already out of the shelf, not paid yet">' + fmt(Math.round(X(p).inService * 100) / 100) + ' served · not paid</div>' : '') + (KC.packText(p, here(p)) ? '<div class="tiny muted pk-t">' + esc(KC.packText(p, here(p))) + '</div>' : ''), total: (rows) => fmt(dtSum(rows, here)) },
+      { k: 'qty', label: multi ? 'In stock here' : 'In stock', core: true, num: true, cls: 'b', v: here, html: (p) => (stockCapped() ? qtyTxt(here(p)) : fmtQ(here(p))) + (KC.uomDecimal(uName(p), S()) ? ' <span class="faint">' + esc(uName(p)) + '</span>' : '') + (X(p).inService > 0 ? '<div class="tiny np-t" title="Served on open bills: already out of the shelf, not paid yet">' + fmt(Math.round(X(p).inService * 100) / 100) + ' served · not paid</div>' : '') + (KC.packText(p, here(p)) ? '<div class="tiny muted pk-t">' + esc(KC.packText(p, here(p))) + '</div>' : ''), total: (rows) => fmt(dtSum(rows, here)) },
       multi && !stockCapped() ? { k: 'all', label: 'All branches', num: true, v: (p) => X(p).available } : null,
       stockCapped() ? null : { k: 'inc', label: 'Incoming', core: !isStore(), num: true, v: (p) => X(p).transit + X(p).us || '', total: (rows) => fmt(dtSum(rows, (p) => X(p).transit + X(p).us)) },
       stockCapped() ? null : { k: 'held', label: 'Held for clients', num: true, v: (p) => X(p).reserved || '' },
       barPrices() ? { k: 'price', label: 'Price', core: true, money: true, v: (p) => menuPricesOf(p.id).unit, html: (p) => { const mp = menuPricesOf(p.id); return mp.unit ? fmt(mp.unit) + (mp.crate ? '<div class="tiny faint">' + esc(mp.packName) + ' ' + fmt(mp.crate) + '</div>' : '') : '<span class="faint small">not on the menu</span>'; } } :
-      { k: 'price', label: 'Selling price', core: true, money: true, v: (p) => X(p).promo ? X(p).promo.price : X(p).priceMax, html: (p) => X(p).promo ? '<span class="promo-p">' + fmt(X(p).promo.price) + '</span> <s class="faint">' + fmt(X(p).priceMax) + '</s>' : fmt(X(p).priceMax) },
+      { k: 'price', label: 'Selling price', core: true, money: true, v: (p) => X(p).promo ? X(p).promo.price : X(p).priceMax, html: (p) => X(p).promo ? '<span class="promo-p">' + fmt(X(p).promo.price) + '</span> <s class="faint">' + fmt(X(p).priceMax) + '</s>' : fmt(X(p).priceMax) + (KC.uomDecimal(uName(p), S()) ? '<span class="faint">/' + esc(uName(p)) + '</span>' : '') },
       { k: 'ws', label: 'Wholesale price', money: true, v: (p) => X(p).priceWholesale },
-      { k: 'min', label: 'Lowest price', money: true, v: (p) => X(p).priceMin },
+      { k: 'min', label: 'Lowest allowed', money: true, v: (p) => X(p).priceMin },
       cost ? { k: 'avg', label: 'Avg ' + costWord(), money: true, v: (p) => Math.round(X(p).avgCost) } : null,
       cost ? { k: 'val', label: 'Stock value (cost)', money: true, v: (p) => Math.round(X(p).stockValue), total: (rows) => fmt(dtSum(rows, (p) => X(p).stockValue)) } : null,
       { k: 'sold', label: 'Sold', num: true, v: (p) => X(p).sold || '' },
@@ -215,7 +215,7 @@ function editProduct(id) {
   const p = byId('products', id); const x = K.C.prodX[id];
   const sh = openSheet({
     title: 'Edit item',
-    body: '<div class="col"><div class="row"><div class="photo-slot" data-a="pickPhoto">' + (imgSrc(p.image) ? '<img src="' + esc(imgSrc(p.image)) + '">' : ic('cam')) + '</div><div class="grow">' + field('Item name', inp('name', p.name)) + '</div></div><div class="grid2">' + field('Brand', inp('brand', p.brand || '', 'placeholder="e.g. Samsung"')) + field('Model', inp('model', p.model || '', 'placeholder="e.g. Galaxy A15"')) + '</div>' + unitFields(p) + packFields(p) + '<div class="grid2">' + field('Category', sel('category', !p.category || catOpts().includes(p.category) ? catOpts() : [p.category].concat(catOpts()), p.category, 'id="pCat"')) + field('Subcategory', sel('subcategory', subOpts(p.category), p.subcategory, 'id="pSub"')) + '</div>' +
+    body: '<div class="col"><div class="row"><div class="photo-slot" data-a="pickPhoto">' + (imgSrc(p.image) ? '<img src="' + esc(imgSrc(p.image)) + '">' : ic('cam')) + '</div><div class="grow">' + field('Item name', inp('name', p.name)) + '</div></div><div class="grid2">' + field('Brand', inp('brand', p.brand || '', 'placeholder="e.g. Samsung"')) + field('Model', inp('model', p.model || '', 'placeholder="e.g. Galaxy A15"')) + '</div>' + unitFields(p) + uomFields(p) + packFields(p) + '<div class="grid2">' + field('Category', sel('category', !p.category || catOpts().includes(p.category) ? catOpts() : [p.category].concat(catOpts()), p.category, 'id="pCat"')) + field('Subcategory', sel('subcategory', subOpts(p.category), p.subcategory, 'id="pSub"')) + '</div>' +
       '<div class="grid2">' + field('Condition', sel('condition', KC.CONDITIONS, p.condition || 'New')) + field('Barcode', '<div class="row gap6">' + inp('barcode', p.barcode, 'id="pBar" placeholder="Scan or generate"') + '<button class="btn sm" type="button" data-a="genBar">Gen</button></div>') + '</div>' +
       (barPrices() ? (() => { const mp = menuPricesOf(p.id); return '<div class="card pad"><h3>Selling price</h3><div class="row wrap gap6 mt" style="align-items:baseline">' + (mp.unit ? '<span>Per ' + esc(mp.unitName) + ' <b class="money">' + F(mp.unit) + '</b></span>' + (mp.crate ? '<span class="faint">·</span><span>per ' + esc(mp.packName) + ' of ' + mp.size + ' <b class="money">' + F(mp.crate) + '</b></span>' : '') : '<span class="muted">Not on the menu yet</span>') + '</div><div class="hint mt">Prices are set on the menu, and are the same everywhere.</div><button type="button" class="btn sm mt" data-a="priceOnMenu" data-id="' + p.id + '">' + ic('tag', 'sm') + (mp.line ? 'Change on the menu' : 'Put it on the menu') + '</button></div>'; })() :
       '<div class="card pad"><h3>Pricing</h3><div class="tiny muted mb">Average ' + costWord() + ': <b class="money">' + F(x.avgCost) + '</b>. Leave the selling price empty to follow the markup.</div><div class="grid2">' +
@@ -226,6 +226,7 @@ function editProduct(id) {
       '<label class="toggle"><input type="checkbox" name="archived" ' + (p.archived ? 'checked' : '') + '>Archive (hide from lists)</label></div>',
     foot: '<button class="btn grow" data-a="sheetClose">Cancel</button><button class="btn pri grow" id="pSave">Save</button>',
   });
+  uomWire(sh, p);
   $('#pCat', sh).onchange = (e) => ($('#pSub', sh).innerHTML = subOpts(e.target.value).map((s) => '<option>' + esc(s) + '</option>').join(''));
   $('#pSave', sh).onclick = async () => {
     const v = formVals(sh);
@@ -234,6 +235,7 @@ function editProduct(id) {
     if (v.barcode && K.raw.products.some((o) => o.id !== id && o.barcode === v.barcode)) return toast('Another item already uses this barcode', true);
     v.size = v.size === '' ? null : num(v.size);
     if ('kitchen' in v) { v.kitchen = !!v.kitchen; if (v.kitchen && rMenuUses(id).length) return toast(p.name + ' is on the menu as itself (' + rMenuUses(id).join(', ') + ') — take it off the menu first, or keep it for sale', true); }
+    const uo = readUoms(sh); if (typeof uo === 'string') return toast(uo, true); Object.assign(v, uo);
     const packs = readPacks(sh, p); if (typeof packs === 'string') return toast(packs, true); v.packs = packs; ['pkName0', 'pkSize0', 'pkPrice0', 'pkName1', 'pkSize1', 'pkPrice1', 'pkName2', 'pkSize2', 'pkPrice2'].forEach((k) => delete v[k]);
     if (sh._photo) { try { v.image = await storePhoto(sh._photo); } catch (e) { toast(e.message, true); } }
     if (await save('products', withPriceLog(p, Object.assign({}, p, v), 'Edit item'))) { closeSheet(); scheduleRender(); refreshSheets(); toast('Saved'); }
@@ -518,7 +520,7 @@ A.openPurchase = (el) => {
     '<div class="grid4 mb">' + kpi('Total', cur(g0.total), g0.tax ? 'incl. ' + cur(g0.tax) + ' tax' : g.cur !== baseCode() ? F(g0.totalX) : '') + kpi('Paid', g0.bx ? cur(g0.bx.paid) : '—', g0.bx && g0.bx.fees > 0 ? '+ ' + cur(g0.bx.fees) + ' MoMo charges' : '') + kpi('Owed', g0.bx ? cur(Math.max(0, g0.bx.balance)) : '—') + kpi('Units', fmt(g0.units), g0.lots.length + ' line(s)') + '</div>' +
     rBar + (can('purchases') ? rpBanner(g0) : '') + pmBar(sh, g) +
     '<div class="card tw mb"><table class="t sales"><thead><tr>' + (sh._mv ? '<th class="pm-tk"><input type="checkbox" id="pmAll" aria-label="Select all lines"' + (sh._mv.every((id) => sh._sel.has(id)) ? ' checked' : '') + '></th>' : '') + '<th>Item</th><th class="r">Qty</th>' + (isStore() ? '' : '<th class="r">Weight</th>') + '<th class="r">Price paid</th><th class="r">Tax share</th><th class="r">Line total</th><th>Where</th></tr></thead><tbody>' +
-    g.lots.map((l) => { const p = byId('products', l.productId) || { name: '?' }; const sv = num(l.regularPrice) > num(l.unitCost) ? Math.round((1 - num(l.unitCost) / num(l.regularPrice)) * 100) : 0; return '<tr data-a="editLot" data-id="' + l.id + '">' + (sh._mv ? '<td class="pm-tk">' + (sh._mv.includes(l.id) ? '<input type="checkbox" data-pm="' + l.id + '" aria-label="Select ' + esc(p.name) + '"' + (sh._sel.has(l.id) ? ' checked' : '') + '>' : '') + '</td>' : '') + '<td class="wrap"><div class="ph-row">' + photoBtn(p, 36, 9) + '<div>' + esc(p.name) + '<span class="sub">' + esc([l.condition || p.condition || 'New', isStore() ? '' : l.working || 'Working', l.collected === false ? 'at ' + (isStore() ? 'supplier' : 'seller') : '', l.expiry ? 'exp ' + fmtDate(l.expiry) : '', l.reservedFor ? 'for ' + custName(l.reservedFor) : ''].filter(Boolean).join(' · ')) + '</span></div></div></td><td class="r">' + fmt(l.qty) + '</td>' + (isStore() ? '' : '<td class="r">' + (num(l.weightKg) ? fmtKg(num(l.weightKg) * num(l.qty)) : '<span class="faint">—</span>') + '</td>') + '<td class="r money">' + cur(l.unitCost) + '</td><td class="r money">' + (num(l.unitTax) ? cur(num(l.unitTax) * num(l.qty)) : '<span class="faint">—</span>') + (sv ? '<span class="sub">−' + sv + '% vs shelf</span>' : '') + '</td><td class="r money b">' + cur((num(l.unitCost) + num(l.unitTax)) * num(l.qty)) + '</td><td class="st">' + lotStageBadge(l) + '<span class="sub">' + esc(shipName(l.shipmentId)) + '</span>' + (sh._mv && sh._mv.includes(l.id) ? '<button class="btn sm pm-one" data-a="pmMove1" data-id="' + l.id + '">' + ic('chev', 'sm') + 'Move</button>' : '') + '</td></tr>'; }).join('') +
+    g.lots.map((l) => { const p = byId('products', l.productId) || { name: '?' }; const sv = num(l.regularPrice) > num(l.unitCost) ? Math.round((1 - num(l.unitCost) / num(l.regularPrice)) * 100) : 0; return '<tr data-a="editLot" data-id="' + l.id + '">' + (sh._mv ? '<td class="pm-tk">' + (sh._mv.includes(l.id) ? '<input type="checkbox" data-pm="' + l.id + '" aria-label="Select ' + esc(p.name) + '"' + (sh._sel.has(l.id) ? ' checked' : '') + '>' : '') + '</td>' : '') + '<td class="wrap"><div class="ph-row">' + photoBtn(p, 36, 9) + '<div>' + esc(p.name) + '<span class="sub">' + esc([l.condition || p.condition || 'New', isStore() ? '' : l.working || 'Working', l.collected === false ? 'at ' + (isStore() ? 'supplier' : 'seller') : '', l.expiry ? 'exp ' + fmtDate(l.expiry) : '', l.reservedFor ? 'for ' + custName(l.reservedFor) : ''].filter(Boolean).join(' · ')) + '</span></div></div></td><td class="r">' + fmtQ(l.qty) + (KC.uomDecimal(uName(p), S()) ? ' <span class="faint">' + esc(uName(p)) + '</span>' : '') + '</td>' + (isStore() ? '' : '<td class="r">' + (num(l.weightKg) ? fmtKg(num(l.weightKg) * num(l.qty)) : '<span class="faint">—</span>') + '</td>') + '<td class="r money">' + cur(l.unitCost) + '</td><td class="r money">' + (num(l.unitTax) ? cur(num(l.unitTax) * num(l.qty)) : '<span class="faint">—</span>') + (sv ? '<span class="sub">−' + sv + '% vs shelf</span>' : '') + '</td><td class="r money b">' + cur((num(l.unitCost) + num(l.unitTax)) * num(l.qty)) + '</td><td class="st">' + lotStageBadge(l) + '<span class="sub">' + esc(shipName(l.shipmentId)) + '</span>' + (sh._mv && sh._mv.includes(l.id) ? '<button class="btn sm pm-one" data-a="pmMove1" data-id="' + l.id + '">' + ic('chev', 'sm') + 'Move</button>' : '') + '</td></tr>'; }).join('') +
     '</tbody></table></div>' +
     (g.bill ? '<h3 class="mb">Payments</h3><div class="card list mb">' + ((g.bill.payments || []).map((p) => billPayRow(p, cur)).join('') || '<div class="empty small">No payment yet.</div>') + '</div><button class="btn" data-a="billOpen" data-id="' + g.bill.id + '">' + ic('wallet') + 'Open bill' + (g.bx.balance > 0.005 ? ' · record payment' : '') + '</button>' : '<div class="tiny muted">Payment details are recorded for purchases added from now on.</div>'));
   };
@@ -954,8 +956,44 @@ function readPacks(sh, p0) {
 }
 
 /* ---------- units & photos ---------- */
+/** the units to choose from: yours (Settings → Units of measure) + the item's own */
+const unitChoices = (cur) => { const l = KC.unitsOf(S()).map((u) => u.name); if (cur && !l.some((n) => KC.uomKey(n) === KC.uomKey(cur))) l.unshift(cur); return l; };
+/** other units this item is bought / sold by: 1 cup = 0.3 kg (its own size, else the one in Settings), and its price */
+function uomFields(p) {
+  return '<div class="card pad mt"><h3>Other units <span class="tiny muted">(optional)</span></h3><div class="tiny muted mb">Buy or sell it by the cup, the bag, the gram… Stock stays counted in the unit above. Leave a box empty to use your Settings and the item\'s price.</div><div id="uomP"></div></div>';
+}
+function uomWire(sh, p) {
+  sh._uo = { eq: Object.assign({}, p.unitEq || {}), price: Object.assign({}, p.unitPrices || {}), off: new Set((p.unitOff || []).map(KC.uomKey)), extra: Object.keys(p.unitEq || {}) };
+  const own = () => ($('[name=unit]', sh) || {}).value || 'piece';
+  const draw = () => {
+    const o = own(); const ko = KC.uomKey(o); const measured = KC.uomDecimal(o, S()); const u = sh._uo; const x = K.C.prodX[p.id] || {};
+    const names = [...new Set(KC.unitsOf(S()).map((z) => z.name).filter((n) => measured && KC.uomFactor(n, o, S())).concat(u.extra))].filter((n) => KC.uomKey(n) !== ko);
+    const rest = KC.unitsOf(S()).map((z) => z.name).filter((n) => KC.uomKey(n) !== ko && !names.some((m) => KC.uomKey(m) === KC.uomKey(n)));
+    $('#uomP', sh).innerHTML = (names.length ? '<div class="tw"><table class="t nonum uom-t"><thead><tr><th>Sell by</th><th>Size of one</th><th class="r">Price of one</th></tr></thead><tbody>' + names.map((n) => {
+      const k = KC.uomKey(n); const auto = KC.uomFactor(n, o, S()); const size = num(u.eq[k]) > 0 ? num(u.eq[k]) : auto; const ap = size && x.priceMax ? KC.uomAutoPrice(x.priceMax, size, S()) : 0;
+      return '<tr><td><label class="toggle"><input type="checkbox" data-uoff="' + esc(k) + '"' + (u.off.has(k) ? '' : ' checked') + '><span translate="no">' + esc(n) + '</span></label></td>' +
+        '<td><div class="row gap6 nowrap"><span class="hint">1 ' + esc(n) + ' =</span><input class="inp r" style="width:84px" data-ueq="' + esc(k) + '" inputmode="decimal" data-nofmt value="' + esc(u.eq[k] ?? '') + '" placeholder="' + (auto ? esc(String(Math.round(auto * 10000) / 10000)) : '?') + '" aria-label="Size of one ' + esc(n) + '"><span class="hint" translate="no">' + esc(o) + '</span></div></td>' +
+        '<td class="r"><input class="inp r" style="width:96px" data-upr="' + esc(k) + '" inputmode="decimal" value="' + esc(u.price[k] ?? '') + '" placeholder="' + (ap ? 'Auto ' + fmt(ap) : 'Auto') + '" aria-label="Price of one ' + esc(n) + '"></td></tr>';
+    }).join('') + '</tbody></table></div>' : '<div class="hint mb">' + (measured ? 'No other unit converts to ' + esc(o) + ' yet.' : 'Counted by the ' + esc(o) + ' — add a unit below to also sell it another way (e.g. a cup).') + '</div>') +
+      (rest.length ? '<div class="row gap6 mt"><select class="inp" style="width:auto" id="uomAddSel"><option value="">+ Add a unit…</option>' + rest.map((n) => '<option translate="no">' + esc(n) + '</option>').join('') + '</select></div>' : '');
+  };
+  sh._uoDraw = draw; draw();
+  sh.addEventListener('change', (e) => {
+    if (e.target.matches('[data-uown]')) { draw(); return; }
+    if (e.target.id === 'uomAddSel' && e.target.value) { const k = KC.uomKey(e.target.value); if (!sh._uo.extra.includes(k)) sh._uo.extra.push(k); draw(); const i = $('[data-ueq="' + k + '"]', sh); if (i) i.focus(); return; }
+    if (e.target.dataset.uoff !== undefined) { const k = e.target.dataset.uoff; if (e.target.checked) sh._uo.off.delete(k); else sh._uo.off.add(k); }
+  });
+  sh.addEventListener('input', (e) => { const d = e.target.dataset || {}; if (d.ueq !== undefined) sh._uo.eq[d.ueq] = e.target.value; if (d.upr !== undefined) sh._uo.price[d.upr] = e.target.value; });
+}
+/** what the Other units box saves: { unitEq, unitPrices, unitOff } — or an error */
+function readUoms(sh) {
+  const u = sh._uo; if (!u) return {}; const own = ($('[name=unit]', sh) || {}).value || 'piece'; const eq = {}, price = {};
+  for (const k of Object.keys(u.eq)) { const v = String(u.eq[k] ?? '').trim(); if (!v || k === KC.uomKey(own)) continue; if (!(num(v) > 0)) return 'The size of one ' + k + ' must be above 0'; eq[k] = num(v); }
+  for (const k of Object.keys(u.price)) { const v = String(u.price[k] ?? '').trim(); if (v && num(v) > 0) price[k] = num(v); }
+  return { unitEq: Object.keys(eq).length ? eq : null, unitPrices: Object.keys(price).length ? price : null, unitOff: u.off.size ? [...u.off] : null };
+}
 function unitFields(p) {
-  return '<div class="grid2 mt">' + field('Sold by (unit)', sel('unit', KC.SELL_UNITS, p.unit || 'piece')) + field('Size / weight', '<div class="row gap6"><input class="inp" name="size" value="' + esc(p.size ?? '') + '" inputmode="decimal" placeholder="2.6" style="min-width:0;flex:1">' + sel('sizeUnit', [['', '—']].concat(Object.keys(KC.SIZE_UNITS)), p.sizeUnit || '', 'style="width:auto;flex:none"') + '</div>') + '</div><div class="tiny muted" data-conv style="margin-top:4px"></div>';
+  return '<div class="grid2 mt">' + field('Stock counted in (unit)', sel('unit', unitChoices(p.unit), p.unit || 'piece', 'data-uown')) + field('Size / weight', '<div class="row gap6"><input class="inp" name="size" value="' + esc(p.size ?? '') + '" inputmode="decimal" placeholder="2.6" style="min-width:0;flex:1">' + sel('sizeUnit', [['', '—']].concat(Object.keys(KC.SIZE_UNITS)), p.sizeUnit || '', 'style="width:auto;flex:none"') + '</div>') + '</div><div class="tiny muted" data-conv style="margin-top:4px"></div>';
 }
 document.addEventListener('input', (e) => { if (e.target.name === 'size' || e.target.name === 'sizeUnit') convHint(e.target); });
 document.addEventListener('change', (e) => { if (e.target.name === 'sizeUnit') convHint(e.target); });
