@@ -3404,3 +3404,13 @@ table.pu-t2:has(.pu-phb)>thead th:first-child{padding-left:46px}
 .dc-card .dc-link{cursor:pointer}.dc-card .dc-link:hover span:first-child{text-decoration:underline}
 .dc-wd{margin-top:10px;padding-top:6px;border-top:1px dashed var(--line)}
 .dc-pick{width:100%;text-align:left;background:none;border:0;display:flex;align-items:center;gap:10px;cursor:pointer}
+
+/* Transactions: what a customer's money was for */
+.fin-k{display:inline-flex;align-items:center;gap:5px;font-size:10.5px;font-weight:500;padding:2px 9px 2px 7px;border-radius:999px;white-space:nowrap;--kc:var(--ink3);color:var(--kc);background:color-mix(in srgb,var(--kc) 12%,transparent)}
+.fin-k::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.k-sale{--kc:var(--ok)}.k-debt{--kc:#7c4ddb}.k-adv{--kc:var(--info)}.k-tip{--kc:var(--ink3)}.k-ref{--kc:var(--bad)}
+.fin-n{display:inline-block;margin-left:6px;min-width:17px;padding:0 5px;border-radius:999px;font-size:10px;line-height:16px;text-align:center;background:#7c4ddb;color:#fff}
+.fin-click{cursor:pointer}.fin-click:hover td{background:color-mix(in srgb,var(--ink) 3%,transparent)}
+.fin-debt{display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:12px;font-size:12.5px;color:var(--ink2);background:color-mix(in srgb,#7c4ddb 8%,transparent);border:1px solid color-mix(in srgb,#7c4ddb 22%,transparent)}
+.fin-debt .ic{color:#7c4ddb;flex:none}.fin-debt b{color:var(--ink)}
+.fin-ltab>tfoot>tr::before{position:sticky;bottom:0;background:var(--bg);border-top:1px solid var(--line)} /* the sticky Total row hides the row numbers scrolling under it */

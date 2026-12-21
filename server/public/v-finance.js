@@ -100,26 +100,40 @@ function finMiniPL(st, expT, losses, at, interest, net) {
 
 /* ================= Transactions: the cash ledger ================= */
 const FIN_GROUP = { in: ['Income', 'g-in'], out: ['Expense', 'g-out'], inv: ['Investing', 'g-inv'], fin: ['Financing', 'g-fin'] };
+/** What a customer's money was for: 'sale' (paid at the till), 'debt' (a sale from an earlier day, or a payment
+ * added after the sale was made, even the same day), 'advance' (items not picked up yet), 'tip', 'refund'; '' if
+ * the line is not a sale payment. One rule for the Transactions table and the Cash handover. */
+function salePayKind(x) {
+  if (x.src !== 'sales') return ''; if (x.key === 'tips') return 'tip'; if (x.dir < 0) return 'refund';
+  const s = byId('sales', x.id); if (!s) return 'sale'; if (s.delivered === false) return 'advance';
+  const p = (s.payments || []).find((q) => q.id === x.pay);
+  const later = !!p && (!!p.later || (!!p.at && !!s.createdAt && Date.parse(p.at) - Date.parse(s.createdAt) > 5 * 60000));
+  return saleDate(s) < x.date || later ? 'debt' : 'sale';
+}
+const PAY_KIND = { sale: ['Sale', 'k-sale'], debt: ['Debt payment', 'k-debt'], advance: ['Advance', 'k-adv'], tip: ['Tip', 'k-tip'], refund: ['Refund', 'k-ref'] };
 function finTransactions() {
   const r = finRange('month', K.ui.txRef); const f = K.ui.txF || 'all'; const q = String(K.ui.txQ || '').toLowerCase(); const acc = K.ui.txAcc || '';
   let rows = finLedger().filter((x) => x.date >= r.from && x.date <= r.to);
   const op = byId('capital', 'opening');
-  if (f !== 'all') rows = rows.filter((x) => f === 'in' ? x.section === 'in' : f === 'out' ? x.section === 'out' : x.section === 'inv' || x.section === 'fin');
+  rows.forEach((x) => { x.kind = salePayKind(x); });
+  const nDebt = rows.filter((x) => x.kind === 'debt').length;
+  if (f !== 'all') rows = rows.filter((x) => f === 'in' ? x.section === 'in' : f === 'debt' ? x.kind === 'debt' : f === 'out' ? x.section === 'out' : x.section === 'inv' || x.section === 'fin');
   if (acc) rows = rows.filter((x) => x.account === acc);
   if (q) rows = rows.filter((x) => [x.label, x.who, x.ref, KC.cfRow(x.key)[1], x.method].join(' ').toLowerCase().includes(q));
   rows = rows.slice().reverse();
   const tIn = rows.reduce((a, x) => a + (x.dir > 0 ? x.amount : 0), 0), tOut = rows.reduce((a, x) => a + (x.dir < 0 ? x.amount : 0), 0);
-  K._finTx = rows.map((x) => ({ Date: x.date, Group: FIN_GROUP[x.section][0], Category: KC.cfRow(x.key)[1], Description: x.label, Counterparty: x.who || '', Reference: x.ref || '', Account: x.account, 'Paid by': x.method || '', ['Cash in (' + baseSym() + ')']: x.dir > 0 ? Math.round(x.amount) : '', ['Cash out (' + baseSym() + ')']: x.dir < 0 ? Math.round(x.amount) : '' }));
+  K._finTx = rows.map((x) => ({ Date: x.date, Group: FIN_GROUP[x.section][0], Type: x.kind ? PAY_KIND[x.kind][0] : KC.cfRow(x.key)[1], Category: KC.cfRow(x.key)[1], Description: x.label, Counterparty: x.who || '', Reference: x.ref || '', Account: x.account, 'Paid by': x.method || '', ['Cash in (' + baseSym() + ')']: x.dir > 0 ? Math.round(x.amount) : '', ['Cash out (' + baseSym() + ')']: x.dir < 0 ? Math.round(x.amount) : '' }));
   let h = '<div class="fin-bar"><div class="search grow" style="min-width:180px">' + ic('search') + '<input class="inp" placeholder="Search the ledger…" value="' + esc(K.ui.txQ || '') + '" data-i="finTxQ" aria-label="Search the ledger"></div>' +
-    '<div class="fin-seg">' + [['all', 'All'], ['in', 'Income'], ['out', 'Expense'], ['fin', 'Financing']].map(([k, l]) => '<button class="' + (f === k ? 'on' : '') + '" data-a="finTxF" data-v="' + k + '">' + l + '</button>').join('') + '</div>' +
+    '<div class="fin-seg">' + [['all', 'All'], ['in', 'Income'], ['debt', 'Debt payments'], ['out', 'Expense'], ['fin', 'Financing']].map(([k, l]) => '<button class="' + (f === k ? 'on' : '') + '" data-a="finTxF" data-v="' + k + '">' + l + (k === 'debt' && nDebt ? '<span class="fin-n">' + nDebt + '</span>' : '') + '</button>').join('') + '</div>' +
     '<select class="inp fin-sel" data-c="finTxAcc" aria-label="Account"><option value="">All accounts</option>' + ['Cash', 'MTN MoMo', 'Orange Money', 'Bank'].map((a) => '<option' + (acc === a ? ' selected' : '') + '>' + a + '</option>').join('') + '</select>' +
     '<div class="fin-step"><button class="icon-btn" data-a="finTxStep" data-d="-1" aria-label="Previous month">' + ic('chev', 'sm rot180') + '</button><b>' + r.label + '</b><button class="icon-btn" data-a="finTxStep" data-d="1" aria-label="Next month">' + ic('chev', 'sm') + '</button></div>' +
     (can('export') ? '<button class="btn pri" data-a="finTxXlsx">' + ic('dl', 'sm') + 'Export</button>' : '') + '</div>';
   if (op && r.to < op.date) h += '<div class="alert info mb">' + ic('help', 'sm') + '<div>This month is before your starting position (' + fmtDate(op.date) + '): it is not counted in the cash balance.</div></div>';
-  h += '<div class="card fin-tx"><div class="fin-scroll"><table class="t fin-ltab"><thead><tr><th>Date</th><th>Group</th><th>Description</th><th>Counterparty</th><th>Account</th><th class="r">Cash in</th><th class="r">Cash out</th></tr></thead><tbody>' +
-    (rows.length ? rows.map((x) => '<tr><td class="nw">' + fmtDate(x.date) + '</td><td><span class="fin-g ' + FIN_GROUP[x.section][1] + '">' + FIN_GROUP[x.section][0] + '</span></td><td><div class="fin-d">' + esc(x.label) + '</div><div class="tiny muted">' + esc(KC.cfRow(x.key)[1]) + (x.ref ? ' · ' + esc(x.ref) : '') + '</div></td><td>' + esc(x.who || '—') + '</td><td class="nw"><span class="fin-acc"><i class="' + finAccCls(x.account) + '"></i>' + esc(x.account) + '</span></td><td class="r money f-pos">' + (x.dir > 0 ? fmt(Math.round(x.amount)) : '<span class="fz">–</span>') + '</td><td class="r money f-neg">' + (x.dir < 0 ? fmt(Math.round(x.amount)) : '<span class="fz">–</span>') + '</td></tr>').join('')
-      : '<tr><td colspan="7"><div class="empty">No transactions for this period.</div></td></tr>') +
-    '</tbody>' + (rows.length ? '<tfoot><tr><td colspan="5"><b>Total</b> · ' + rows.length + ' transaction' + (rows.length === 1 ? '' : 's') + ' · net <b class="' + (tIn - tOut < 0 ? 'f-neg' : 'f-pos') + '">' + (tIn - tOut < 0 ? '−' : '') + fmt(Math.abs(Math.round(tIn - tOut))) + '</b></td><td class="r money f-pos">' + fmt(Math.round(tIn)) + '</td><td class="r money f-neg">' + fmt(Math.round(tOut)) + '</td></tr></tfoot>' : '') + '</table></div></div>' +
+  if (f === 'debt' && rows.length) { const who = new Set(rows.map((x) => x.id && byId('sales', x.id) ? byId('sales', x.id).customerId || x.who : x.who)).size; h += '<div class="fin-debt mb">' + ic('wallet', 'sm') + '<div><b>' + F(Math.round(tIn)) + '</b> <span>collected on old debts</span> · <span>' + rows.length + '</span> <span>' + (rows.length === 1 ? 'payment' : 'payments') + '</span> · <span>' + who + '</span> <span>' + (who === 1 ? 'customer' : 'customers') + '</span> · <span>still owed today</span> <b>' + F(receivables()) + '</b></div></div>'; }
+  h += '<div class="card fin-tx"><div class="fin-scroll"><table class="t fin-ltab"><thead><tr><th>Date</th><th>Group</th><th>Type</th><th>Description</th><th>Counterparty</th><th>Account</th><th class="r">Cash in</th><th class="r">Cash out</th></tr></thead><tbody>' +
+    (rows.length ? rows.map((x) => '<tr' + (x.src === 'sales' && byId('sales', x.id) ? ' class="fin-click" data-a="openSale" data-id="' + x.id + '" title="Open the sale"' : '') + '><td class="nw">' + fmtDate(x.date) + '</td><td><span class="fin-g ' + FIN_GROUP[x.section][1] + '">' + FIN_GROUP[x.section][0] + '</span></td><td class="nw">' + (x.kind ? '<span class="fin-k ' + PAY_KIND[x.kind][1] + '">' + PAY_KIND[x.kind][0] + '</span>' : '<span class="tiny muted">' + esc(KC.cfRow(x.key)[1]) + '</span>') + '</td><td><div class="fin-d">' + esc(x.label) + '</div><div class="tiny muted">' + (x.kind === 'debt' || x.kind === 'advance' ? '<span>Sold</span> ' + esc(fmtDate(saleDate(byId('sales', x.id)))) : esc(KC.cfRow(x.key)[1])) + (x.ref && x.ref !== (byId('sales', x.id) || {}).no ? ' · ' + esc(x.ref) : '') + '</div></td><td>' + esc(x.who || '—') + '</td><td class="nw"><span class="fin-acc"><i class="' + finAccCls(x.account) + '"></i>' + esc(x.account) + '</span></td><td class="r money f-pos">' + (x.dir > 0 ? fmt(Math.round(x.amount)) : '<span class="fz">–</span>') + '</td><td class="r money f-neg">' + (x.dir < 0 ? fmt(Math.round(x.amount)) : '<span class="fz">–</span>') + '</td></tr>').join('')
+      : '<tr><td colspan="8"><div class="empty">' + (f === 'debt' ? 'No debt payments this month.' : 'No transactions for this period.') + '</div></td></tr>') +
+    '</tbody>' + (rows.length ? '<tfoot><tr><td colspan="6"><b>Total</b> · ' + rows.length + ' transaction' + (rows.length === 1 ? '' : 's') + ' · net <b class="' + (tIn - tOut < 0 ? 'f-neg' : 'f-pos') + '">' + (tIn - tOut < 0 ? '−' : '') + fmt(Math.abs(Math.round(tIn - tOut))) + '</b></td><td class="r money f-pos">' + fmt(Math.round(tIn)) + '</td><td class="r money f-neg">' + fmt(Math.round(tOut)) + '</td></tr></tfoot>' : '') + '</table></div></div>' +
     '<div class="tiny muted mt">Built from your sales, supplier payments, expenses (salaries included), equipment and capital. To change a line, change the sale, bill or expense it comes from.</div>';
   return h;
 }
@@ -201,8 +215,7 @@ function dayCash(d) {
   const b4 = KC.cashPosition(K.raw, S(), KC.addDays(d, -1)).accounts, end = KC.cashPosition(K.raw, S(), d).accounts;
   // a payment on a sale: paid at the till, a debt (a sale from an earlier day, or a payment added after the sale
   // was made, even the same day), or an advance (items not picked up yet)
-  const later = (s, id) => { const p = (s.payments || []).find((q) => q.id === id); return !!p && (!!p.later || (!!p.at && !!s.createdAt && Date.parse(p.at) - Date.parse(s.createdAt) > 5 * 60000)); };
-  const kind = (x) => { if (x.key === 'tips') return 'tips'; const s = byId('sales', x.id); if (!s) return 'sales'; if (s.delivered === false) return 'advance'; return saleDate(s) < d || later(s, x.pay) ? 'debt' : 'sales'; };
+  const kind = (x) => { const k = salePayKind(x); return k === 'tip' ? 'tips' : k === 'debt' || k === 'advance' ? k : 'sales'; };
   const inc = { sales: {}, debt: 0, advance: 0, tips: 0 }; const acc = {};
   const A_ = (k) => (acc[k] = acc[k] || { k, bf: num(b4[k]), today: 0, other: 0, spent: 0, out: 0, end: num(end[k]) });
   const outs = {}, drawn = {};
