@@ -669,7 +669,7 @@ table.pu-t2 th{font-size:10.5px}
 table.pu-t2 td{padding:6px;vertical-align:middle}
 table.pu-t2 .inp{min-height:40px;padding:8px 10px;font-size:12.5px}
 table.pu-t2 .inp.r{text-align:right}
-table.pu-t2 td:nth-child(2){width:90px} table.pu-t2 td:nth-child(3){width:140px} table.pu-t2 td:nth-child(4){width:130px} table.pu-t2 td.pu-ltot{width:84px} table.pu-t2 td.pu-ltax{width:76px}
+table.pu-t2 td.pu-ltot{width:84px} table.pu-t2 td.pu-ltax{width:76px}
 table.pu-t2 tr.pu-more td{background:var(--bg);padding:12px}
 .pu-ltot b{display:block;font-size:12.5px}
 .pu-tx{display:block;font-size:10px;color:var(--ink3);white-space:nowrap}
@@ -974,7 +974,6 @@ table.pch-t{min-width:800px}
 .sq-in{width:78px;min-height:34px;padding:5px 8px;text-align:right;display:inline-block}
 
 /* new purchase: weight column, cost breakdown, review */
-table.pu-t2 td:nth-child(2){width:80px} table.pu-t2 td:nth-child(3){width:110px} table.pu-t2 td:nth-child(4){width:140px} table.pu-t2 td:nth-child(5){width:130px} table.pu-t2 td:nth-child(6){width:84px}
 table.pu-t2 tr.pu-cost td{padding:0 6px 10px;border-top:0;width:auto!important}
 .pu-cb{display:flex;flex-wrap:wrap;gap:6px 18px;padding:8px 12px;background:var(--bg);border-radius:10px;font-variant-numeric:tabular-nums}
 .pu-cb .cb{display:flex;flex-direction:column;min-width:96px}
@@ -3086,7 +3085,7 @@ td.pu-item{min-width:0}
 .pu-iw>.pu-kit{flex:none;white-space:nowrap;margin:0}
 .pu-iw>.pu-bm,.pu-iw>.pu-check{flex:none;font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:140px}
 .pu-kit{font-size:10px;padding:2px 7px}
-table.pu-t2 td .in-unit{min-width:104px}
+table.pu-t2 td .in-unit{min-width:0}
 .pu-phb{width:34px;min-height:34px;border-radius:9px}
 @media (min-width:700px){
   table.pu-t2 tr[data-r] td{vertical-align:middle!important;padding-top:5px!important;padding-bottom:5px!important}
@@ -3341,14 +3340,14 @@ td.cm-exs{display:table-cell}
 .ph-row{display:flex;align-items:center;gap:10px;min-width:0}
 .ph-row>div{min-width:0}
 /* Aahsso Store purchase: price paid + selling price */
-table.pu-t2.pu-st td:nth-child(3){width:120px} table.pu-t2.pu-st td:nth-child(4){width:130px} table.pu-t2.pu-st td:nth-child(5){width:84px} table.pu-t2.pu-st td:nth-child(6){width:76px}
+
 /* units of measure: Settings list, the item's other units, the purchase unit picker */
 .uom-t td{vertical-align:middle}
 .uom-t .toggle{margin:0}
 .pu-qw.pu-qu{display:flex;gap:4px;align-items:center}
 .pu-qw.pu-qu .inp[data-f=qty]{min-width:0;flex:1}
 .pu-qw.pu-qu .pu-us{width:auto;max-width:86px;flex:none;padding-left:6px;padding-right:22px}
-table.pu-t2.pu-st td:nth-child(2){width:170px}
+
 /* in-app camera: snap and the photo goes straight in */
 .cam-sheet .sheet{max-width:760px}
 .cam-v{position:relative;background:#000;border-radius:14px;overflow:hidden;aspect-ratio:4/3;max-height:62vh;display:grid;place-items:center}
@@ -3367,3 +3366,15 @@ table.pu-t2.pu-st td:nth-child(2){width:170px}
 .cam-sheet .cam-snap{min-width:140px}
 @media (max-width:640px){.cam-v{aspect-ratio:3/4;max-height:60vh}}
 .rc-q{font-size:12.5px;color:var(--ink2);margin-top:2px;font-variant-numeric:tabular-nums}
+
+/* New purchase: compact inputs, one value per box (the money sits in the column title), Pack of in the row,
+   the # number narrow and level with the row */
+table.pu-t2 td.pu-q{width:72px} table.pu-t2.pu-st td.pu-q{width:150px}
+table.pu-t2 td.pu-pk{width:62px} table.pu-t2 td.pu-w{width:76px} table.pu-t2 td.pu-p{width:96px} table.pu-t2 td.pu-sp{width:96px}
+table.pu-t2 td.pu-pk>.faint{display:block;text-align:right;padding-right:8px}
+table.pu-t2 .in-unit span[data-unit]:empty{display:none}
+table.pu-t2 .in-unit:has(span[data-unit]:empty) .inp{padding-right:8px}
+@media (min-width:700px){
+  table.pu-t2.pu-t2:not(.nonum):not(.rota):not(.fee-tbl)>thead>tr::before{width:14px;padding:7px 2px 7px 8px;text-align:center;vertical-align:middle}
+  table.pu-t2.pu-t2:not(.nonum):not(.rota):not(.fee-tbl)>tbody>tr::before{width:14px;padding:0 2px 0 8px;text-align:center;vertical-align:middle}
+}
