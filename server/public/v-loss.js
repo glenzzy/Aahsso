@@ -172,7 +172,7 @@ A.lossAdd = (el) => { const sh = lossSheet(el); sh._keep(); sh._L.lines.push({ p
 A.lossDrop = (el) => { const sh = lossSheet(el); sh._keep(); sh._L.lines.splice(Number(el.dataset.i), 1); sh._draw(); };
 A.lossPhotoDrop = (el) => { const sh = lossSheet(el); sh._keep(); sh._L.photos.splice(Number(el.dataset.i), 1); sh._draw(); };
 A.lossPhotoAdd = async (el) => {
-  const sh = lossSheet(el); const f = await chooseFile('image/*', 'environment'); if (!f) return;
+  const sh = lossSheet(el); const f = await snapPhoto({ title: 'Photo of the loss' }); if (!f) return;
   try { const ref = await storeEvidence(f); sh._keep(); sh._L.photos.push(ref); sh._draw(); } catch (e) { toast(e.message || 'Could not add the photo', true); }
 };
 /** a photo that proves a loss: uploaded when possible (does not need the Photos feature), else kept small inside the record */

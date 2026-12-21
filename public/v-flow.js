@@ -902,7 +902,7 @@ A.scanPurchase = () => { purchaseForm(); const sh = K.sheets[K.sheets.length - 1
 A.puScan = async (el) => {
   const sh = puSheet(el);
   if (!(K.info && K.info.receiptScan)) return toast('Receipt scanning is not set up yet', true);
-  const files = await chooseFile('image/*,application/pdf,.pdf', null, true); if (!files) return;
+  const files = await snapPhoto({ multiple: true, accept: 'image/*,application/pdf,.pdf', title: 'Photograph the receipt' }); if (!files) return; // every page: snap them one after another
   if (files.length > 8) return toast('At most 8 photos or PDFs at a time', true);
   const wait = openSheet({ title: 'Reading your receipt', body: LOADER_IN + '<p class="small muted" style="text-align:center;margin-top:-60px">This takes about 10 to 30 seconds. Keep this page open.</p>' });
   const done = () => { if (K.sheets.includes(wait)) { wait._onClose = null; closeSheet(); } };

@@ -518,7 +518,7 @@ A.saveSettings = async () => {
   }
 };
 A.logoUp = async () => {
-  const f = await pickFile('image/*'); if (!f) return;
+  const f = await snapPhoto({ title: 'Your logo' }); if (!f) return;
   const img = new Image(); img.src = URL.createObjectURL(f); await img.decode();
   const c = document.createElement('canvas'); const s = 256; c.width = c.height = s; const g = c.getContext('2d');
   g.fillStyle = '#fff'; g.fillRect(0, 0, s, s); const r = Math.min(s / img.width, s / img.height); g.drawImage(img, (s - img.width * r) / 2, (s - img.height * r) / 2, img.width * r, img.height * r);

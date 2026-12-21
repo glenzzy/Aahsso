@@ -851,7 +851,7 @@ const Flyer = (() => {
         case 'rmPhone': c.phones.splice(i, 1); return changed(true);
         case 'photo': c.photoSrc = v; return changed(true);
         case 'upPhoto': case 'upBg': {
-          const f = await chooseFile('image/*'); if (!f) return;
+          const f = await snapPhoto(); if (!f) return;
           try { const r = await resizeImage(f, 1600, 0.85); if (b.dataset.act === 'upPhoto') c.photoSrc = r.dataUrl; else c.bgSrc = r.dataUrl; } catch (er) { return toast(er.message, true); }
           return changed(true);
         }

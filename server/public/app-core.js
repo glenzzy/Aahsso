@@ -438,6 +438,51 @@ function chooseFile(accept, capture, multiple) { // multiple: resolves with an a
   });
 }
 function pickFile(accept) { return chooseFile(accept); }
+/** Take a photo with the camera right in the app (snap = done), or pick a file from the same window.
+ * opt.multiple: several pages (a long receipt) → resolves with an array; opt.accept: what "Choose a file" allows.
+ * Without camera access (no camera, http, permission refused) it falls back to the phone's own camera / file chooser. */
+function snapPhoto(opt) {
+  opt = opt || {}; const accept = opt.accept || 'image/*';
+  if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) || !window.isSecureContext) return chooseFile(accept, 'environment', opt.multiple); // still in the tap: the phone's camera opens
+  return new Promise((res) => {
+    let stream = null, facing = 'environment', done = false; const shots = [];
+    const sh = openSheet({ title: opt.title || (opt.multiple ? 'Take photos' : 'Take a photo'), wide: true,
+      body: '<div class="cam"><div class="cam-v"><video playsinline muted autoplay></video><div class="cam-msg">Opening the camera…</div><button type="button" class="cam-flip hide" aria-label="Switch camera" title="Switch camera">' + ic('undo') + '</button><div class="cam-flash"></div></div>' + (opt.multiple ? '<div class="cam-shots"></div>' : '') + '</div>',
+      foot: '<button type="button" class="btn" id="camPick">' + ic('up', 'sm') + (accept === 'image/*' ? 'From gallery' : 'Choose a file') + '</button><button type="button" class="btn pri lg cam-snap" id="camSnap" disabled>' + ic('cam') + 'Snap</button>' + (opt.multiple ? '<button type="button" class="btn" id="camDone" disabled>Use photos</button>' : ''),
+      onClose: () => finish(null) });
+    sh.classList.add('cam-sheet');
+    const video = $('video', sh), msg = $('.cam-msg', sh), snapB = $('#camSnap', sh);
+    const stop = () => { if (stream) stream.getTracks().forEach((t) => t.stop()); stream = null; };
+    function finish(v) { if (done) return; done = true; stop(); if (K.sheets.includes(sh)) { sh._onClose = null; const i = K.sheets.indexOf(sh); K.sheets.splice(i, 1); sh.remove(); if (!K.sheets.length) { document.body.style.overflow = ''; flush(); } } res(v); }
+    const start = async () => {
+      stop(); snapB.disabled = true; msg.textContent = 'Opening the camera…'; msg.classList.remove('hide');
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: facing }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+        if (done) return stop(); video.srcObject = stream; await video.play().catch(() => { });
+        msg.classList.add('hide'); snapB.disabled = false;
+        navigator.mediaDevices.enumerateDevices().then((d) => { if (d.filter((x) => x.kind === 'videoinput').length > 1) $('.cam-flip', sh).classList.remove('hide'); }).catch(() => { });
+      } catch (e) {
+        msg.innerHTML = '<b>' + (e && e.name === 'NotAllowedError' ? 'Camera access was refused.' : 'No camera could be opened.') + '</b><br>Allow the camera for this site in your browser, or use ' + (accept === 'image/*' ? 'From gallery' : 'Choose a file') + ' below.';
+      }
+    };
+    snapB.onclick = () => {
+      if (!stream || !video.videoWidth) return;
+      const w = video.videoWidth, h = video.videoHeight, k = Math.min(1, 2000 / Math.max(w, h)); const c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k);
+      c.getContext('2d').drawImage(video, 0, 0, c.width, c.height); const fl = $('.cam-flash', sh); fl.classList.remove('on'); void fl.offsetWidth; fl.classList.add('on');
+      c.toBlob((b) => {
+        if (!b) return toast('The photo could not be taken — try again', true);
+        const f = new File([b], 'photo-' + Date.now() + '.jpg', { type: 'image/jpeg' });
+        if (!opt.multiple) return finish(f); // snapped = done: it goes straight in
+        shots.push(f); $('.cam-shots', sh).innerHTML = shots.map((x, i) => '<span class="cam-shot"><img src="' + URL.createObjectURL(x) + '" alt=""><b>' + (i + 1) + '</b></span>').join('');
+        const d = $('#camDone', sh); d.disabled = false; d.textContent = 'Use ' + shots.length + ' photo' + (shots.length === 1 ? '' : 's');
+      }, 'image/jpeg', 0.88);
+    };
+    if (opt.multiple) $('#camDone', sh).onclick = () => finish(shots.length ? shots.slice() : null);
+    $('.cam-flip', sh).onclick = () => { facing = facing === 'environment' ? 'user' : 'environment'; start(); };
+    $('#camPick', sh).onclick = () => { chooseFile(accept, null, opt.multiple).then((f) => { if (f) finish(opt.multiple ? shots.concat(f) : f); }); }; // in the tap: the file chooser may open
+    start();
+  });
+}
 async function copyText(t) {
   try { await navigator.clipboard.writeText(t); toast('Copied — paste it in WhatsApp'); }
   catch (e) {
@@ -724,7 +769,7 @@ async function storePhoto(file) {
   if (K.store.uploadImage) { try { const id = await K.store.uploadImage(big.blob); if (id) return id; } catch (e) { console.warn('upload failed, using inline photo', e); } }
   return (await resizeImage(file, 260, 0.72)).dataUrl;
 }
-function photoPicker() { if (!has('photos')) { toast('Photos are not included in your plan', true); return Promise.resolve(null); } return chooseFile('image/*', 'environment'); }
+function photoPicker() { if (!has('photos')) { toast('Photos are not included in your plan', true); return Promise.resolve(null); } return snapPhoto(); }
 
 document.addEventListener('error', (e) => { const t = e.target; if (t && t.tagName === 'IMG' && (t.classList.contains('thumb') || t.closest('.pimg'))) t.style.visibility = 'hidden'; }, true);
 

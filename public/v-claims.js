@@ -99,7 +99,7 @@ const clSheet = (el) => el.closest('.scrim');
 A.clAdd = (el) => { const sh = clSheet(el); sh._keep(); sh._C.lines.push({ productId: el.dataset.id, qty: 1 }); sh._q = ''; sh._draw(); };
 A.clDrop = (el) => { const sh = clSheet(el); sh._keep(); sh._C.lines.splice(+el.dataset.i, 1); sh._draw(); };
 A.clPhotoDrop = (el) => { const sh = clSheet(el); sh._keep(); sh._C.photos.splice(+el.dataset.i, 1); sh._draw(); };
-A.clPhotoAdd = async (el) => { const sh = clSheet(el); const f = await chooseFile('image/*', 'environment'); if (!f) return; try { const ref = await storeEvidence(f); sh._keep(); sh._C.photos.push(ref); sh._draw(); } catch (e) { toast(e.message || 'Could not add the photo', true); } };
+A.clPhotoAdd = async (el) => { const sh = clSheet(el); const f = await snapPhoto({ title: 'Photo for the claim' }); if (!f) return; try { const ref = await storeEvidence(f); sh._keep(); sh._C.photos.push(ref); sh._draw(); } catch (e) { toast(e.message || 'Could not add the photo', true); } };
 A.clFromShip = (el) => {
   const sh = clSheet(el); sh._keep(); const C = sh._C; const sid = ($('#clShip', sh) || {}).value; if (!sid) return toast('Choose the shipment', true);
   C.shipmentId = sid; let n = 0;
