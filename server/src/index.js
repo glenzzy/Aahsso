@@ -449,7 +449,8 @@ async function docsFor(u, col, rows, ctx) {
       lines: (d.lines || []).map((l) => ({ productId: l.productId, qty: l.qty, unitPrice: 0, alloc: l.alloc, returns: (l.returns || []).map((x) => ({ qty: x.qty, restock: x.restock, alloc: x.alloc })) })), payments: [] });
   }
   if (!P.costs) {
-    if (col === 'lots') docs = docs.map((d) => Object.assign({}, d, { unitCost: 0, unitTax: 0, regularPrice: null }));
+    if (col === 'lots') docs = docs.map((d) => Object.assign({}, d, { unitCost: 0, unitTax: 0, regularPrice: null, costLog: (d.costLog || []).map((e) => ({ at: e.at, by: e.by, sold: e.sold, before: { qty: e.before && e.before.qty }, after: { qty: e.after && e.after.qty } })) }));
+    if (col === 'sales') docs = docs.map((d) => Object.assign({}, d, { lines: (d.lines || []).map((l) => Object.assign({}, l, { alloc: (l.alloc || []).map((a) => ({ lotId: a.lotId, qty: a.qty })) })) }));
     if (col === 'shipments') docs = docs.map((d) => Object.assign({}, d, { costs: [] }));
     if (col === 'products') {
       // Send selling prices already calculated, because this user cannot receive the costs they come from.
@@ -744,6 +745,22 @@ app.put('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, res) 
     const P = perms(u);
     if (col === 'products' && !P.costs && prev) { body.priceMax = prev.data.priceMax ?? null; body.priceMin = prev.data.priceMin ?? null; body.markup = prev.data.markup ?? null; body.minMarkup = prev.data.minMarkup ?? null; body.priceHistory = prev.data.priceHistory || []; }
     if (col === 'lots' && !P.costs && prev) { body.unitCost = prev.data.unitCost; body.unitTax = prev.data.unitTax; body.regularPrice = prev.data.regularPrice; }
+    if (col === 'lots') {
+      // every change to the price paid, tax or quantity is logged (who, when, before → after) — never written by the client.
+      // The cost before the change is kept, so sales made before it keep their profit.
+      const old = prev ? prev.data : null;
+      body.costLog = old && Array.isArray(old.costLog) ? old.costLog : [];
+      if (old && KC.lotCostChanged(old, body)) {
+        const C = KC.computeAll(await loadAll(c, u.tenant_id)); const x = C.lotX[id];
+        if (x) {
+          const used = Math.round((Math.max(0, x.out) + Math.max(0, -x.adj) + (Number(old.recvMissing) || 0) + (Number(old.recvDamaged) || 0)) * 1000) / 1000;
+          if (Number(body.qty) < used - 1e-9) return { status: 409, error: used + ' of these are already sold or written off — the quantity cannot go below ' + used };
+          body.costLog = body.costLog.concat([{ at: new Date().toISOString(), by: u.name, byId: u.id, sold: Math.round(Math.max(0, x.sold) * 1000) / 1000,
+            before: { unitCost: Number(old.unitCost) || 0, unitTax: Number(old.unitTax) || 0, qty: Number(old.qty) || 0, landed: Math.round(x.landedUnit * 10000) / 10000 },
+            after: { unitCost: Number(body.unitCost) || 0, unitTax: Number(body.unitTax) || 0, qty: Number(body.qty) || 0 } }]).slice(-100);
+        }
+      }
+    }
     if (col === 'shipments' && !P.costs && prev) body.costs = prev.data.costs || [];
     if (col === 'customers' && !P.credit && !P.settings) body.creditLimit = prev ? (prev.data.creditLimit ?? null) : null;
     if (col === 'handovers') {
@@ -917,6 +934,7 @@ app.put('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, res) 
         if (lim !== null && owed > lim + 0.5 && owed > before + 0.5) need('credit', 'Credit limit exceeded (' + grp(owed) + ' > ' + grp(lim) + ' F)');
       }
       if (problems.length) return { status: 409, error: 'Not enough stock', details: problems };
+      KC.stampSaleCosts(KC.computeAll(raw), body, old); // the cost of each unit sold is fixed now: later purchase edits never change this sale's profit
       // each risky action needs its own approval for this sale, from someone allowed to do it
       const given = [].concat(body.approval || []).map(readApproval).filter((a) => a && a.tid === u.tenant_id && a.for === u.id && a.ref === id); delete body.approval;
       body.approvals = ((old && old.approvals) || []).slice(0, 50);

@@ -679,3 +679,33 @@ test('shifts: no shifts set up keeps the old working-hours rules', () => {
   const old = KC.dayState(a, at('2026-12-01T18:00:00'), S); const now = KC.dayState(a, at('2026-12-01T18:00:00'), S, KC.plannedShift({}, S, 'z', '2026-12-01'));
   assert.equal(old.lateMin, 15); assert.equal(now.lateMin, 15); assert.equal(old.overtimeMin, now.overtimeMin); assert.equal(now.overtimeMin, 555 - 480);
 });
+
+test('sold units keep their cost: later purchase edits never move past profit', () => {
+  const d = base();
+  d.lots[0].costLog = [{ at: '2026-11-01T00:00:00.000Z', by: 'Boss', before: { unitCost: 8, unitTax: 0, qty: 10, landed: 7000 }, after: { unitCost: 10, unitTax: 0, qty: 10 } }];
+  d.sales = [
+    { id: 's_new', date: '2026-11-10', createdAt: '2026-11-10T09:00:00.000Z', lines: [{ productId: 'oats', qty: 1, unitPrice: 20000, alloc: [{ lotId: 'l_oats1', qty: 1, cost: 5000 }] }], payments: [] }, // cost fixed at the sale
+    { id: 's_old', date: '2026-10-05', createdAt: '2026-10-05T09:00:00.000Z', lines: [{ productId: 'oats', qty: 2, unitPrice: 20000, alloc: [{ lotId: 'l_oats1', qty: 2 }] }], payments: [] }, // before the change: the logged cost
+    { id: 's_now', date: '2026-11-05', createdAt: '2026-11-05T09:00:00.000Z', lines: [{ productId: 'oats', qty: 1, unitPrice: 20000, alloc: [{ lotId: 'l_oats1', qty: 1 }] }], payments: [] }, // after it: today's cost
+  ];
+  const C = KC.computeAll(d); const today = C.lotX.l_oats1.landedUnit;
+  near(C.saleX.s_new.cogs, 5000);
+  near(C.saleX.s_old.cogs, 14000);
+  near(C.saleX.s_now.cogs, today);
+  // the line facts (reports) agree
+  const f = KC.saleFacts(d, C); near(f.find((x) => x.saleId === 's_old').cogs, 14000);
+  // a return back to stock takes back the cost the sale had
+  d.sales[0].lines[0].returns = [{ qty: 1, restock: true, alloc: [{ lotId: 'l_oats1', qty: 1 }] }];
+  near(KC.computeAll(d).saleX.s_new.cogs, 0);
+});
+
+test('stampSaleCosts: new units get today\'s cost, saved ones keep theirs, the client cannot set it', () => {
+  const d = base(); const C = KC.computeAll(d); const today = C.lotX.l_oats1.landedUnit;
+  const old = { createdAt: '2026-11-01T00:00:00.000Z', lines: [{ productId: 'oats', qty: 1, alloc: [{ lotId: 'l_oats1', qty: 1, cost: 4321 }] }] };
+  const body = { lines: [{ productId: 'oats', qty: 1, alloc: [{ lotId: 'l_oats1', qty: 1, cost: 1 }] }, { productId: 'tv', qty: 1, alloc: [{ lotId: 'l_tv', qty: 1, cost: 1 }] }] };
+  KC.stampSaleCosts(C, body, old);
+  assert.equal(body.lines[0].alloc[0].cost, 4321);
+  near(body.lines[1].alloc[0].cost, C.lotX.l_tv.landedUnit);
+  const fresh = { lines: [{ productId: 'oats', qty: 1, alloc: [{ lotId: 'l_oats1', qty: 1 }] }] }; KC.stampSaleCosts(C, fresh, null);
+  near(fresh.lines[0].alloc[0].cost, today);
+});

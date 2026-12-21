@@ -558,24 +558,29 @@
         units: ls.reduce((a, l) => a + num(l.qty), 0), unitsSold: 0, revenue: 0, cogs: 0, lossX: 0, stockX: 0 };
     });
     lots.forEach((l) => { const x = lotX[l.id], q = num(l.qty); x.landedUnit = x.paidX + (q > 0 ? x.alloc / q : 0); });
+    // the cost of a sold unit is fixed when it is sold: the sale keeps it (alloc.cost, set by the server). Older sales
+    // without it use the cost the purchase had on the sale's day (its change log), so later edits never move past profit.
+    const costOf = (a, when) => (a && a.cost != null && a.cost !== '' && isFinite(a.cost) ? num(a.cost) : lotCostAt(lotById[a.lotId], lotX[a.lotId], when));
+    const saleWhen = (s) => s.createdAt || s.date || '';
+    const retCost = (ln, a, when) => { const o = (ln.alloc || []).find((b) => b.lotId === a.lotId); return costOf(o || a, when); };
 
     const mv = (x, loc, q) => { x.locDelta[loc] = (x.locDelta[loc] || 0) + q; };
     sales.forEach((s) => {
       const t = saleTotals(s);
-      let cogs = 0; const sloc = s.locationId || 'main';
+      let cogs = 0; const sloc = s.locationId || 'main'; const when = saleWhen(s);
       if (t.status !== 'cancelled') {
         (s.lines || []).forEach((ln) => {
           let netUnit = num(ln.unitPrice) * t.factor;
-          if (ln.menuId) { const lineCost = (ln.alloc || []).reduce((c, a) => c + num(a.qty) * ((lotX[a.lotId] || {}).landedUnit || 0), 0); const lineRev = netUnit * num(ln.qty); const q = (ln.alloc || []).reduce((c, a) => c + num(a.qty), 0); netUnit = 0; (ln.alloc || []).forEach((a) => { const x = lotX[a.lotId]; if (!x) return; const share = lineCost > 0 ? num(a.qty) * x.landedUnit / lineCost : q > 0 ? num(a.qty) / q : 0; x.revenue += lineRev * share; }); }
+          if (ln.menuId) { const lineCost = (ln.alloc || []).reduce((c, a) => c + (lotX[a.lotId] ? num(a.qty) * costOf(a, when) : 0), 0); const lineRev = netUnit * num(ln.qty); const q = (ln.alloc || []).reduce((c, a) => c + num(a.qty), 0); netUnit = 0; (ln.alloc || []).forEach((a) => { const x = lotX[a.lotId]; if (!x) return; const share = lineCost > 0 ? num(a.qty) * costOf(a, when) / lineCost : q > 0 ? num(a.qty) / q : 0; x.revenue += lineRev * share; }); }
           (ln.alloc || []).forEach((a) => {
-            const x = lotX[a.lotId]; if (!x) return;
+            const x = lotX[a.lotId]; if (!x) return; const uc = costOf(a, when);
             x.out += num(a.qty); mv(x, sloc, -num(a.qty)); x.sold += num(a.qty); x.revenue += num(a.qty) * netUnit;
-            x.cogs += num(a.qty) * x.landedUnit; cogs += num(a.qty) * x.landedUnit;
+            x.cogs += num(a.qty) * uc; cogs += num(a.qty) * uc;
           });
           (ln.returns || []).forEach((r) => (r.alloc || []).forEach((a) => {
             const x = lotX[a.lotId]; if (!x) return;
             x.sold -= num(a.qty); x.revenue -= num(a.qty) * netUnit;
-            if (r.restock) { x.out -= num(a.qty); mv(x, sloc, num(a.qty)); x.cogs -= num(a.qty) * x.landedUnit; cogs -= num(a.qty) * x.landedUnit; }
+            if (r.restock) { const uc = retCost(ln, a, when); x.out -= num(a.qty); mv(x, sloc, num(a.qty)); x.cogs -= num(a.qty) * uc; cogs -= num(a.qty) * uc; }
           }));
         });
       }
@@ -641,7 +646,7 @@
       live.forEach((pr) => { if (!promoCovers(pr, p)) return; const price = promoPriceOf(pr, px.priceMax, S); if (price < px.priceMax && (!best || price < best.price)) best = { id: pr.id, name: pr.name || 'Promotion', price, type: pr.type, value: num(pr.value), end: pr.end || '' }; });
       px.promo = best;
     });
-    return { S, prodById, shipById, lotById, lotX, shipX, prodX, saleX };
+    return { S, prodById, shipById, lotById, lotX, shipX, prodX, saleX, costOf, saleWhen };
   }
 
   /** Bar & Resto: stock served on open bills and not paid yet, per product and location: {productId: {loc: qty}}.
@@ -685,7 +690,7 @@
       if (s.status === 'cancelled') return; const t = at(s.date, s.createdAt); const loc = s.locationId || 'main';
       (s.lines || []).forEach((ln, li) => {
         const isBill = ln.menuId && s.tabId;
-        const by = {}; (ln.alloc || []).forEach((a) => { const l = lotById.get(a.lotId); if (!l) return; const o = (by[l.productId] = by[l.productId] || { q: 0, c: 0 }); o.q += num(a.qty); o.c += num(a.qty) * landed(a.lotId); });
+        const by = {}; (ln.alloc || []).forEach((a) => { const l = lotById.get(a.lotId); if (!l) return; const o = (by[l.productId] = by[l.productId] || { q: 0, c: 0 }); o.q += num(a.qty); o.c += num(a.qty) * (C.lotX[a.lotId] && C.costOf ? C.costOf(a, s.createdAt || s.date || '') : landed(a.lotId)); });
         if (!isBill) Object.entries(by).forEach(([pid, o]) => push(Object.assign({}, t, { id: 'sale:' + s.id + ':' + li + ':' + pid, type: 'sale', dir: -1, productId: pid, qty: o.q, unitCost: o.q ? o.c / o.q : 0, loc, by: s.createdBy || '', ref: [s.no ? 'Receipt ' + s.no : '', s.customerName].filter(Boolean).join(' · '), refId: s.id, notes: ln.menuId ? ln.name : '' })));
         (ln.returns || []).forEach((r, ri) => { if (!r.restock) return; const tr = at(r.date || s.date, r.at || r.createdAt); const rb = {}; (r.alloc || []).forEach((a) => { const l = lotById.get(a.lotId); if (l) rb[l.productId] = (rb[l.productId] || 0) + num(a.qty); });
           Object.entries(rb).forEach(([pid, q]) => push(Object.assign({}, tr, { id: 'ret:' + s.id + ':' + li + ':' + ri + ':' + pid, type: 'return', dir: 1, productId: pid, qty: q, unitCost: (C.prodX[pid] || {}).avgCost || 0, loc, by: r.by || '', ref: s.no ? 'Receipt ' + s.no : '', refId: s.id, notes: [r.reason, r.note].filter(Boolean).join(' · ') }))); });
@@ -788,6 +793,30 @@
     if (x.stage !== 'warehouse') return 0;
     return loc ? (x.byLoc[loc] || 0) : x.available;
   }
+  /** A purchase line's cost per unit (landed, base money) as it was at `when`: from its change log — the cost before
+   *  the first change made after `when` — or today's cost when it has not changed since. */
+  function lotCostAt(l, x, when) {
+    if (!x) return 0; const log = (l && Array.isArray(l.costLog)) ? l.costLog : [];
+    if (!log.length || !when) return x.landedUnit;
+    const e = log.find((c) => c && c.before && c.before.landed != null && String(c.at || '') > String(when));
+    return e ? num(e.before.landed) : x.landedUnit;
+  }
+  /** Was the money side of a purchase line changed (price paid, tax per unit or quantity)? */
+  const lotCostChanged = (a, b) => num(a.unitCost) !== num(b.unitCost) || num(a.unitTax) !== num(b.unitTax) || num(a.qty) !== num(b.qty);
+
+  /** Server, when a sale is saved: fix the cost of every unit it takes (alloc.cost). Units already in the saved sale
+   *  keep the cost they had; new ones get today's cost. The client's own numbers are never trusted. */
+  function stampSaleCosts(C, sale, old) {
+    const cOk = (v) => v != null && v !== '' && isFinite(v);
+    const was = {}; const oWhen = old ? old.createdAt || old.date || '' : '';
+    ((old && old.lines) || []).forEach((l) => (l.alloc || []).forEach((a) => { const k = l.productId + '|' + a.lotId; if (was[k] != null) return; if (cOk(a.cost)) was[k] = num(a.cost); else if (C.lotX[a.lotId]) was[k] = lotCostAt(C.lotById[a.lotId], C.lotX[a.lotId], oWhen); }));
+    (sale.lines || []).forEach((l) => {
+      (l.alloc || []).forEach((a) => { const k = l.productId + '|' + a.lotId; const x = C.lotX[a.lotId]; const c = was[k] != null ? was[k] : x ? x.landedUnit : null; if (c == null) delete a.cost; else a.cost = Math.round(c * 10000) / 10000; });
+      (l.returns || []).forEach((r) => (r.alloc || []).forEach((a) => delete a.cost)); // a return takes the cost of the sale line it comes from
+    });
+    return sale;
+  }
+
   function allocate(C, lots, productId, qty, extra, customerId, loc) {
     extra = extra || {};
     const cands = lots.filter((l) => l.productId === productId && C.lotX[l.id])
@@ -973,8 +1002,9 @@
         const rq = (ln.returns || []).reduce((a, r) => a + num(r.qty), 0);
         const q = num(ln.qty) - rq;
         let cogs = 0;
-        (ln.alloc || []).forEach((a) => { const x = C.lotX[a.lotId]; if (x) cogs += num(a.qty) * x.landedUnit; });
-        (ln.returns || []).forEach((r) => r.restock && (r.alloc || []).forEach((a) => { const x = C.lotX[a.lotId]; if (x) cogs -= num(a.qty) * x.landedUnit; }));
+        const when = s.createdAt || s.date || ''; const cOf = (a) => (C.costOf ? C.costOf(a, when) : C.lotX[a.lotId].landedUnit);
+        (ln.alloc || []).forEach((a) => { const x = C.lotX[a.lotId]; if (x) cogs += num(a.qty) * cOf(a); });
+        (ln.returns || []).forEach((r) => r.restock && (r.alloc || []).forEach((a) => { const x = C.lotX[a.lotId]; if (x) cogs -= num(a.qty) * cOf((ln.alloc || []).find((b) => b.lotId === a.lotId) || a); }));
         const p = C.prodById[ln.productId] || {};
         const revenue = q * num(ln.unitPrice) * t.factor;
         const client = (ln.alloc || []).some((a) => (C.lotById[a.lotId] || {}).reservedFor);
@@ -1870,7 +1900,7 @@
   function creditLimitOf(S, c) { if (!c) return null; const v = c.creditLimit; if (v !== undefined && v !== null && v !== '') return num(v); const d = S.defaultCreditLimit; return d !== undefined && d !== null && d !== '' ? num(d) : null; }
 
   return { ASSET_CATS, ASSET_LIFE, ASSET_STATUSES, ASSET_GONE, DEP_METHODS, assetCost, assetStart, assetLife, assetMethod, assetBookOn, assetValue, assetDepreciation, assetTotals, assetSchedule, assetGone, assetCheck,
-    PACK_NAMES, packsOf, packText, lineQtyText, STD_UOM, DEFAULT_UNITS, unitsOf, isStdUnit, uomKey, uomBase, uomFactor, uomDecimal, uomPlural, uomsOf, sellUnitsOf, uomAutoPrice, LOSS_CAUSES, lossCause, lossCauseOf, lossCheck, ACT_TYPES, describeChange, rolesWith, rateOf, RETURN_REASONS, TRANSFER_REASONS, CURRENCIES, validateTransfer, isWholesale, autoPrice, priceFloor, collectedBy, billTotals, dueDateOf, lotCap, customerBalance, creditLimitOf, num, roundTo, DEFAULT_SETTINGS, DEFAULT_MOMO_FEE_TABLES, CATEGORIES, SOURCE_TYPES, EXPENSE_STAGES, EXPENSE_PHASES, expenseStage, allocTax, sellingPrices, PROMO_TYPES, promoStatus, promoActive, promoCovers, promoPriceOf, localDay, currencySymbolOf, shipPhase, CONDITIONS, WORKING, DELIVERY_MODES, OUR_DELIVERY, DELIVERY_PAY_WHEN, deliveryRule, handOverBlock, DELIVERY_PAYERS, DELIVERY_STATUSES, deliveryModeLabel, isDelivery, deliveryFeeDue, cleanDelivery, shopCatalog, FEATURES, FEATURE_KEYS, EDITIONS, EDITION_KEYS, editionOf, locWord, limitLabel, editionHas, featuresOf, featureOn, anyOn, PERM_FEATURE, permFeatureOn, ROUTE_FEATURE, routeFeatureOn, COLLECTION_FEATURE, HIDDEN_WHEN_OFF, permsWithFeatures, staffIdOf, PAY_TYPES, isWeekKey, weekOf, inPeriod, payEvery, periodOf, LEAVE_TYPES, LEAVE_STATUS, CLOCK, STAFF_DEFAULTS, DEFAULT_SHIFTS, dowOf, shiftsOf, isOvernight, shiftMins, shiftTimes, rotaId, planOf, plannedShift, clockDayFor, staffRules, dayState, clockNext, leaveDates, leavePaid, leaveBalance, leaveOverlaps, staffMonth, payslipDraft, tillMoves, monthDays, datesBetween, shopSlugify, shopSlugError, SHOP_SLUG_RE, publicItem, validateShopOrder, PAY_METHODS, SALE_PAY_METHODS, PURCHASE_PAY_METHODS, newTxnId, EQUITY_ROLES, LENDER_ROLES, CAPITAL_TYPES, CAPITAL_METHODS, loanSchedule, capitalSummary, openingTotals, capitalInterest, capitalCheck, geoDistance, GEO_MIN_RADIUS, clockPlace, clockWhere, mustClock, isClockedIn, stockCapOf, stockShown, orderOuts, serveBlocked, kitchenOnly, CF_SECTIONS, CF_ROWS, cfRow, accountOf, cashLedger, openingCash, cfPeriods, cashFlow, cashPosition, isMobileMoney, momoNetwork, MOMO_USES, momoAccountsFor, calcMomoFee, validatePayment, saleTxnId, billTxnId, paymentFees, SHIP_STATUSES, COST_CATEGORIES, ADJ_REASONS, EXPENSE_CATS, saleTotals, saleTip, SOCIALS, socialLinks, computeAll, allocate, validateSale,
+    PACK_NAMES, packsOf, packText, lineQtyText, STD_UOM, DEFAULT_UNITS, unitsOf, isStdUnit, uomKey, uomBase, uomFactor, uomDecimal, uomPlural, uomsOf, sellUnitsOf, uomAutoPrice, LOSS_CAUSES, lossCause, lossCauseOf, lossCheck, ACT_TYPES, describeChange, rolesWith, rateOf, RETURN_REASONS, TRANSFER_REASONS, CURRENCIES, validateTransfer, isWholesale, autoPrice, priceFloor, collectedBy, billTotals, dueDateOf, lotCap, customerBalance, creditLimitOf, num, roundTo, DEFAULT_SETTINGS, DEFAULT_MOMO_FEE_TABLES, CATEGORIES, SOURCE_TYPES, EXPENSE_STAGES, EXPENSE_PHASES, expenseStage, allocTax, sellingPrices, PROMO_TYPES, promoStatus, promoActive, promoCovers, promoPriceOf, localDay, currencySymbolOf, shipPhase, CONDITIONS, WORKING, DELIVERY_MODES, OUR_DELIVERY, DELIVERY_PAY_WHEN, deliveryRule, handOverBlock, DELIVERY_PAYERS, DELIVERY_STATUSES, deliveryModeLabel, isDelivery, deliveryFeeDue, cleanDelivery, shopCatalog, FEATURES, FEATURE_KEYS, EDITIONS, EDITION_KEYS, editionOf, locWord, limitLabel, editionHas, featuresOf, featureOn, anyOn, PERM_FEATURE, permFeatureOn, ROUTE_FEATURE, routeFeatureOn, COLLECTION_FEATURE, HIDDEN_WHEN_OFF, permsWithFeatures, staffIdOf, PAY_TYPES, isWeekKey, weekOf, inPeriod, payEvery, periodOf, LEAVE_TYPES, LEAVE_STATUS, CLOCK, STAFF_DEFAULTS, DEFAULT_SHIFTS, dowOf, shiftsOf, isOvernight, shiftMins, shiftTimes, rotaId, planOf, plannedShift, clockDayFor, staffRules, dayState, clockNext, leaveDates, leavePaid, leaveBalance, leaveOverlaps, staffMonth, payslipDraft, tillMoves, monthDays, datesBetween, shopSlugify, shopSlugError, SHOP_SLUG_RE, publicItem, validateShopOrder, PAY_METHODS, SALE_PAY_METHODS, PURCHASE_PAY_METHODS, newTxnId, EQUITY_ROLES, LENDER_ROLES, CAPITAL_TYPES, CAPITAL_METHODS, loanSchedule, capitalSummary, openingTotals, capitalInterest, capitalCheck, geoDistance, GEO_MIN_RADIUS, clockPlace, clockWhere, mustClock, isClockedIn, stockCapOf, stockShown, orderOuts, serveBlocked, kitchenOnly, CF_SECTIONS, CF_ROWS, cfRow, accountOf, cashLedger, openingCash, cfPeriods, cashFlow, cashPosition, isMobileMoney, momoNetwork, MOMO_USES, momoAccountsFor, calcMomoFee, validatePayment, saleTxnId, billTxnId, paymentFees, SHIP_STATUSES, COST_CATEGORIES, ADJ_REASONS, EXPENSE_CATS, saleTotals, saleTip, SOCIALS, socialLinks, computeAll, allocate, validateSale, lotCostAt, lotCostChanged, stampSaleCosts,
     servedUnpaid, stockMovements, MOVE_TYPES, orderNoText, venueClock, recipeShort, takeawayOf, validateTakeaway, takeawayStage, RESTO_FEATURES, VENUE_TYPES, venueLabel, VENUE_PLANS, venueStations, stationOf, MENU_CATS, DRINK_CATS, hhActive, menuPrice, menuUnits, allocUpTo, allocMenu, tabLines, validateMenuOrder, orderState, loyaltyPoints, RESV_STATUSES, menuKind,
     PERMS, ROLES, permsFor, SELL_UNITS, SIZE_UNITS, convertSize, sizeLabel, saleFacts, groupBy, summarize, inventoryHealth, projections, addDays, daysBetween };
 });

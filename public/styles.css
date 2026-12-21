@@ -3384,3 +3384,7 @@ table.pu-t2 .in-unit:has(span[data-unit]:empty) .inp{padding-right:8px}
   table.pu-t2.pu-t2:not(.nonum):not(.rota):not(.fee-tbl)>tbody>tr::before{width:14px;padding:0 2px 0 8px;text-align:center;vertical-align:middle}
 }
 table.pu-t2:has(.pu-phb)>thead th:first-child{padding-left:46px}
+/* purchase line: its change log (price paid, tax, quantity — before → after) */
+.lc-box{margin-top:4px}
+.lc-t td{font-size:12.5px;vertical-align:top}
+.lc-t .pc-s{display:block;font-size:11px;color:var(--ink3);margin-top:1px}

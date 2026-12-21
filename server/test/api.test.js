@@ -242,3 +242,26 @@ test('assets: manager registers, rep cannot see or change, sale needs reason, se
   // backup includes assets
   const bk = (await call('GET', '/api/export', S.owner)).body; assert.equal(bk.data.assets.length, 1);
 });
+test('purchase edits: sales keep their cost, every change is logged, quantity cannot go below what is sold', async () => {
+  const lot = { productId: 'p1', qty: 5, unitCost: 10, currency: 'USD', sourceType: 'Local (Cameroon)', inWarehouse: true, purchaseDate: '2026-11-20' };
+  assert.equal((await call('PUT', '/api/data/lots/lc1', S.owner, lot)).status, 200);
+  const sale = { no: 'LC1', date: '2026-11-21', status: 'open', lines: [{ productId: 'p1', qty: 2, unitPrice: 12000, alloc: [{ lotId: 'lc1', qty: 2, cost: 1 }] }], payments: [{ id: 'lcp1', amount: 24000, method: 'Cash', date: '2026-11-21' }] };
+  assert.equal((await call('PUT', '/api/data/sales/lcs1', S.owner, sale)).status, 200);
+  const costOf = async (tok) => ((await call('GET', '/api/data/sales', tok)).body.docs.find((s) => s.id === 'lcs1').lines[0].alloc[0]);
+  const c0 = (await costOf(S.owner)).cost; assert.ok(c0 > 1, 'the server sets the cost, not the client');
+  // the price paid is corrected: the sale keeps its cost; the change is logged
+  assert.equal((await call('PUT', '/api/data/lots/lc1', S.owner, Object.assign({}, lot, { unitCost: 20, costLog: [] }))).status, 200);
+  assert.equal((await costOf(S.owner)).cost, c0);
+  const l1 = (await call('GET', '/api/data/lots', S.owner)).body.docs.find((l) => l.id === 'lc1');
+  assert.equal(l1.costLog.length, 1); assert.equal(l1.costLog[0].before.unitCost, 10); assert.equal(l1.costLog[0].after.unitCost, 20); assert.equal(l1.costLog[0].sold, 2); assert.ok(l1.costLog[0].before.landed > 0);
+  // re-saving the sale (a payment, a note) does not change its cost
+  assert.equal((await call('PUT', '/api/data/sales/lcs1', S.owner, Object.assign({}, sale, { note: 'x' }))).status, 200);
+  assert.equal((await costOf(S.owner)).cost, c0);
+  // the quantity cannot go below what is sold; part quantities are kept
+  assert.equal((await call('PUT', '/api/data/lots/lc1', S.owner, Object.assign({}, lot, { unitCost: 20, qty: 1 }))).status, 409);
+  assert.equal((await call('PUT', '/api/data/lots/lc1', S.owner, Object.assign({}, lot, { unitCost: 20, qty: 2.5 }))).status, 200);
+  const l2 = (await call('GET', '/api/data/lots', S.owner)).body.docs.find((l) => l.id === 'lc1'); assert.equal(l2.qty, 2.5); assert.equal(l2.costLog.length, 2);
+  // someone who cannot see costs sees neither the sale's cost nor the logged prices
+  const rep = (await call('GET', '/api/data/lots', S.sales)).body.docs.find((l) => l.id === 'lc1');
+  assert.equal(rep.costLog[0].before.unitCost, undefined); assert.equal(rep.costLog[0].before.landed, undefined); assert.equal(rep.costLog[0].after.qty, 5);
+});

@@ -8354,4 +8354,7 @@ i18nStart({"% / year":"% / an",
   "Photo of the loss":"Photo de la perte",
   "Your logo":"Votre logo",
   "Photograph the receipt":"Photographiez le reçu",
+  "Purchase changes":"Modifications des achats",
+  "Changes to this purchase":"Modifications de cet achat",
+  "Sales made before a change keep the cost they had — their profit does not move.":"Les ventes faites avant une modification gardent leur coût — leur bénéfice ne change pas.",
 });
