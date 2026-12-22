@@ -8394,4 +8394,5 @@ i18nStart({"% / year":"% / an",
   "still owed today":"encore dû aujourd'hui",
   "No debt payments this month.":"Aucun paiement de dette ce mois-ci.",
   "Open the sale":"Ouvrir la vente",
+  "Back to the previous screen":"Retour à l'écran précédent",
 });

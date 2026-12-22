@@ -72,7 +72,7 @@ VIEWS.pos = {
     const pr = Printer.prefs();
     return '<div class="pos" id="pos">' +
       '<section class="pos-left">' +
-        '<div class="pos-bar"><div class="search pos-search">' + ic('search') + '<input class="inp" id="posQ" placeholder="Search or scan a barcode" autocomplete="off" aria-label="Search items" value="' + esc(K.ui.posQ || '') + '"></div>' +
+        '<div class="pos-bar"><button type="button" class="pos-ib pos-back" data-a="posBack" title="Back to the previous screen" aria-label="Back">' + ic('chev', 'rot180') + '<span class="pos-ibt">Back</span></button><div class="search pos-search">' + ic('search') + '<input class="inp" id="posQ" placeholder="Search or scan a barcode" autocomplete="off" aria-label="Search items" value="' + esc(K.ui.posQ || '') + '"></div>' +
           '<button type="button" class="pos-ib" data-a="printerSettings" title="Receipt printer: ' + (pr.method === 'rawbt' ? 'Bluetooth (RawBT)' : 'this device') + ', ' + pr.paper + ' mm' + (pr.auto ? ', prints after each sale' : '') + '">' + ic('gear') + '<span class="pos-ibt">Printer</span></button>' +
           '<button type="button" class="pos-ib" data-a="posFull" title="Full screen">' + ic('up') + '<span class="pos-ibt">Full screen</span></button>' +
           '<button type="button" class="pos-ib" data-a="posExit" title="Leave POS mode">' + ic('x') + '<span class="pos-ibt">Exit</span></button></div>' +
@@ -101,6 +101,8 @@ function posNextUnit(l, p, pks) { const at = l.pack ? pks.findIndex((k) => k.nam
 A.posPack = (el) => { const l = K.cart.lines[+el.dataset.i2]; const p = byId('products', l.productId); A.cartUnit({ dataset: { i2: el.dataset.i2, v: String(posNextUnit(l, p, KC.sellUnitsOf(p, S())).j) } }); };
 A.posCartSheet = () => { const sh = openSheet({ title: 'Cart', body: posPanel() }); sh._posCart = true; sh.classList.add('pos-sheet'); };
 A.posExit = () => { if (document.fullscreenElement) document.exitFullscreen().catch(() => { }); go(can('salesAll') || can('payments') ? 'sales' : 'home'); };
+/** back to the screen we came from (in the app); straight into POS (a bookmark, a new tab): Home or Sales */
+A.posBack = () => { if (document.fullscreenElement) document.exitFullscreen().catch(() => { }); if (K.prevRoute && K.prevRoute !== 'pos' && history.length > 1) history.back(); else go(can('salesAll') || can('payments') ? 'sales' : 'home'); };
 A.posFull = () => { const d = document.documentElement; if (document.fullscreenElement) document.exitFullscreen().catch(() => { }); else if (d.requestFullscreen) d.requestFullscreen().catch(() => toast('Full screen is not available on this device', true)); };
 A.posDisc = () => {
   const sub = cartTotal();
