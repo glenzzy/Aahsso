@@ -2775,7 +2775,7 @@ body.lp-lock{overflow:hidden}
 /* footer */
 .lx-foot{background:var(--lp-ink);color:#aab7c1;margin-top:80px;padding:72px 0 32px}
 .lx-foot .lp-logo{color:#fff}
-.lx-foot-top{display:grid;grid-template-columns:1.4fr 1fr 1fr 1fr;gap:40px}
+.lx-foot-top{display:grid;grid-template-columns:1.4fr 1fr 1fr 1fr 1fr;gap:40px}
 .lx-foot-brand p{margin:16px 0 0;font-size:14.5px;line-height:1.6;max-width:24em}
 .lx-foot h4{margin:0 0 14px;color:#fff;font-size:14px;font-weight:700}
 .lx-foot-top a{display:block;color:#aab7c1;text-decoration:none;font-size:14.5px;padding:5px 0}
@@ -3463,3 +3463,7 @@ table.pu-t2:has(.pu-phb)>thead th:first-child{padding-left:46px}
 .tr-opt.on{border-color:var(--ok);background:color-mix(in srgb,var(--ok) 7%,var(--card))}
 .tr-opt.loss.on{border-color:var(--bad);background:color-mix(in srgb,var(--bad) 7%,var(--card))}
 @media (max-width:520px){.tr-ch{grid-template-columns:1fr}}
+/* sign-up: the Terms and Privacy line under "Create account" */
+.auth-legal{margin:10px 0 0;text-align:center;font-size:11px;line-height:1.5;color:#93a2b0}
+.auth-legal a{color:inherit;text-decoration:underline}
+.lp-dlg .auth-legal{color:var(--lp-ink2);font-size:12px}

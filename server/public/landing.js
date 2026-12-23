@@ -154,6 +154,7 @@ function renderLanding() {
     '<footer class="lx-foot"><div class="lx-wrap"><div class="lx-foot-top"><div class="lx-foot-brand">' + lpLogo('sm') + '<p>Buy, stock and sell — from your phone. Made for businesses in Cameroon and across Africa.</p></div>' +
       '<div><h4>Product</h4><a href="#features" data-lp="features">Features</a><a href="#how" data-lp="how">How it works</a><a href="#pricing" data-lp="pricing">Pricing</a><a href="#faq" data-lp="faq">FAQ</a></div>' +
       '<div><h4>For</h4><a href="#trades" data-lp="trades">Shops & supermarkets</a><a href="#trades" data-lp="trades">Bars & restaurants</a><a href="#trades" data-lp="trades">Importers & wholesalers</a></div>' +
+      '<div><h4>Legal</h4><a href="/privacy">Privacy Policy</a><a href="/terms">Terms of Service</a><a href="mailto:support@aahsso.com">support@aahsso.com</a></div>' +
       '<div id="lxFootHelp"><h4>Account</h4><a href="#signup" data-auth="signup">Create your business</a><a href="#login" data-auth="login">Sign in</a></div></div>' +
       '<div class="lx-foot-bot"><span>© ' + yr + ' Aahsso. All rights reserved.</span><span>Works on Android, iPhone and computer</span></div></div></footer>';
 

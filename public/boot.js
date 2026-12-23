@@ -50,6 +50,7 @@ function openAuth(startReg) {
       '<div class="auth-forgot" id="fgRow"><button type="button" class="auth-link" id="tForgot">Forgot password?</button></div>' +
       '<div class="auth-err hide" id="err" role="alert"></div>' +
       '<button type="submit" class="btn pri lg block auth-go" id="go">Sign in</button>' +
+      '<p class="auth-legal hide" id="aLegal"><span>By creating an account, you agree to the</span> <a href="/terms" target="_blank" rel="noopener">Terms of Service</a> <span>and the</span> <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>.</p>' +
       '<div class="auth-switch"><span id="swLogin">New to Aahsso? <button type="button" class="auth-link" id="tReg">Create a business</button></span>' +
       '<span id="swReg" class="hide">Already have an account? <button type="button" class="auth-link" id="tLogin">Sign in</button></span></div>' +
     '</form>');
@@ -84,7 +85,7 @@ function openAuth(startReg) {
   };
   const sw = (r) => {
     reg = r; err(''); if (step === 2) goStep(1);
-    $('#fReg').classList.toggle('hide', !r); $('#fgRow').classList.toggle('hide', r); $('#swLogin').classList.toggle('hide', r); $('#swReg').classList.toggle('hide', !r);
+    $('#fReg').classList.toggle('hide', !r); $('#aLegal').classList.toggle('hide', !r); $('#fgRow').classList.toggle('hide', r); $('#swLogin').classList.toggle('hide', r); $('#swReg').classList.toggle('hide', !r);
     $('#aTitle').textContent = r ? 'Create your business' : 'Welcome back';
     $('#aSub').textContent = r ? 'Takes a minute. You will be the owner.' : 'Sign in to your business account.'; $('#aSub').classList.remove('hide');
     $('#go').textContent = r ? (eds && eds.length > 1 ? 'Continue' : 'Create account') : 'Sign in';
