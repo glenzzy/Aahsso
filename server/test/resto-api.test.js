@@ -32,6 +32,8 @@ test('sign-up: a bar gets its menu key, categories and the Bar & Resto tools', a
 
 test('the owner sets up stock, menu, an area and a table', async () => {
   const P = (col, id, body) => api('PUT', '/api/data/' + col + '/' + id, S.o, body);
+  const st = (await api('GET', '/api/data/settings', S.o)).body.docs.find((d) => d.id === 'main'); // staff work here without clocking in (that gate has its own tests)
+  assert.equal((await P('settings', 'main', Object.assign({}, st, { id: undefined, clockRequired: false }))).status, 200);
   assert.equal((await P('products', 'beer', { name: '33 Export 65cl', category: 'Food & Snacks' })).status, 200);
   assert.equal((await P('lots', 'l1', { productId: 'beer', qty: 24, unitCost: 450, currency: 'XAF', sourceType: 'Local (Cameroon)', inWarehouse: true, purchaseDate: '2026-11-10' })).status, 200);
   assert.equal((await P('products', 'jw', { name: 'Johnnie Walker Red 70cl', category: 'Food & Snacks' })).status, 200);
@@ -83,6 +85,22 @@ test('a waiter (role) serves; the bill is a sale that takes bottles and shots fr
   assert.equal(C2.saleX.sr1.cogs, 3 * 450 + 0.04 * 15000, 'cost of the bill'); assert.equal(C2.saleX.sr1.balance, 0);
   const f = KC.saleFacts(Object.assign({}, raw, { sales: [Object.assign({ id: 'sr1' }, sale)] }), C2, {}); assert.equal(f.find((x) => x.name === '33 Export').category, 'Beers', 'reports group by menu category');
   assert.equal((await api('PUT', '/api/data/tabs/' + S.tab.id, S.w, Object.assign({}, S.tab, { id: undefined, status: 'paid', saleIds: ['sr1'] }))).status, 200);
+});
+
+test('items handed back on a bill: kept with who and when (set by the server), never edited or removed later', async () => {
+  const now = new Date().toISOString(); const P = (col, id, tok, body) => api('PUT', '/api/data/' + col + '/' + id, tok, body);
+  const tab = { tableId: S.tab.tableId, tableLabel: 'T1', status: 'open', openedAt: now, saleIds: [] };
+  assert.equal((await P('tabs', 'tret', S.o, tab)).status, 200);
+  assert.equal((await P('rorders', 'oret', S.o, { tabId: 'tret', tableLabel: 'T1', status: 'served', servedAt: now, createdAt: now, lines: [{ menuId: 'm1', name: '33 Export', qty: 4, price: 1000 }] })).status, 200);
+  const r = await P('tabs', 'tret', S.w, Object.assign({}, tab, { returns: [{ id: 'r1', menuId: 'm1', name: '33 Export', price: 1000, qty: 1, opened: false, by: 'Someone else', at: '2000-01-01T00:00:00.000Z' }] }));
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const get = async () => (await api('GET', '/api/data/tabs', S.o)).body.docs.find((d) => d.id === 'tret');
+  let t = await get(); assert.equal(t.returns.length, 1); assert.equal(t.returns[0].by, 'Wale', 'who: the signed-in person'); assert.notEqual(t.returns[0].at.slice(0, 4), '2000', 'when: the server clock');
+  const orders = (await api('GET', '/api/data/rorders', S.o)).body.docs; assert.equal(KC.tabLines(t, orders).find((l) => l.menuId === 'm1').qty, 3, 'the bill: 3 beers');
+  // not removed, not changed afterwards
+  await P('tabs', 'tret', S.w, Object.assign({}, tab, { returns: [] })); t = await get(); assert.equal(t.returns.length, 1);
+  await P('tabs', 'tret', S.w, Object.assign({}, tab, { returns: [Object.assign({}, t.returns[0], { qty: 4 })] })); t = await get(); assert.equal(t.returns[0].qty, 1);
+  assert.equal((await P('tabs', 'tret', S.o, Object.assign({}, t, { id: undefined, status: 'void', closedAt: now }))).status, 200); // done: no effect on the next tests
 });
 
 test('the stock runs out: the QR menu shows it sold out', async () => {

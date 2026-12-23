@@ -220,7 +220,8 @@ function tableSheet(id) {
       (!tab ? '<div class="empty small">Free table · ' + fmt(num(t.seats) || 0) + ' seats' + (bookingFor(id) ? '<br>Booked at ' + esc(bookingFor(id).time) + ' for ' + esc(bookingFor(id).name) : '') + '</div>' :
         '<div class="row between mb"><div class="small muted">' + (tab.customerName ? esc(tab.customerName) + ' · ' : tab.source === 'qr' ? 'Guest · ' : '') + 'open ' + rAgo(tab.openedAt) + (tab.waiterId ? ' · ' + esc(personName(tab.waiterId) || 'waiter') : '') + '</div>' + (tab.billAskedAt ? '<span class="badge warn">Bill asked</span>' : '') + '</div>' +
         os.map(ticketCard).join('') +
-        '<div class="card pad mt"><div class="row between"><b>' + (owing > 0 ? 'Still to pay' : 'Bill so far') + '</b><b class="money" style="font-size:14.5px">' + F(total + owing) + '</b></div>' + lines.map((l) => '<div class="row between small"><span>' + fmt(l.qty) + ' × ' + esc(l.name) + '</span><span class="money">' + fmt(l.qty * l.price) + '</span></div>').join('') + '</div>'),
+        '<div class="card pad mt"><div class="row between"><b>' + (owing > 0 ? 'Still to pay' : 'Bill so far') + '</b><b class="money" style="font-size:14.5px">' + F(total + owing) + '</b></div>' + lines.map((l) => '<div class="row between small"><span>' + fmt(l.qty) + ' × ' + esc(l.name) + '</span><span class="money">' + fmt(l.qty * l.price) + '</span></div>').join('') +
+          tabReturnsHTML(tab) + (can('bills') && lines.length ? '<button type="button" class="btn sm mt tr-btn" data-a="tabReturn" data-id="' + tab.id + '">' + ic('undo', 'sm') + 'Return an item</button>' : '') + '</div>'),
     );
     const foot = $('.sf', sh);
     if (foot) foot.innerHTML = (can('serve') ? '<button class="btn grow" data-a="rAddOrder" data-id="' + id + '">' + ic('plus') + (tab ? 'Add order' : 'New order') + '</button>' : '') +
@@ -400,6 +401,61 @@ function dueLines(tab) {
 const tabOwing = (tab, saved) => (tab.saleIds || []).reduce((a, sid) => { const x = saved && saved.id === sid ? KC.saleTotals(saved) : K.C.saleX[sid]; return a + (x && x.status !== 'cancelled' ? Math.max(0, x.balance) : 0); }, 0); // `saved`: the bill just saved (fresher than a data refresh in flight)
 const saleNo = () => { const d = new Date(); return 'S' + String(d.getFullYear()).slice(2) + pad2(d.getMonth() + 1) + pad2(d.getDate()) + '-' + Math.random().toString(36).slice(2, 5).toUpperCase(); };
 A.tabPay = (el) => billSheet(el.dataset.id);
+
+/* ---------- an item handed back on an open bill: 4 beers ordered, 3 drunk, 1 returned ----------
+ * Not opened: off the bill and back on the shelf. Opened or spilled: off the bill, and a loss (stock stays out).
+ * Kept on the bill (tab.returns) with who, when and why; only people who take payments can do it. */
+const TR_REASONS = ['Customer changed their mind', 'Wrong item served', 'Not good (quality)', 'Too much ordered', 'Other'];
+function tabReturnsHTML(tab, compact) {
+  const r = (tab && tab.returns) || []; if (!r.length) return '';
+  return '<div class="tr-list' + (compact ? ' mb' : ' mt') + '"><div class="tr-h">' + ic('undo', 'sm') + 'Returned — not on the bill</div>' + r.map((x) => '<div class="tr-r"><span><b>' + fmtQ(num(x.qty)) + ' × ' + esc(x.name || (menuById(x.menuId) || {}).name || 'Item') + '</b> <span class="tr-k ' + (x.opened ? 'loss' : 'shelf') + '">' + (x.opened ? 'Opened · loss' : 'Back on the shelf') + '</span></span>' +
+    (compact ? '<span class="money faint"><s>' + fmt(num(x.qty) * num(x.price)) + '</s></span>' : '<span class="tiny muted">' + esc([x.reason, x.by, x.at ? new Date(x.at).toTimeString().slice(0, 5) : ''].filter(Boolean).join(' · ')) + '</span>') + '</div>').join('') + '</div>';
+}
+A.tabReturn = (el) => {
+  if (!can('bills')) return toast('Only someone who takes payments can return an item', true);
+  const tabId = el.dataset.id; const ui = { q: {}, opened: null };
+  const sh = openSheet({ title: 'Return an item', body: '', foot: '<button class="btn grow" data-a="sheetClose">Cancel</button><button class="btn pri grow" id="trGo" disabled>Return</button>' });
+  const draw = () => {
+    const tab = tabById(tabId); if (!tab || tab.status !== 'open') return closeSheet();
+    const due = dueLines(tab); const n = Object.values(ui.q).reduce((a, v) => a + v, 0);
+    const less = due.reduce((a, l) => a + Math.min(num(ui.q[l.menuId + '|' + l.price]), l.qty) * l.price, 0);
+    setSheetBody(sh, '<div class="hint mb"><b>' + esc(tab.tableLabel || 'Counter') + '</b> · <span>Pick what the customer gave back. It comes off the bill.</span></div>' +
+      '<div class="card list mb">' + (due.length ? due.map((l) => { const k = l.menuId + '|' + l.price; const v = num(ui.q[k]); return '<div class="li tr-it' + (v ? ' on' : '') + '"><div class="grow"><b>' + esc(l.name) + '</b><div class="tiny muted">' + fmtQ(l.qty) + ' on the bill · ' + fmt(l.price) + ' each</div></div><span class="ns-stp' + (v ? '' : ' off') + '"><button type="button" data-trk="' + esc(k) + '" data-d="-1" aria-label="One less"' + (v ? '' : ' disabled') + '>−</button><b>' + fmtQ(v) + '</b><button type="button" data-trk="' + esc(k) + '" data-d="1" data-max="' + l.qty + '" aria-label="One more"' + (v >= l.qty ? ' disabled' : '') + '>+</button></span></div>'; }).join('') : '<div class="empty small">Nothing left on this bill.</div>') + '</div>' +
+      '<div class="pay-lbl">Was it opened?</div><div class="tr-ch">' +
+        '<button type="button" class="tr-opt' + (ui.opened === false ? ' on' : '') + '" data-tro="0">' + ic('stock', 'sm') + '<span><b>Not opened</b><small>Goes back on the shelf — stock goes up</small></span></button>' +
+        '<button type="button" class="tr-opt loss' + (ui.opened === true ? ' on' : '') + '" data-tro="1">' + ic('alert', 'sm') + '<span><b>Opened or spilled</b><small>Cannot be sold again — counted as a loss</small></span></button></div>' +
+      '<div class="grid2 mt">' + field('Why', sel('trWhy', TR_REASONS, ui.why || TR_REASONS[0], 'id="trWhy"')) + field('Note (optional)', inp('trNote', ui.note || '', 'id="trNote" autocomplete="off"')) + '</div>' +
+      (n ? '<div class="alert info mt">' + ic('wallet', 'sm') + '<div>The bill goes down by <b class="money">' + F(less) + '</b> · ' + fmtQ(n) + ' item' + (n === 1 ? '' : 's') + (ui.opened === true ? ' recorded as a loss' : ui.opened === false ? ' back in stock' : '') + '</div></div>' : ''));
+    const go = $('#trGo', sh); go.disabled = !n || ui.opened === null; go.innerHTML = ic('undo', 'sm') + (n ? 'Return ' + fmtQ(n) + ' item' + (n === 1 ? '' : 's') : 'Return');
+  };
+  sh.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-trk]'); if (b) { const k = b.dataset.trk; ui.q[k] = Math.max(0, Math.min(num(ui.q[k]) + num(b.dataset.d), b.dataset.max ? num(b.dataset.max) : Infinity)); draw(); return; }
+    const o = e.target.closest('[data-tro]'); if (o) { ui.opened = o.dataset.tro === '1'; draw(); }
+  });
+  sh.addEventListener('input', (e) => { if (e.target.id === 'trNote') ui.note = e.target.value; });
+  sh.addEventListener('change', (e) => { if (e.target.id === 'trWhy') ui.why = e.target.value; });
+  $('#trGo', sh).onclick = async () => {
+    const tab = tabById(tabId); if (!tab) return; const due = dueLines(tab); const now = new Date().toISOString(); const loc = tab.locationId || K.loc || 'main';
+    const add = due.map((l) => ({ l, q: Math.min(num(ui.q[l.menuId + '|' + l.price]), l.qty) })).filter((x) => x.q > 0)
+      .map(({ l, q }) => ({ id: uid('tr_'), menuId: l.menuId, name: l.name, price: l.price, qty: q, opened: !!ui.opened, reason: ui.why || TR_REASONS[0], note: String(ui.note || '').trim(), at: now, by: K.me.name || K.info.userLabel || '', byId: K.me.id || '', loc }));
+    if (!add.length || ui.opened === null) return;
+    $('#trGo', sh).disabled = true;
+    if (!(await save('tabs', Object.assign({}, tab, { returns: (tab.returns || []).concat(add) })))) { $('#trGo', sh).disabled = false; return; }
+    if (ui.opened) { // opened: what the menu item uses is written off as a loss
+      for (const r of add) for (const u of ((menuById(r.menuId) || {}).uses || [])) {
+        let left = num(u.qty) * r.qty, j = 0; if (!(left > 0)) continue; const lots = lossLots(u.productId, loc);
+        for (const lt of lots) { if (left <= 1e-9) break; const av = Math.max(0, (K.C.lotX[lt.id].byLoc || {})[loc] || 0); const take = Math.min(av, left); if (take <= 0) continue; await save('adjustments', { id: 'a_tr_' + r.id + '_' + u.productId + '_' + j++, date: todayStr(), productId: u.productId, lotId: lt.id, qty: -Math.round(take * 10000) / 10000, locationId: loc, reason: 'Opened, then returned at the bar', cause: 'barReturn', notes: (tab.tableLabel || 'Counter') + ' · ' + r.name + ' · ' + r.reason + (r.note ? ' · ' + r.note : ''), tabId: tab.id, byId: K.me.id || '', by: K.me.name || '' }); left -= take; }
+        if (left > 1e-9 && lots[0]) await save('adjustments', { id: 'a_tr_' + r.id + '_' + u.productId + '_' + j++, date: todayStr(), productId: u.productId, lotId: lots[0].id, qty: -Math.round(left * 10000) / 10000, locationId: loc, reason: 'Opened, then returned at the bar', cause: 'barReturn', notes: (tab.tableLabel || 'Counter') + ' · ' + r.name, tabId: tab.id, byId: K.me.id || '', by: K.me.name || '' });
+      }
+    }
+    recompute(); closeSheet();
+    const t2 = tabById(tabId); const n = add.reduce((a, r) => a + r.qty, 0);
+    toast(fmtQ(n) + ' item' + (n === 1 ? '' : 's') + ' returned' + (ui.opened ? ' · counted as a loss' : ' · back on the shelf'));
+    if (t2 && !dueLines(t2).length && tabOwing(t2) < 0.5) await closeTabIfDone(tabId, null, null); // nothing left to pay: the table is free
+    else { refreshSheets(); scheduleRender(); }
+  };
+  draw();
+};
 function billSheet(tabId) {
   const tab0 = (K.raw.tabs || []).find((x) => x.id === tabId); if (!tab0) return;
   const svcPct = has('tabsPlus') ? num(S().serviceCharge) : 0; const loyal = has('loyalty') && S().loyaltyOn;
@@ -428,7 +484,7 @@ function billSheet(tabId) {
     }
     setSheetBody(sh,
       (has('tabsPlus') ? '<div class="seg mb"><button type="button" class="' + (!pickOn ? 'on' : '') + '" data-bm="all">Whole bill</button><button type="button" class="' + (pickOn ? 'on' : '') + '" data-bm="pick">Pay some items</button></div>' : '') +
-      '<div class="card pad mb">' + due.map((l) => { const k = l.menuId + '|' + l.price; return '<div class="row between small bl-l"><span>' + (pickOn ? '<span class="stepper sm"><button type="button" data-pk="-" data-k="' + esc(k) + '">−</button><span>' + num(ui.pick[k] || 0) + '/' + l.qty + '</span><button type="button" data-pk="+" data-k="' + esc(k) + '" data-max="' + l.qty + '">+</button></span> ' : fmt(l.qty) + ' × ') + esc(l.name) + '</span><span class="money">' + fmt(l.qty * l.price) + '</span></div>'; }).join('') +
+      '<div class="card pad mb">' + tabReturnsHTML(tab, true) + due.map((l) => { const k = l.menuId + '|' + l.price; return '<div class="row between small bl-l"><span>' + (pickOn ? '<span class="stepper sm"><button type="button" data-pk="-" data-k="' + esc(k) + '">−</button><span>' + num(ui.pick[k] || 0) + '/' + l.qty + '</span><button type="button" data-pk="+" data-k="' + esc(k) + '" data-max="' + l.qty + '">+</button></span> ' : fmt(l.qty) + ' × ') + esc(l.name) + '</span><span class="money">' + fmt(l.qty * l.price) + '</span></div>'; }).join('') +
         '<div class="bl-t"><div class="row between"><span>Items</span><span class="money">' + F(sub) + '</span></div>' + (svc ? '<div class="row between"><span>Service ' + svcPct + '%</span><span class="money">' + F(svc) + '</span></div>' : '') + (spendVal ? '<div class="row between"><span>Points (' + fmt(spend) + ')</span><span class="money">−' + F(spendVal) + '</span></div>' : '') + '<div class="row between' + (ui.tip ? '' : ' hide') + '" id="bTipRow"><span>Tip</span><span class="money" id="bTip">' + F(ui.tip) + '</span></div><div class="row between b"><span>To pay</span><span class="money" style="font-size:14.5px" id="bTot">' + F(total + ui.tip) + '</span></div></div></div>' +
       (loyal ? '<div class="card pad mb"><div class="row between"><b>Loyalty</b>' + (ui.cust ? '<span class="small">' + esc(ui.cust.name) + ' · <b>' + fmt(pts) + '</b> points</span>' : '') + '</div><div class="row mt">' + inp('lyQ', '', 'placeholder="Customer phone or name" id="lyQ"') + '<button type="button" class="btn sm" data-a="lyFind">Find</button></div>' + (ui.cust && pts ? field('Use points (1 point = ' + fmt(num(S().pointValue) || 10) + ')', inp('lySpend', ui.spend || '', 'inputmode="numeric" id="lySpend"')) : '') + (ui.cust ? '<div class="hint">Earns ' + fmt(Math.floor(total / (num(S().loyaltyPer) || 1000))) + ' points on this bill</div>' : '') + '</div>' : '') +
       tipPicker(total, ui.tip) +

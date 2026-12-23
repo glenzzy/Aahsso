@@ -222,6 +222,7 @@
     { k: 'transfer', label: 'Missing in a transfer', photo: false, pick: false },
     { k: 'arrival', label: 'Missing or damaged on arrival', photo: false, pick: false },
     { k: 'returned', label: 'Returned, never paid back', photo: false, pick: false },
+    { k: 'barReturn', label: 'Opened, then returned at the bar', photo: false, pick: false, loss: true },
   ];
   const lossCause = (k) => LOSS_CAUSES.find((c) => c.k === k) || LOSS_CAUSES.find((c) => c.k === 'other');
   /** the cause of a stock correction (older corrections only have a reason text) */
@@ -658,6 +659,7 @@
       const served = {}, loc = {};
       (raw.rorders || []).forEach((o) => { if (o.tabId !== tab.id) return; orderOuts(o, raw.settings).forEach((g) => g.lines.forEach((l) => { served[l.menuId] = (served[l.menuId] || 0) + num(l.qty); loc[l.menuId] = g.loc || loc[l.menuId]; })); });
       const paid = {}; (tab.saleIds || []).forEach((id) => { const s = sales.get(id); if (!s || s.status === 'cancelled') return; (s.lines || []).forEach((l) => { if (l.menuId) paid[l.menuId] = (paid[l.menuId] || 0) + num(l.qty); }); });
+      (tab.returns || []).forEach((x) => { paid[x.menuId] = (paid[x.menuId] || 0) + num(x.qty); }); // handed back: not out on the table any more
       Object.entries(served).forEach(([mid, q]) => {
         const left = q - (paid[mid] || 0); const m = menu.get(mid); if (!(left > 0) || !m) return;
         const where = loc[mid] || tab.locationId || 'main';
@@ -703,10 +705,15 @@
       const by = {}; g.lines.forEach((l) => { const m = menu.get(l.menuId); (m && m.uses || []).forEach((u) => { if (num(u.qty) > 0) { const x = (by[u.productId] = by[u.productId] || { q: 0, what: [] }); x.q += num(u.qty) * num(l.qty); x.what.push(num(l.qty) + ' × ' + (l.name || m.name)); } }); });
       Object.entries(by).forEach(([pid, x]) => push(Object.assign({}, t, { id: g.key + ':' + o.id + ':' + pid, type: g.key === 'hand' ? 'handed' : 'served', dir: -1, productId: pid, qty: Math.round(x.q * 10000) / 10000, unitCost: (C.prodX[pid] || {}).avgCost || 0, loc: g.loc || tab.locationId || 'main', by: g.by, ref: [o.tableLabel ? (o.tableLabel === 'Counter' ? 'Counter' : 'Table ' + o.tableLabel) : '', orderNoText(o) ? 'order ' + orderNoText(o) : ''].filter(Boolean).join(' · '), refId: o.id, notes: x.what.join(', '), bill: o.paid || tab.status === 'paid' ? 'paid' : tab.status === 'open' ? 'open' : '' })));
     }));
+    // Bar & Resto: items handed back on a bill come back in (an opened one then goes out again as a loss)
+    (raw.tabs || []).forEach((tab) => (tab.returns || []).forEach((r) => {
+      const m = menu.get(r.menuId); const t = at((r.at || '').slice(0, 10), r.at);
+      (m && m.uses || []).forEach((u) => { if (num(u.qty) > 0) push(Object.assign({}, t, { id: 'tret:' + tab.id + ':' + r.id + ':' + u.productId, type: 'return', dir: 1, productId: u.productId, qty: Math.round(num(u.qty) * num(r.qty) * 10000) / 10000, unitCost: (C.prodX[u.productId] || {}).avgCost || 0, loc: r.loc || tab.locationId || 'main', by: r.by || '', ref: 'Returned · ' + (tab.tableLabel || 'Counter'), refId: tab.id, notes: [r.opened ? 'Opened — loss' : 'Not opened — back on the shelf', r.reason, r.note].filter(Boolean).join(' · ') })); });
+    }));
     // corrections and losses
     (raw.adjustments || []).forEach((a) => {
       const l = lotById.get(a.lotId); if (!l || !num(a.qty)) return; const t = at(a.date, a.createdAt); const out = num(a.qty) < 0;
-      const cause = a.cause === 'kitchen' ? 'kitchen' : lossCauseOf(a); const loss = out && cause !== 'kitchen' && LOSS_CAUSES.some((c) => c.k === cause && c.pick);
+      const cause = a.cause === 'kitchen' ? 'kitchen' : lossCauseOf(a); const loss = out && cause !== 'kitchen' && LOSS_CAUSES.some((c) => c.k === cause && (c.pick || c.loss));
       push(Object.assign(t, { id: 'adj:' + a.id, type: cause === 'kitchen' ? 'used' : loss ? 'wastage' : 'correction', dir: out ? -1 : 1, productId: a.productId || l.productId, qty: Math.abs(num(a.qty)), unitCost: landed(a.lotId), loc: a.locationId || (C.lotX[l.id] || {}).home || 'main', by: a.by || '', ref: cause === 'kitchen' ? a.reason || 'Used in the kitchen' : loss ? lossCause(cause).label : a.reason || (out ? 'Stock correction' : 'Found / extra'), refId: a.lossId || '', notes: a.notes || '' }));
     });
     // transfers between locations: out of one, into the other
@@ -1862,12 +1869,15 @@
   /** stock taken by qty servings of a menu item */
   function allocMenu(C, lots, m, qty, loc) { const out = []; (m.uses || []).forEach((u) => { if (num(u.qty) > 0) allocUpTo(C, lots, u.productId, num(u.qty) * num(qty), loc).forEach((a) => out.push(a)); }); return out; }
   /** a tab's lines: every ticket that was not rejected, the same item at the same price merged */
+  /** items handed back on an open bill (Bar & Resto): { 'menuId|price': qty } — they come off the bill */
+  function tabReturned(tab) { const r = {}; ((tab && tab.returns) || []).forEach((x) => { const k = x.menuId + '|' + num(x.price); r[k] = (r[k] || 0) + num(x.qty); }); return r; }
   function tabLines(tab, orders) {
-    const m = new Map();
+    const m = new Map(); const back = tabReturned(tab);
     (orders || []).filter((o) => o.tabId === tab.id && o.status !== 'rejected').forEach((o) => (o.lines || []).forEach((l) => {
       const k = l.menuId + '|' + num(l.price); const x = m.get(k) || { menuId: l.menuId, name: l.name, price: num(l.price), qty: 0, category: l.category || '', station: l.station || '' };
       x.qty += num(l.qty); m.set(k, x);
     }));
+    m.forEach((x, k) => { if (back[k]) x.qty = Math.max(0, Math.round((x.qty - back[k]) * 1000) / 1000); });
     return [...m.values()].filter((x) => x.qty > 0);
   }
   /** one ticket's state for people: what to do next and how late it is */
@@ -1901,6 +1911,6 @@
 
   return { ASSET_CATS, ASSET_LIFE, ASSET_STATUSES, ASSET_GONE, DEP_METHODS, assetCost, assetStart, assetLife, assetMethod, assetBookOn, assetValue, assetDepreciation, assetTotals, assetSchedule, assetGone, assetCheck,
     PACK_NAMES, packsOf, packText, lineQtyText, STD_UOM, DEFAULT_UNITS, unitsOf, isStdUnit, uomKey, uomBase, uomFactor, uomDecimal, uomPlural, uomsOf, sellUnitsOf, uomAutoPrice, LOSS_CAUSES, lossCause, lossCauseOf, lossCheck, ACT_TYPES, describeChange, rolesWith, rateOf, RETURN_REASONS, TRANSFER_REASONS, CURRENCIES, validateTransfer, isWholesale, autoPrice, priceFloor, collectedBy, billTotals, dueDateOf, lotCap, customerBalance, creditLimitOf, num, roundTo, DEFAULT_SETTINGS, DEFAULT_MOMO_FEE_TABLES, CATEGORIES, SOURCE_TYPES, EXPENSE_STAGES, EXPENSE_PHASES, expenseStage, allocTax, sellingPrices, PROMO_TYPES, promoStatus, promoActive, promoCovers, promoPriceOf, localDay, currencySymbolOf, shipPhase, CONDITIONS, WORKING, DELIVERY_MODES, OUR_DELIVERY, DELIVERY_PAY_WHEN, deliveryRule, handOverBlock, DELIVERY_PAYERS, DELIVERY_STATUSES, deliveryModeLabel, isDelivery, deliveryFeeDue, cleanDelivery, shopCatalog, FEATURES, FEATURE_KEYS, EDITIONS, EDITION_KEYS, editionOf, locWord, limitLabel, editionHas, featuresOf, featureOn, anyOn, PERM_FEATURE, permFeatureOn, ROUTE_FEATURE, routeFeatureOn, COLLECTION_FEATURE, HIDDEN_WHEN_OFF, permsWithFeatures, staffIdOf, PAY_TYPES, isWeekKey, weekOf, inPeriod, payEvery, periodOf, LEAVE_TYPES, LEAVE_STATUS, CLOCK, STAFF_DEFAULTS, DEFAULT_SHIFTS, dowOf, shiftsOf, isOvernight, shiftMins, shiftTimes, rotaId, planOf, plannedShift, clockDayFor, staffRules, dayState, clockNext, leaveDates, leavePaid, leaveBalance, leaveOverlaps, staffMonth, payslipDraft, tillMoves, monthDays, datesBetween, shopSlugify, shopSlugError, SHOP_SLUG_RE, publicItem, validateShopOrder, PAY_METHODS, SALE_PAY_METHODS, PURCHASE_PAY_METHODS, newTxnId, EQUITY_ROLES, LENDER_ROLES, CAPITAL_TYPES, CAPITAL_METHODS, loanSchedule, capitalSummary, openingTotals, capitalInterest, capitalCheck, geoDistance, GEO_MIN_RADIUS, clockPlace, clockWhere, mustClock, isClockedIn, stockCapOf, stockShown, orderOuts, serveBlocked, kitchenOnly, CF_SECTIONS, CF_ROWS, cfRow, accountOf, cashLedger, openingCash, cfPeriods, cashFlow, cashPosition, isMobileMoney, momoNetwork, MOMO_USES, momoAccountsFor, calcMomoFee, validatePayment, saleTxnId, billTxnId, paymentFees, SHIP_STATUSES, COST_CATEGORIES, ADJ_REASONS, EXPENSE_CATS, saleTotals, saleTip, SOCIALS, socialLinks, computeAll, allocate, validateSale, lotCostAt, lotCostChanged, stampSaleCosts,
-    servedUnpaid, stockMovements, MOVE_TYPES, orderNoText, venueClock, recipeShort, takeawayOf, validateTakeaway, takeawayStage, RESTO_FEATURES, VENUE_TYPES, venueLabel, VENUE_PLANS, venueStations, stationOf, MENU_CATS, DRINK_CATS, hhActive, menuPrice, menuUnits, allocUpTo, allocMenu, tabLines, validateMenuOrder, orderState, loyaltyPoints, RESV_STATUSES, menuKind,
+    servedUnpaid, tabReturned, stockMovements, MOVE_TYPES, orderNoText, venueClock, recipeShort, takeawayOf, validateTakeaway, takeawayStage, RESTO_FEATURES, VENUE_TYPES, venueLabel, VENUE_PLANS, venueStations, stationOf, MENU_CATS, DRINK_CATS, hhActive, menuPrice, menuUnits, allocUpTo, allocMenu, tabLines, validateMenuOrder, orderState, loyaltyPoints, RESV_STATUSES, menuKind,
     PERMS, ROLES, permsFor, SELL_UNITS, SIZE_UNITS, convertSize, sizeLabel, saleFacts, groupBy, summarize, inventoryHealth, projections, addDays, daysBetween };
 });

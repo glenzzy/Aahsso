@@ -479,6 +479,23 @@ test('Bar & Resto: a served ticket leaves the shelf at once; paying does not tak
   // a ticket not served yet takes nothing
   assert.deepEqual(KC.servedUnpaid({ tabs: [{ id: 'X', status: 'open' }], rorders: [{ tabId: 'X', status: 'ready', lines: [{ menuId: 'm33', qty: 9 }] }], menu: raw.menu }), {});
 });
+test('Bar & Resto: 4 beers served, 1 handed back — off the bill; unopened back on the shelf, opened a loss', () => {
+  const raw = bar(); raw.rorders = [{ id: 'o1', no: '12', tabId: 'T1', tableLabel: '4', status: 'served', servedAt: '2026-11-21T19:00:00.000Z', lines: [{ menuId: 'm33', name: '33 Export', qty: 4, price: 1000 }] }];
+  let C = KC.computeAll(raw); assert.equal(C.prodX.beer.available, 32); assert.equal(KC.tabLines(raw.tabs[0], raw.rorders)[0].qty, 4);
+  // not opened: the bill drops to 3, the bottle is back on the shelf
+  raw.tabs[0].returns = [{ id: 'r1', menuId: 'm33', price: 1000, qty: 1, opened: false, at: '2026-11-21T19:30:00.000Z' }];
+  C = KC.computeAll(raw); assert.equal(KC.tabLines(raw.tabs[0], raw.rorders)[0].qty, 3, 'bill: 3 beers'); assert.equal(C.prodX.beer.available, 33); assert.equal(C.prodX.beer.inService, 3);
+  const mv = KC.stockMovements(raw, C).filter((r) => r.productId === 'beer');
+  assert.ok(mv.some((r) => r.type === 'return' && r.qty === 1), 'the movement list shows it coming back');
+  // opened: off the bill too, but the bottle is a loss (written off), so the shelf stays at 32
+  raw.tabs[0].returns[0].opened = true; raw.adjustments = [{ id: 'a1', date: '2026-11-21', productId: 'beer', lotId: 'L1', qty: -1, cause: 'barReturn', reason: 'Opened, then returned at the bar' }];
+  C = KC.computeAll(raw); assert.equal(KC.tabLines(raw.tabs[0], raw.rorders)[0].qty, 3); assert.equal(C.prodX.beer.available, 32);
+  const w = KC.stockMovements(raw, C).find((r) => r.id === 'adj:a1'); assert.equal(w.type, 'wastage', 'counted as a loss');
+  // paid for the 3: nothing is left out on the table
+  raw.sales.push({ id: 'S1', no: '7', date: '2026-11-21', status: 'open', source: 'resto', tabId: 'T1', lines: [{ productId: 'm:m33', menuId: 'm33', name: '33 Export', qty: 3, unitPrice: 1000, alloc: [{ lotId: 'L1', qty: 3 }] }], payments: [{ amount: 3000 }] });
+  raw.tabs[0].saleIds = ['S1']; C = KC.computeAll(raw); assert.ok(!C.prodX.beer.inService); assert.equal(C.prodX.beer.available, 32, '36 − 3 sold − 1 lost');
+  assert.equal(KC.tabLines(raw.tabs[0], raw.rorders)[0].qty, 3);
+});
 test('stock movements: purchase, served, correction, wastage — with before / after per item', () => {
   const raw = bar();
   raw.adjustments.push({ id: 'A1', lotId: 'L1', productId: 'beer', qty: -2, date: '2026-11-21', createdAt: '2026-11-21T20:00:00.000Z', cause: 'damaged', reason: 'Damaged in store', by: 'Cee' });

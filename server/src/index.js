@@ -773,6 +773,12 @@ app.put('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, res) 
       else if (body.handedAt) { if (!perms(u).kds && u.role !== 'owner') return { status: 403, error: 'Only the bar can hand out drinks' }; body.handedAt = new Date().toISOString(); body.handedById = u.id; body.handedBy = u.name; }
       if (body.status === 'served' && (!old || old.status !== 'served') && KC.serveBlocked(body, S)) return { status: 403, error: 'The bar must hand out the drinks first' };
     }
+    if (col === 'tabs') { // items handed back on a bill: never edited or removed afterwards; new ones only by someone who takes payments
+      const old = (prev && Array.isArray(prev.data.returns)) ? prev.data.returns : []; const sent = Array.isArray(body.returns) ? body.returns : [];
+      const fresh = sent.filter((r) => r && r.id && !old.some((o) => o.id === r.id)).map((r) => Object.assign({}, r, { qty: Math.max(0, Number(r.qty) || 0), price: Number(r.price) || 0, opened: !!r.opened, at: new Date().toISOString(), by: u.name || '', byId: u.id })).filter((r) => r.qty > 0);
+      if (fresh.length && !perms(u).bills && u.role !== 'owner') return { status: 403, error: 'Only someone who takes payments can return an item' };
+      if (old.length || fresh.length) body.returns = old.concat(fresh); else delete body.returns;
+    }
     if (col === 'rorders') { if (prev && prev.data.nos) { body.no = prev.data.no; body.nos = prev.data.nos; } else if (!prev) Object.assign(body, await orderNos(c, u.tenant_id, body.lines)); }
     if (col === 'audits') { const why = auditRules(u, P, body, prev ? prev.data : null); if (why) return why; }
     if (col === 'losses') { const why = lossRules(u, P, body, prev ? prev.data : null); if (why) return why; }

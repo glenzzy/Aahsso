@@ -3445,3 +3445,21 @@ table.pu-t2:has(.pu-phb)>thead th:first-child{padding-left:46px}
 .fin-debt{display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:12px;font-size:12.5px;color:var(--ink2);background:color-mix(in srgb,#7c4ddb 8%,transparent);border:1px solid color-mix(in srgb,#7c4ddb 22%,transparent)}
 .fin-debt .ic{color:#7c4ddb;flex:none}.fin-debt b{color:var(--ink)}
 .fin-ltab>tfoot>tr::before{position:sticky;bottom:0;background:var(--bg);border-top:1px solid var(--line)} /* the sticky Total row hides the row numbers scrolling under it */
+/* Bar & Resto: items handed back on an open bill */
+.tr-btn{width:100%;justify-content:center}
+.tr-list{border-top:1px dashed var(--line);padding-top:8px}
+.tr-list.mb{border-top:0;border-bottom:1px dashed var(--line);padding:0 0 8px}
+.tr-h{display:flex;align-items:center;gap:6px;font-size:10.5px;font-weight:500;color:var(--ink3);text-transform:uppercase;letter-spacing:.05em;margin-bottom:4px}
+.tr-r{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:12px;padding:2px 0;flex-wrap:wrap}
+.tr-k{display:inline-block;font-size:10px;font-weight:500;padding:1px 7px;border-radius:999px;margin-left:4px}
+.tr-k.shelf{background:var(--okSoft);color:var(--ok)}.tr-k.loss{background:var(--badSoft);color:var(--bad)}
+.tr-it.on{background:var(--brandSoft)}
+.ns-stp.off{background:var(--line2);color:var(--ink)}.ns-stp.off button{color:var(--ink)}
+.ns-stp button:disabled{opacity:.35;cursor:default}
+.tr-ch{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.tr-opt{display:flex;align-items:flex-start;gap:9px;text-align:left;padding:11px 12px;border:1.5px solid var(--line);border-radius:12px;background:var(--card);font:inherit;color:var(--ink);cursor:pointer}
+.tr-opt span{display:flex;flex-direction:column;gap:2px}.tr-opt b{font-size:12.5px;font-weight:500}.tr-opt small{font-size:10.5px;color:var(--ink3);line-height:1.35}
+.tr-opt .ic{flex:none;margin-top:1px;color:var(--ok)}.tr-opt.loss .ic{color:var(--bad)}
+.tr-opt.on{border-color:var(--ok);background:color-mix(in srgb,var(--ok) 7%,var(--card))}
+.tr-opt.loss.on{border-color:var(--bad);background:color-mix(in srgb,var(--bad) 7%,var(--card))}
+@media (max-width:520px){.tr-ch{grid-template-columns:1fr}}
