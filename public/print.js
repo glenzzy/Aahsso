@@ -47,17 +47,32 @@ const Printer = (() => {
     const join = (xs) => { xs = xs.filter(Boolean); return W < 40 ? xs : [xs.join(' · ')]; };
     [st.address, ...join([st.phone ? 'Tel ' + st.phone : '', d.whatsapp ? 'WhatsApp ' + d.whatsapp : '']), KC.socialLinks(st).length ? '' : d.web, ...join([d.niu ? 'NIU ' + d.niu : '', d.rccm ? 'RCCM ' + d.rccm : ''])].filter(Boolean).forEach((x) => L(x, { a: 'c', small: true }));
     if (d.header) { L({ t: '', gap: true }); L(d.header, { a: 'c', b: true, hi: true }); }
-    L({ t: ' SALES RECEIPT ', a: 'c', b: true, inv: true });
+    const pb = extra.prebill; // the bill a table checks before paying: what they had, NOT PAID — the receipt comes after payment
+    L({ t: pb ? ' BILL · NOT PAID ' : ' SALES RECEIPT ', a: 'c', b: true, inv: true });
     // the sale
     const meta = { meta: true };
-    two('Receipt', s.no || '', meta); two('Date', fmtDate(saleDate(s)) + (s.createdAt ? ' ' + new Date(s.createdAt).toTimeString().slice(0, 5) : ''), meta);
+    if (pb || s.tableLabel) two('Table', pb ? pb.table : s.tableLabel, meta);
+    two(pb ? 'Bill' : 'Receipt', s.no || '', meta); two('Date', fmtDate(saleDate(s)) + (s.createdAt ? ' ' + new Date(s.createdAt).toTimeString().slice(0, 5) : ''), meta);
     if (d.showStaff && s.createdBy) two('Served by', s.createdBy, meta);
     if (d.showCustomer && receiptName(s)) two('Customer', receiptName(s), meta);
     rule();
     // one item: the name, and under it the quantity × price with the amount on the right
     (s.lines || []).forEach((l) => { const q = KC.lineQtyText(l, fmt), amt = fmt(num(l.qty) * num(l.unitPrice)), sp = W - 2 - q.length - amt.length;
       L({ item: true, name: l.name, sub: q, amt, t: l.name + '\n' + (sp >= 1 ? '  ' + q + ' '.repeat(sp) + amt : '  ' + q + '\n' + ' '.repeat(Math.max(0, W - amt.length)) + amt) }); });
+    if (pb && pb.returned && pb.returned.length) { // handed back: listed, not charged
+      L({ t: 'Returned · not charged', small: true, b: true, retH: true });
+      pb.returned.forEach((r) => two('  ' + fmtQ(r.qty) + ' x ' + r.name, '(' + fmt(r.amt) + ')', { meta: true, ret: true }));
+    }
     rule();
+    if (pb) {
+      if (pb.owing > 0) { two('This bill', fmt(t.net), meta); two('Earlier bill, unpaid', fmt(pb.owing), meta); }
+      two('TOTAL TO PAY', F(t.net + (pb.owing || 0)), { b: true, big: true, total: true });
+      L('NOT PAID', { a: 'c', b: true, stamp: true, st: 'unpaid' });
+      L('Please check your order. Your receipt is given after payment.', { a: 'c', small: true });
+      if (pb.copy > 1) L('Bill printed ' + pb.copy + ' times', { a: 'c', small: true });
+      rule(); L('Powered by ' + product(), { a: 'c', small: true, brand: true });
+      return out;
+    }
     if (t.discount) { two('Subtotal', fmt(t.subtotal), meta); two('Discount', '-' + fmt(t.discount), meta); }
     if (t.returned) two('Returned', '-' + fmt(t.returned), meta);
     two('TOTAL', F(t.net), { b: true, big: true, total: true });
@@ -280,7 +295,7 @@ const Printer = (() => {
     if (prefs().method === 'rawbt') { if (!/android/i.test(navigator.userAgent)) return toast('RawBT works on Android.', true); const bytes = await escpos(bs); let bin = ''; for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]); location.href = 'intent:base64,' + btoa(bin) + '#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end;'; return; }
     await printBrowser(null, null, bs);
   }
-  return { prefs, setPrefs, print, auto, launcher, settings, designer, blocks, escpos, html, qrImg };
+  return { prefs, setPrefs, print, printBlocks, auto, launcher, settings, designer, blocks, escpos, html, qrImg };
 })();
 A.rcPrint = (el) => Printer.print(byId('sales', el.dataset.id));
 A.printerSettings = () => Printer.settings();

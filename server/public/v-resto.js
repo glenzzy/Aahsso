@@ -221,7 +221,8 @@ function tableSheet(id) {
         '<div class="row between mb"><div class="small muted">' + (tab.customerName ? esc(tab.customerName) + ' · ' : tab.source === 'qr' ? 'Guest · ' : '') + 'open ' + rAgo(tab.openedAt) + (tab.waiterId ? ' · ' + esc(personName(tab.waiterId) || 'waiter') : '') + '</div>' + (tab.billAskedAt ? '<span class="badge warn">Bill asked</span>' : '') + '</div>' +
         os.map(ticketCard).join('') +
         '<div class="card pad mt"><div class="row between"><b>' + (owing > 0 ? 'Still to pay' : 'Bill so far') + '</b><b class="money" style="font-size:14.5px">' + F(total + owing) + '</b></div>' + lines.map((l) => '<div class="row between small"><span>' + fmt(l.qty) + ' × ' + esc(l.name) + '</span><span class="money">' + fmt(l.qty * l.price) + '</span></div>').join('') +
-          tabReturnsHTML(tab) + (can('bills') && lines.length ? '<button type="button" class="btn sm mt tr-btn" data-a="tabReturn" data-id="' + tab.id + '">' + ic('undo', 'sm') + 'Return an item</button>' : '') + '</div>'),
+          tabReturnsHTML(tab) + preBillNote(tab) +
+          (lines.length || owing > 0 ? '<div class="tb-acts mt">' + ((can('serve') || can('bills')) ? '<button type="button" class="btn sm" data-a="tabPreBill" data-id="' + tab.id + '">' + ic('sales', 'sm') + 'Print bill</button>' : '') + (can('bills') && lines.length ? '<button type="button" class="btn sm" data-a="tabReturn" data-id="' + tab.id + '">' + ic('undo', 'sm') + 'Return an item</button>' : '') + '</div>' : '') + '</div>'),
     );
     const foot = $('.sf', sh);
     if (foot) foot.innerHTML = (can('serve') ? '<button class="btn grow" data-a="rAddOrder" data-id="' + id + '">' + ic('plus') + (tab ? 'Add order' : 'New order') + '</button>' : '') +
@@ -402,6 +403,34 @@ const tabOwing = (tab, saved) => (tab.saleIds || []).reduce((a, sid) => { const 
 const saleNo = () => { const d = new Date(); return 'S' + String(d.getFullYear()).slice(2) + pad2(d.getMonth() + 1) + pad2(d.getDate()) + '-' + Math.random().toString(36).slice(2, 5).toUpperCase(); };
 A.tabPay = (el) => billSheet(el.dataset.id);
 
+/* ---------- the bill before payment (pre-bill): printed for the table to check what they had ----------
+ * Same printer and design as receipts, titled "BILL · NOT PAID". Items handed back are listed, not charged.
+ * After payment, the sale's receipt (PAID) is the final one. Every print is kept on the bill: when, who, the total. */
+const tabBillNo = (tab) => 'B-' + String(tab.id).replace(/[^a-z0-9]/gi, '').slice(-5).toUpperCase();
+function tabBillSale(tab) {
+  const lines = dueLines(tab).map((l) => ({ name: l.name, qty: l.qty, unitPrice: l.price }));
+  const svcPct = has('tabsPlus') ? num(S().serviceCharge) : 0; const sub = lines.reduce((a, l) => a + l.qty * l.unitPrice, 0);
+  if (svcPct && sub) lines.push({ name: 'Service charge ' + svcPct + '%', qty: 1, unitPrice: Math.round(sub * svcPct / 100) });
+  return { no: tabBillNo(tab), date: todayStr(), createdAt: new Date().toISOString(), createdBy: personName(tab.waiterId) || K.me.name || '', customerName: tab.customerName || '', lines, discount: 0, payments: [], status: 'open', delivered: true };
+}
+const tabBillTotal = (tab) => { const s = tabBillSale(tab); return s.lines.reduce((a, l) => a + l.qty * l.unitPrice, 0) + tabOwing(tab); };
+function preBillNote(tab) {
+  const ps = tab.billPrints || []; if (!ps.length) return '';
+  const last = ps[ps.length - 1]; const changed = Math.round(last.total) !== Math.round(tabBillTotal(tab));
+  return '<div class="pb-note' + (changed ? ' warn' : '') + '">' + ic(changed ? 'alert' : 'check', 'sm') + '<span>' + (changed ? '<b>The bill changed since it was printed</b> · <span>print it again for the customer</span>' : '<span>Bill printed</span> ' + (ps.length > 1 ? ps.length + '× · ' : '· ') + esc(last.by || '') + ' ' + new Date(last.at).toTimeString().slice(0, 5) + ' · ' + fmt(last.total)) + '</span></div>';
+}
+A.tabPreBill = async (el) => {
+  const tab = tabById(el.dataset.id); if (!tab || tab.status !== 'open') return;
+  const s = tabBillSale(tab); const owing = tabOwing(tab);
+  if (!s.lines.length && owing < 0.5) return toast('Nothing on this bill yet', true);
+  const copy = (tab.billPrints || []).length + 1; const total = tabBillTotal(tab);
+  const returned = (tab.returns || []).map((r) => ({ name: r.name || (menuById(r.menuId) || {}).name || 'Item', qty: num(r.qty), amt: num(r.qty) * num(r.price) }));
+  await Printer.printBlocks(Printer.blocks(s, { prebill: { table: tab.tableLabel || 'Counter', returned, owing, copy } })); // print first: the browser allows its print window only straight after the tap
+  const t2 = tabById(tab.id) || tab;
+  await save('tabs', Object.assign({}, t2, { billPrints: (t2.billPrints || []).concat([{ at: new Date().toISOString(), by: K.me.name || K.info.userLabel || '', total }]).slice(-20) }));
+  refreshSheets(); scheduleRender();
+};
+
 /* ---------- an item handed back on an open bill: 4 beers ordered, 3 drunk, 1 returned ----------
  * Not opened: off the bill and back on the shelf. Opened or spilled: off the bill, and a loss (stock stays out).
  * Kept on the bill (tab.returns) with who, when and why; only people who take payments can do it. */
@@ -495,7 +524,7 @@ function billSheet(tabId) {
       payFields(Math.max(0, Math.round((ui.split > 1 ? Math.ceil((total + ui.tip) / ui.split) : total + ui.tip) - (tab.deposit && !tab.depositUsed ? num(tab.deposit.amount) : 0))), { kind: 'sale', where: 'resto', phone: ui.qc.phone || who.phone }));
     sh._total = total; sh._dep = tab.deposit && !tab.depositUsed ? num(tab.deposit.amount) : 0;
     syncPayCharges(sh);
-    $('.sf', sh).innerHTML = '<button class="btn grow" data-a="sheetClose">Later</button><button class="btn pri grow" id="bpGo"' + (chosen.length ? '' : ' disabled') + '>' + ic('check') + 'Take payment</button>';
+    $('.sf', sh).innerHTML = '<button class="btn grow" data-a="sheetClose">Later</button><button class="btn" data-a="tabPreBill" data-id="' + tab.id + '" title="Print the bill for the customer to check (not paid)">' + ic('sales', 'sm') + '<span class="hide-sm">Print bill</span></button><button class="btn pri grow" id="bpGo"' + (chosen.length ? '' : ' disabled') + '>' + ic('check') + 'Take payment</button>';
     $('#bpGo', sh).onclick = async () => { const done = await paySale(tab, chosen, { svc, spend, spendVal, cust: ui.cust, total }); if (done) { ui.pick = null; ui.spend = 0; ui.tip = 0; if (K.sheets.includes(sh)) sh._refresh(); } }; // the rest: whole bill again
   };
   sh.addEventListener('click', async (e) => {
@@ -583,12 +612,7 @@ A.tabMore = (el) => {
     while (K.sheets.length) closeSheet(); scheduleRender();
   };
 };
-A.tabPrint = (el) => {
-  const tab = (K.raw.tabs || []).find((x) => x.id === el.dataset.id); if (!tab) return; const ls = dueLines(tab); const tot = ls.reduce((a, l) => a + l.qty * l.price, 0);
-  const w = window.open('', '_blank', 'width=380,height=640'); if (!w) return toast('Allow pop-ups to print', true);
-  w.document.write('<!doctype html><meta charset="utf-8"><title>Bill</title><style>body{font:14px system-ui;margin:16px;max-width:300px}h2{margin:0 0 4px;font-size:16px}td{padding:3px 0}.r{text-align:right}hr{border:0;border-top:1px dashed #999}</style><h2>' + esc(S().businessName) + '</h2><div>' + esc(tab.tableLabel) + ' · ' + fmtDT(new Date().toISOString()) + '</div><hr><table style="width:100%">' + ls.map((l) => '<tr><td>' + l.qty + ' × ' + esc(l.name) + '</td><td class="r">' + fmt(l.qty * l.price) + '</td></tr>').join('') + '</table><hr><table style="width:100%"><tr><td><b>Total</b></td><td class="r"><b>' + F(tot) + '</b></td></tr></table><p>' + esc(S().receiptFooter || '') + '</p><script>print()<\/script>');
-  w.document.close();
-};
+A.tabPrint = (el) => A.tabPreBill(el);
 
 /* ================= TABLES & AREAS set-up, QR codes ================= */
 A.floorSetup = async () => {
