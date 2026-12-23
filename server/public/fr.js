@@ -8432,4 +8432,5 @@ i18nStart({"% / year":"% / an",
   "Bill printed":"Addition imprimée",
   "Nothing on this bill yet":"Rien sur cette addition pour l'instant",
   "Print the bill for the customer to check (not paid)":"Imprimer l'addition pour que le client vérifie (non payée)",
+  "Take an item off this bill (handed back, cancelled)":"Retirer un article de cette addition (rendu, annulé)",
 });
