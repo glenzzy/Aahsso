@@ -52,7 +52,7 @@ let _slugAsked = false;
    or the defaults ("My Business", no menu key) would overwrite them */
 const settingsLoaded = () => K.sync === 'ok' && !!K.raw.settings && K.raw.settings.id === 'main';
 async function ensureMenuKey() {
-  if (!can('settings') || !settingsLoaded()) return S().menuKey;
+  if (!can('settings') || !settingsLoaded() || planGate()) return S().menuKey;
   if (!S().menuKey) await saveSettings({ menuKey: hexId(6) });
   if (!S().menuSlug && !_slugAsked) { // venues made before menu addresses: one from the business name
     _slugAsked = true;

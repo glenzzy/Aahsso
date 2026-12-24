@@ -204,7 +204,7 @@ A.reqAccess = async () => {
     else K.raw[col] = docs;
     waiting.delete(col);
     if (!waiting.size && typeof seedMarket === 'function') setTimeout(seedMarket, 600); // Aahsso Store: the Market supplier
-    if (!waiting.size && info.mode !== 'local') { if (K.sync !== 'ok') { setTimeout(flushOutbox, 300); if (info.mode === 'cloud' && info.isOwner && K.me.id && K.raw.settings.ownerId !== K.me.id) setTimeout(() => saveSettings({ ownerId: K.me.id, ownerName: K.me.name || 'Owner' }), 1500); } K.sync = 'ok'; clearTimeout(timer); }
+    if (!waiting.size && info.mode !== 'local') { if (K.sync !== 'ok') { setTimeout(flushOutbox, 300); if (info.mode === 'cloud' && !planGate() && info.isOwner && K.me.id && K.raw.settings.ownerId !== K.me.id) setTimeout(() => saveSettings({ ownerId: K.me.id, ownerName: K.me.name || 'Owner' }), 1500); } K.sync = 'ok'; clearTimeout(timer); }
     cacheSoon();
     if (info.mode !== 'cloud' || !waiting.has('members')) {
       resolveAccess();

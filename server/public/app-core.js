@@ -259,13 +259,14 @@ function enqueue(col, id, data) {
 }
 let _flushing = false;
 async function flushOutbox() {
-  if (_flushing || !K.outbox.length || !K.store) return; _flushing = true; shellSync();
+  if (_flushing || !K.outbox.length || !K.store || planGate()) return; _flushing = true; shellSync();
   try {
     while (K.outbox.length) {
       const o = K.outbox[0];
       try { if (o.data) await withTimeout(K.store.put(o.col, o.id, o.data), 15000); else await withTimeout(K.store.del(o.col, o.id), 15000); K.outbox.shift(); persistOutbox(); }
       catch (e) {
         if (isNetErr(e)) break;
+        if (isPlanErr(e)) { planNudge(); break; } // kept on this phone: sent once a plan is chosen
         K.outbox.shift(); persistOutbox();
         // kept (never thrown away): a manager approves it, or it is tried again / discarded — see "need attention"
         K.failed.push({ col: o.col, id: o.id, data: o.data, error: e.message || e.code, code: e.code || '', details: e.details, at: o.at }); persistFailed();
@@ -288,7 +289,12 @@ function applyOutbox(col, docs) {
   mine.forEach((o) => { if (o.data) m.set(o.id, Object.assign({ id: o.id }, o.data)); else m.delete(o.id); });
   return Array.from(m.values());
 }
+/* no plan chosen yet (new account): nothing is sent — the server would refuse it. One message, not one per save */
+let _planNudgeAt = 0;
+function planNudge() { if (Date.now() - _planNudgeAt < 20000) return; _planNudgeAt = Date.now(); toast('Choose a plan to start using Aahsso.', true); if (!/^#(plans|billing)$/.test(location.hash)) location.hash = '#plans'; }
+const isPlanErr = (e) => !!(e && e.code === 'choose_plan');
 async function save(col, obj) {
+  if (planGate()) { if (K.store && K.store._refresh) K.store._refresh(col); return false; } // the app is closed until a plan is chosen: background setup waits
   const prev = col === 'settings' ? JSON.parse(JSON.stringify(K.raw.settings || {})) : (K.raw[col] || []).find((x) => x.id === obj.id);
   const prevCopy = prev ? JSON.parse(JSON.stringify(prev)) : null;
   obj.updatedAt = new Date().toISOString();
@@ -306,6 +312,7 @@ async function save(col, obj) {
     if (isNetErr(e)) { enqueue(col, obj.id, copy); toast('Saved on this phone — will sync when the network is back'); cacheSoon(); logIt(true); return true; }
     console.error(e);
     if (K.store._refresh) K.store._refresh(col);
+    if (isPlanErr(e)) { planNudge(); return false; }
     toast(e && e.code === 'quota_exceeded' ? 'Storage is full — export a backup and archive old records.' : 'Could not save: ' + (e.message || e.code || 'error') + (e.details ? ' — ' + e.details.join('; ') : ''), true);
     return false;
   }
@@ -349,12 +356,13 @@ async function askApproval(d) {
   });
 }
 async function remove(col, id) {
+  if (planGate()) return false;
   const prev = (K.raw[col] || []).find((x) => x.id === id); if (prev) logActivity(col, JSON.parse(JSON.stringify(prev)), null);
   K.raw[col] = K.raw[col].filter((x) => x.id !== id); recompute();
   if (K.outbox.length || navigator.onLine === false) { enqueue(col, id, null); flushOutbox(); return true; }
   const done = inflight(col, id, null);
   try { await withTimeout(K.store.del(col, id), 12000); done(); return true; }
-  catch (e) { done(); if (isNetErr(e)) { enqueue(col, id, null); return true; } toast('Could not delete: ' + (e.message || e.code), true); return false; }
+  catch (e) { done(); if (isNetErr(e)) { enqueue(col, id, null); return true; } if (K.store._refresh) K.store._refresh(col); if (isPlanErr(e)) { planNudge(); return false; } toast('Could not delete: ' + (e.message || e.code), true); return false; }
 }
 /* cached copy of the data so the app opens instantly and keeps working when the connection drops */
 const CACHE_KEY = () => 'aahsso-cache-' + (K.info.mode || '') + '-' + ((K.info.tenant && K.info.tenant.id) || '') + '-' + (K.me.id || '');

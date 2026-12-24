@@ -34,7 +34,7 @@ const Drinks = (() => {
   }
   /** drinks bought or put on the menu before the catalog had photos get its photo — once per catalog version, never over a photo the bar chose */
   async function fillPhotos() {
-    if (!data || !data.version || !K.raw || !K.raw.settings || S().drinkPhotos === data.version || !(can('stockEdit') || can('menu')) || !navigator.onLine) return;
+    if (!data || !data.version || !K.raw || !K.raw.settings || planGate() || S().drinkPhotos === data.version || !(can('stockEdit') || can('menu')) || !navigator.onLine) return;
     const img = (sku) => { const d = sku && bySku(sku); return d && d.img ? d.img : ''; };
     let n = 0;
     if (can('stockEdit')) for (const p of K.raw.products.slice()) { const u = !p.archived && p.image == null && p.drink && img(p.drink.sku); if (u && await save('products', Object.assign({}, p, { image: u }))) n++; }
