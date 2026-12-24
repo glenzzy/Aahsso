@@ -726,3 +726,33 @@ test('stampSaleCosts: new units get today\'s cost, saved ones keep theirs, the c
   const fresh = { lines: [{ productId: 'oats', qty: 1, alloc: [{ lotId: 'l_oats1', qty: 1 }] }] }; KC.stampSaleCosts(C, fresh, null);
   near(fresh.lines[0].alloc[0].cost, today);
 });
+test('Bar & Resto: a dish cooked in a pot — ingredients leave stock when cooked, not with each plate', () => {
+  const raw = {
+    settings: {}, products: [{ id: 'tom', name: 'Tomato', unit: 'kg', ingredient: { sku: 'ING-1' } }, { id: 'mac', name: 'Cocoyam (macabo)', unit: 'kg', ingredient: { sku: 'ING-2' } }],
+    lots: [{ id: 'T', productId: 'tom', purchaseDate: '2026-12-20', qty: 25, unitCost: 600, currency: 'XAF', inWarehouse: true }, { id: 'M', productId: 'mac', purchaseDate: '2026-12-20', qty: 50, unitCost: 400, currency: 'XAF', inWarehouse: true }],
+    menu: [{ id: 'stew', name: 'Macabo & stew', price: 1500, kind: 'recipe', batch: true, uses: [{ productId: 'tom', qty: 10, unit: 'kg' }, { productId: 'mac', qty: 10000, unit: 'g' }] },
+      { id: 'omelette', name: 'Omelette', price: 800, kind: 'recipe', uses: [{ productId: 'tom', qty: 0.1 }] }],
+    tabs: [{ id: 'T1', status: 'open', tableLabel: '2', saleIds: [] }],
+    rorders: [{ id: 'o1', tabId: 'T1', tableLabel: '2', status: 'served', servedAt: '2026-12-21T12:00:00.000Z', lines: [{ menuId: 'stew', name: 'Macabo & stew', qty: 6, price: 1500 }, { menuId: 'omelette', name: 'Omelette', qty: 2, price: 800 }] }],
+    sales: [], adjustments: [],
+  };
+  let C = KC.computeAll(raw);
+  assert.equal(C.prodX.tom.available, 24.8, 'only the omelette (per plate) is held for the table');
+  assert.equal(C.prodX.mac.available, 50, 'plates of the pot dish take nothing');
+  assert.deepEqual(KC.saleUses(raw.menu[0]), []); assert.equal(KC.isBatch(raw.menu[0]), true); assert.equal(KC.isBatch(raw.menu[1]), false);
+  assert.deepEqual(KC.allocMenu(C, raw.lots, raw.menu[0], 6, 'main'), [], 'paying the bill takes nothing for the pot dish');
+  // cooked: 10 kg tomato + 10 kg macabo (typed as 10000 g → 10 kg) leave stock as kitchen use
+  assert.equal(KC.uomFactor('g', 'kg', raw.settings, raw.products[1]), 0.001);
+  raw.adjustments.push({ id: 'c1', date: '2026-12-21', productId: 'tom', lotId: 'T', qty: -10, cause: 'kitchen', cookId: 'ck1', menuId: 'stew', reason: 'Cooked: Macabo & stew' },
+    { id: 'c2', date: '2026-12-21', productId: 'mac', lotId: 'M', qty: -10, cause: 'kitchen', cookId: 'ck1', menuId: 'stew', reason: 'Cooked: Macabo & stew' });
+  C = KC.computeAll(raw);
+  assert.equal(C.prodX.tom.available, 14.8); assert.equal(C.prodX.mac.available, 40);
+  const mv = KC.stockMovements(raw, C).find((r) => r.id === 'adj:c1'); assert.equal(mv.type, 'used'); assert.equal(mv.ref, 'Cooked: Macabo & stew');
+  assert.equal(KC.menuUnits(C, raw.menu[0], 'main'), Infinity, 'stays orderable until marked finished');
+});
+test('units: a bag whose size the buyer typed on the item converts to its stock unit', () => {
+  const p = { id: 'rice', unit: 'kg', unitEq: { bag: 25 } };
+  assert.equal(KC.uomFactor('bag', 'kg', {}, p), 25, 'the item\'s own bag size wins over the default 50 kg');
+  assert.equal(KC.uomFactor('bag', 'kg', {}, { unit: 'kg' }), 50, 'default bag in Settings');
+  assert.equal(KC.uomFactor('g', 'kg', {}, p), 0.001);
+});

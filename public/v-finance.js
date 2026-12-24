@@ -50,9 +50,9 @@ A.finStep = (el) => { const k = el.dataset.k; const mode = K.ui[k + 'Mode'] || (
 function finSummary() {
   const mode = K.ui.sumMode || 'month'; const r = finRange(mode, K.ui.sumRef);
   const inR = (d) => d >= r.from && d <= r.to;
-  const st = periodStats((d) => !!d && inR(d)); const L = finLedger(); const live = L.filter((x) => inR(x.date));
+  const st = withCooked(periodStats((d) => !!d && inR(d)), cookedCost((d) => !!d && inR(d))); const L = finLedger(); const live = L.filter((x) => inR(x.date));
   const exps = K.raw.expenses.filter((e) => inR(e.date || '')); const expT = exps.reduce((a, e) => a + num(e.amount), 0);
-  const losses = K.raw.adjustments.filter((a) => inR(a.date || '') && num(a.qty) < 0).reduce((a, j) => a + -num(j.qty) * ((K.C.lotX[j.lotId] || {}).landedUnit || 0), 0);
+  const losses = K.raw.adjustments.filter((a) => !a.cookId && inR(a.date || '') && num(a.qty) < 0).reduce((a, j) => a + adjCost(j), 0); // pots cooked: in the cost of goods
   const at = mode === 'all' ? { depreciation: 0, gain: 0 } : KC.assetTotals(K.raw.assets, S(), r.from, r.to);
   const interest = KC.capitalInterest(K.raw, r.from, r.to);
   const net = st.profit - expT - losses - at.depreciation + at.gain - interest; const seeC = seeCost();
@@ -94,7 +94,7 @@ const FIN_CHANNELS = [['Cash', 'Cash', 'emerald'], ['MTN MoMo', 'MTN MoMo', 'mtn
 const finCard = (l, v, s, tone, icon) => '<div class="fin-card t-' + tone + '"><div class="fin-ci">' + ic(icon, 'sm') + '</div><div class="fin-cl">' + l + '</div><div class="fin-cv money">' + v + '</div><div class="fin-cs">' + s + '</div></div>';
 const finAccCls = (k) => ({ Cash: 'a-cash', 'MTN MoMo': 'a-mtn', 'Orange Money': 'a-om', Bank: 'a-bank' })[k] || 'a-other';
 function finMiniPL(st, expT, losses, at, interest, net) {
-  return [['Sales', st.revenue], ['− Cost of goods sold', -st.cogs], ['= Gross profit', st.profit, 1], ['− Expenses', -expT], ['− Stock losses', -losses], ...(at.depreciation ? [['− Depreciation', -at.depreciation]] : []), ...(at.gain ? [['+ Gain on equipment sold', at.gain]] : []), ...(interest ? [['− Loan interest', -interest]] : []), ['= Net profit', net, 1]]
+  return [['Sales', st.revenue], ['− Cost of goods sold', -(st.cogs - (st.cooked || 0))], ...(st.cooked ? [['− Ingredients cooked', -st.cooked]] : []), ['= Gross profit', st.profit, 1], ['− Expenses', -expT], ['− Stock losses', -losses], ...(at.depreciation ? [['− Depreciation', -at.depreciation]] : []), ...(at.gain ? [['+ Gain on equipment sold', at.gain]] : []), ...(interest ? [['− Loan interest', -interest]] : []), ['= Net profit', net, 1]]
     .map(([l, v, b]) => '<div class="row between cl' + (b ? ' b' : '') + '"><span>' + l + '</span><span class="money' + (b && v < 0 ? ' f-neg' : '') + '">' + F(v) + '</span></div>').join('');
 }
 

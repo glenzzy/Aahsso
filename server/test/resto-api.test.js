@@ -87,6 +87,23 @@ test('a waiter (role) serves; the bill is a sale that takes bottles and shots fr
   assert.equal((await api('PUT', '/api/data/tabs/' + S.tab.id, S.w, Object.assign({}, S.tab, { id: undefined, status: 'paid', saleIds: ['sr1'] }))).status, 200);
 });
 
+test('a dish cooked in a pot: a waiter marks it finished (nothing else); the kitchen records what it cooked with', async () => {
+  const get = async (col, id) => (await api('GET', '/api/data/' + col, S.o)).body.docs.find((d) => d.id === id);
+  const m1 = await get('menu', 'm1'); const body = (x) => Object.assign({}, x, { id: undefined });
+  assert.equal((await api('PUT', '/api/data/menu/m1', S.w, body(Object.assign({}, m1, { soldOut: true })))).status, 200, 'a waiter says it is finished');
+  assert.equal((await get('menu', 'm1')).soldOut, true);
+  assert.equal((await api('PUT', '/api/data/menu/m1', S.w, body(Object.assign({}, m1, { soldOut: false, price: 1 })))).status, 403, 'but cannot change the price with it');
+  assert.equal((await api('PUT', '/api/data/menu/m1', S.w, body(Object.assign({}, m1, { soldOut: false })))).status, 200, 'back on');
+  const k = await api('POST', '/api/users', S.o, { name: 'Koko', login: 'koko' + rnd + '@resto.test', password: 'secret12', role: 'resto_kitchen' }); assert.equal(k.status, 200, JSON.stringify(k.body));
+  const kt = (await api('POST', '/api/auth/login', null, { login: 'koko' + rnd + '@resto.test', password: 'secret12' })).body.token;
+  const lot = (await api('GET', '/api/data/lots', S.o)).body.docs[0];
+  const adj = { date: '2026-12-24', productId: lot.productId, lotId: lot.id, qty: -1, locationId: 'main', reason: 'Cooked: Stew', cause: 'kitchen', cookId: 'ck_' + rnd, menuId: 'm1' };
+  assert.equal((await api('PUT', '/api/data/adjustments/a_ck_' + rnd, kt, adj)).status, 200, 'the kitchen records a cooking');
+  assert.equal((await api('PUT', '/api/data/adjustments/a_ck_' + rnd, kt, Object.assign({}, adj, { qty: -5 }))).status, 403, 'and cannot change it afterwards');
+  assert.equal((await api('PUT', '/api/data/adjustments/a_x_' + rnd, kt, Object.assign({}, adj, { cookId: undefined, cause: 'damaged' }))).status, 403, 'nor write other stock changes');
+  assert.equal((await api('PUT', '/api/data/adjustments/a_y_' + rnd, kt, Object.assign({}, adj, { qty: 3 }))).status, 403, 'nor add stock');
+  await api('DELETE', '/api/data/adjustments/a_ck_' + rnd, S.o);
+});
 test('items handed back on a bill: kept with who and when (set by the server), never edited or removed later', async () => {
   const now = new Date().toISOString(); const P = (col, id, tok, body) => api('PUT', '/api/data/' + col + '/' + id, tok, body);
   const tab = { tableId: S.tab.tableId, tableLabel: 'T1', status: 'open', openedAt: now, saleIds: [] };

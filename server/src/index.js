@@ -96,6 +96,12 @@ app.use('/api/', rateLimit({ windowMs: 60 * 1000, max: Number(process.env.API_RA
 
 /** What a new business starts with, by kind. A Bar & Resto gets its kind of venue, menu categories and the key of its QR menu. */
 const num0 = (v) => Number(v) || 0;
+/** true when `next` differs from `prev` only in the given keys */
+function onlyChanged(prev, next, keys) {
+  const all = new Set(Object.keys(prev || {}).concat(Object.keys(next || {}))); keys.forEach((k) => all.delete(k)); all.delete('id');
+  for (const k of all) if (JSON.stringify(prev[k] ?? null) !== JSON.stringify(next[k] ?? null)) return false;
+  return true;
+}
 function startSettings(edition, venueType) {
   if (edition === 'store') return { mainLocationName: KC.editionOf('store').loc.main };
   if (edition !== 'resto') return {};
@@ -729,6 +735,10 @@ app.put('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, res) 
     if (col === 'transfers' && req.body && req.body.status === 'received') { const pr = (await q("SELECT data FROM documents WHERE tenant_id=$1 AND collection='transfers' AND id=$2", [u.tenant_id, id])).rows[0]; receiving = !!(pr && pr.data.status === 'in_transit' && pr.data.to === (u.location_id || 'main')); }
     // the people in a stock handover sign it on their own phone, even without the stock-count permission (checked below)
     if (col === 'audits') { const pr = (await q("SELECT data FROM documents WHERE tenant_id=$1 AND collection='audits' AND id=$2", [u.tenant_id, id])).rows[0]; const h = pr && pr.data.handover; receiving = !!(h && pr.data.status === 'submitted' && (h.toId === u.id || h.fromId === u.id)); }
+    // a dish cooked in a pot: waiters and the kitchen say it is finished (or cooked again) — nothing else on the menu item changes
+    if (col === 'menu' && req.body && anyU(u, ['serve', 'bills', 'kds'])) { const pr = (await q("SELECT data FROM documents WHERE tenant_id=$1 AND collection='menu' AND id=$2", [u.tenant_id, id])).rows[0]; receiving = !!pr && onlyChanged(pr.data, req.body, ['soldOut', 'cookedAt', 'cookedBy', 'updatedAt', 'createdAt', 'updatedBy']); }
+    // the kitchen records what it cooked with: new kitchen-use lines of a cooking, taken out of stock only
+    if (col === 'adjustments' && req.body && anyU(u, ['kds'])) { const b = req.body; const pr = (await q("SELECT 1 FROM documents WHERE tenant_id=$1 AND collection='adjustments' AND id=$2", [u.tenant_id, id])).rows[0]; receiving = !pr && b.cause === 'kitchen' && !!b.cookId && Number(b.qty) < 0; }
     if (!receiving) return err(res, 403, 'You do not have permission to change ' + col);
   }
   if (!ID_RE.test(id)) return err(res, 400, 'Invalid id');

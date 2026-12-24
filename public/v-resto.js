@@ -321,7 +321,7 @@ function stationScreen(st) {
     const done = (K.raw.rorders || []).filter((o) => (o.st || {})[st] && o.st[st].s === 'ready' && String(o.st[st].at || '').slice(0, 10) === todayStr()).sort((a, b) => String(b.st[st].at).localeCompare(String(a.st[st].at))).slice(0, 6);
     if (!hasStation(st)) return '<div class="card empty"><div class="big">' + (st === 'bar' ? '🍸' : '👨‍🍳') + '</div>' + esc(KC.venueLabel(venue())) + ' venues have no ' + STATION[st].toLowerCase() + ' screen.</div>';
     const head = '<div class="kds-head"><span class="kds-ic">' + ic(st === 'bar' ? 'glass' : 'chef') + '</span><div><b>' + (st === 'bar' ? 'Bar screen' : 'Kitchen screen') + '</b><div class="hint">' + (st === 'bar' ? 'Drinks to prepare' : 'Food to prepare') + ' · ' + live.length + ' ticket' + (live.length === 1 ? '' : 's') + '</div></div></div>';
-    return head +
+    return head + (st === 'kitchen' ? potStrip() : '') +
       (live.length ? '<div class="kds">' + live.map((o) => { const s = (o.st || {})[st] || {}; const m = mins(o.acceptedAt || o.createdAt); return '<div class="kd' + (m >= lateMins() ? ' late' : s.s === 'started' ? ' go' : '') + '"><div class="kd-h"><b>' + esc(o.tableLabel || 'Counter') + ' <span class="kd-no">' + esc(tkNo(o, st)) + '</span></b><span>' + m + ' min</span></div><div class="kd-l">' +
         (o.lines || []).filter((l) => (l.station || 'kitchen') === st).map((l) => '<div><b>' + fmt(l.qty) + '</b> ' + esc(l.name) + (l.note ? '<i>' + esc(l.note) + '</i>' : '') + '</div>').join('') + '</div>' +
         '<div class="kd-a">' + (s.s !== 'started' ? '<button class="btn" data-a="kdsGo" data-id="' + o.id + '" data-s="' + st + '" data-v="started">Start</button>' : '') + (st === 'bar' && S().barHandover ? '<button class="btn pri" data-a="barHand" data-id="' + o.id + '">' + ic('check') + 'Handed to ' + esc(personName(o.waiterId) || 'waiter') + '</button>' : '<button class="btn pri" data-a="kdsGo" data-id="' + o.id + '" data-s="' + st + '" data-v="ready">' + ic('check') + 'Ready</button>') + '</div></div>'; }).join('') + '</div>'
@@ -366,7 +366,7 @@ function composeOrder(opt) {
     setSheetBody(sh, (t && !openTab(t.id) ? field('Customer name (optional)', inp('custName', K.ui.coName || '', 'placeholder="e.g. Brenda" id="coName"')) : '') +
       '<div class="search mb">' + ic('search') + '<input class="inp" id="coQ" placeholder="Search the menu" value="' + esc(q) + '"></div>' +
       '<div class="chips mb">' + [['', 'All']].concat(cats.map((c) => [c, c])).map(([k, l]) => '<button type="button" class="chip' + (cat === k ? ' on' : '') + '" data-cocat="' + esc(k) + '">' + esc(l) + '</button>').join('') + '</div>' +
-      '<div class="card list">' + list.map((m) => { const c = cart[m.id]; const out = m.soldOut || units(m) < 1; const p = priceNow(m); return '<div class="li co-i' + (out ? ' off' : '') + '" style="cursor:default"><div class="grow" style="min-width:0"><div class="t ellipsis">' + esc(m.name) + '</div><div class="tiny muted">' + (p < num(m.price) ? '<s>' + fmt(m.price) + '</s> ' : '') + fmt(p) + (out ? ' · sold out' : units(m) < 6 ? ' · ' + units(m) + ' left' : '') + '</div></div>' +
+      '<div class="card list">' + list.map((m) => { const c = cart[m.id]; const out = m.soldOut || units(m) < 1; const p = priceNow(m); return '<div class="li co-i' + (out ? ' off' : '') + '" style="cursor:default"><div class="grow" style="min-width:0"><div class="t ellipsis">' + esc(m.name) + '</div><div class="tiny muted">' + (p < num(m.price) ? '<s>' + fmt(m.price) + '</s> ' : '') + fmt(p) + (out ? ' · sold out' : units(m) < 6 ? ' · ' + units(m) + ' left' : '') + (!out && KC.isBatch(m) && canFinish() ? ' · <button type="button" class="lnk-fin" data-cofin="' + m.id + '">Finished?</button>' : '') + '</div></div>' +
         (c ? '<div class="stepper"><button type="button" data-co="-" data-id="' + m.id + '">−</button><span class="co-q">' + c.qty + '</span><button type="button" data-co="+" data-id="' + m.id + '">+</button></div>' : '<button type="button" class="btn sm" data-co="+" data-id="' + m.id + '"' + (out ? ' disabled' : '') + '>' + ic('plus', 'sm') + 'Add</button>') + '</div>'; }).join('') + '</div>' +
       (n ? '<div class="card pad mt">' + Object.values(cart).map((c) => '<div class="row between small co-l"><span>' + c.qty + ' × ' + esc(c.m.name) + '</span><input class="inp co-note" data-note="' + c.m.id + '" placeholder="Note (no ice…)" value="' + esc(c.note || '') + '"></div>').join('') + '</div>' : ''));
     $('.sf', sh).innerHTML = '<span class="grow b">' + (n ? n + ' item' + (n === 1 ? '' : 's') + ' · ' + F(tot) : 'Tap items to add them') + '</span><button class="btn pri" id="coGo"' + (n ? '' : ' disabled') + '>' + (opt.counter ? ic('wallet') + 'Pay' : ic('check') + 'Send') + '</button>';
@@ -375,6 +375,7 @@ function composeOrder(opt) {
   if (!$('.sf', sh)) { const f = document.createElement('div'); f.className = 'sf'; sh.querySelector('.sheet').appendChild(f); }
   sh.addEventListener('click', (e) => {
     const c = e.target.closest('[data-cocat]'); if (c) { cat = c.dataset.cocat; draw(); return; }
+    const fin = e.target.closest('[data-cofin]'); if (fin) { const m = items.find((x) => x.id === fin.dataset.cofin); if (m) finishDish(m).then((ok) => { if (ok) { m.soldOut = true; delete cart[m.id]; draw(); } }); return; }
     const b = e.target.closest('[data-co]'); if (!b) return; const m = items.find((x) => x.id === b.dataset.id); if (!m) return;
     const cur = cart[m.id] || { m, qty: 0 }; cur.qty += b.dataset.co === '+' ? 1 : -1; if (cur.qty <= 0) delete cart[m.id]; else cart[m.id] = cur; draw();
   });
@@ -471,7 +472,7 @@ A.tabReturn = (el) => {
     $('#trGo', sh).disabled = true;
     if (!(await save('tabs', Object.assign({}, tab, { returns: (tab.returns || []).concat(add) })))) { $('#trGo', sh).disabled = false; return; }
     if (ui.opened) { // opened: what the menu item uses is written off as a loss
-      for (const r of add) for (const u of ((menuById(r.menuId) || {}).uses || [])) {
+      for (const r of add) for (const u of KC.saleUses(menuById(r.menuId))) {
         let left = num(u.qty) * r.qty, j = 0; if (!(left > 0)) continue; const lots = lossLots(u.productId, loc);
         for (const lt of lots) { if (left <= 1e-9) break; const av = Math.max(0, (K.C.lotX[lt.id].byLoc || {})[loc] || 0); const take = Math.min(av, left); if (take <= 0) continue; await save('adjustments', { id: 'a_tr_' + r.id + '_' + u.productId + '_' + j++, date: todayStr(), productId: u.productId, lotId: lt.id, qty: -Math.round(take * 10000) / 10000, locationId: loc, reason: 'Opened, then returned at the bar', cause: 'barReturn', notes: (tab.tableLabel || 'Counter') + ' · ' + r.name + ' · ' + r.reason + (r.note ? ' · ' + r.note : ''), tabId: tab.id, byId: K.me.id || '', by: K.me.name || '' }); left -= take; }
         if (left > 1e-9 && lots[0]) await save('adjustments', { id: 'a_tr_' + r.id + '_' + u.productId + '_' + j++, date: todayStr(), productId: u.productId, lotId: lots[0].id, qty: -Math.round(left * 10000) / 10000, locationId: loc, reason: 'Opened, then returned at the bar', cause: 'barReturn', notes: (tab.tableLabel || 'Counter') + ' · ' + r.name, tabId: tab.id, byId: K.me.id || '', by: K.me.name || '' });
@@ -686,16 +687,90 @@ VIEWS.menu = {
       '<div class="search mb">' + ic('search') + '<input class="inp" placeholder="Search the menu" value="' + esc(K.ui.mnQ || '') + '" data-c="mnQ"></div>' +
       '<div class="chips mb">' + [['', 'All']].concat(cats.map((c) => [c, c])).map(([k, l]) => '<button class="chip' + (cur === k ? ' on' : '') + '" data-a="mnCat" data-v="' + esc(k) + '">' + esc(l) + '</button>').join('') + '</div>' +
       (list.length ? '<div class="card list">' + list.map((m) => { const u = m.uses && m.uses.length ? KC.menuUnits(K.C, m, K.loc) : null; const out = m.soldOut || u === 0; return '<div class="li mn-i' + (m.active === false ? ' off' : '') + '"' + (can('menu') ? ' data-a="mnEdit" data-id="' + m.id + '"' : '') + '>' + (m.photo ? '<img class="mn-ph" src="' + esc(imgSrc(m.photo)) + '" alt="">' : '<div class="av">' + esc(initials(m.name)) + '</div>') +
-        '<div class="grow" style="min-width:0"><div class="t ellipsis">' + esc(m.name) + (twice(m) ? ' <span class="mn-twice">twice</span>' : '') + '</div><div class="tiny muted">' + [esc(m.category || 'Other'), stations().length > 1 ? STATION[KC.stationOf(m, venue())] : '', kind[KC.menuKind(m)], u !== null && u !== Infinity ? (u === 0 ? 'no stock' : u + ' left') : '', m.active === false ? 'hidden' : ''].filter(Boolean).join(' · ') + (KC.menuKind(m) === 'recipe' ? (() => { const sh = KC.recipeShort(K.C, m, K.loc); return sh.length ? '<div class="tiny rc-short">' + ic('alert', 'sm') + 'Out: ' + esc(sh.map((x) => (byId('products', x.productId) || {}).name || '?').join(', ')) + '</div>' : ''; })() : '') + '</div></div>' +
+        '<div class="grow" style="min-width:0"><div class="t ellipsis">' + esc(m.name) + (twice(m) ? ' <span class="mn-twice">twice</span>' : '') + '</div><div class="tiny muted">' + [esc(m.category || 'Other'), stations().length > 1 ? STATION[KC.stationOf(m, venue())] : '', KC.isBatch(m) ? 'Cooked in a pot' : kind[KC.menuKind(m)], u !== null && u !== Infinity ? (u === 0 ? 'no stock' : u + ' left') : '', m.active === false ? 'hidden' : ''].filter(Boolean).join(' · ') + (KC.isBatch(m) ? '<div class="tiny ck-when' + (m.soldOut ? ' off' : '') + '">' + esc(m.soldOut ? 'Finished' + (m.cookedAt ? ' · ' + cookedLine(m) : '') : cookedLine(m)) + '</div>' : '') + (KC.menuKind(m) === 'recipe' && !KC.isBatch(m) ? (() => { const sh = KC.recipeShort(K.C, m, K.loc); return sh.length ? '<div class="tiny rc-short">' + ic('alert', 'sm') + 'Out: ' + esc(sh.map((x) => (byId('products', x.productId) || {}).name || '?').join(', ')) + '</div>' : ''; })() : '') + '</div></div>' +
+        (KC.isBatch(m) && canCook() ? '<button type="button" class="btn sm ck-btn" data-a="mnCook" data-id="' + m.id + '">' + ic('chef', 'sm') + 'Cook</button>' : '') +
         '<b class="money">' + fmt(m.price) + '</b>' + (can('menu') || can('serve') ? '<label class="sw" title="Sold out" data-stop><input type="checkbox" data-c="mnOut" data-id="' + m.id + '"' + (out ? '' : ' checked') + (u === 0 ? ' disabled' : '') + '><span></span></label>' : '') + '</div>'; }).join('') + '</div>'
         : '<div class="card empty"><div class="big">🍹</div>' + (items.length ? 'Nothing here.' : 'Your menu is empty.') + (can('menu') && !items.length ? '<div class="mt row wrap" style="justify-content:center"><button class="btn pri" data-a="dkMenu">' + ic('glass') + 'Add drinks in stock</button><button class="btn" data-a="mnEdit">' + ic('plus') + 'Add your own item</button></div><div class="hint mt">Drinks go on the menu once they are bought and in stock — buy them in Stock → Buy drinks.</div>' : '') + '</div>') +
-      '<p class="hint mt">The switch on each item: on = served, off = sold out (hidden from the QR menu).</p>';
+      '<p class="hint mt">The switch on each item: on = served, off = sold out (hidden from the QR menu).' + (rMenu().some((m) => KC.isBatch(m)) ? ' <span>A dish cooked in a pot: press <b>Cook</b> when it is cooked (its ingredients leave stock), switch it off when the pot is empty.</span>' : '') + '</p>';
   },
 };
 const hhLive = () => has('happyHour') && KC.hhActive(S(), new Date());
 A.mnCat = (el) => { K.ui.mnCat = el.dataset.v; render(true); };
 CH.mnQ = (el) => { K.ui.mnQ = el.value; render(true); };
-CH.mnOut = async (el) => { const m = menuById(el.dataset.id); if (m) { await save('menu', Object.assign({}, m, { soldOut: !el.checked })); toast(m.name + (el.checked ? ' is back on the menu' : ' is sold out')); } };
+CH.mnOut = async (el) => { const m = menuById(el.dataset.id); if (m) { await save('menu', Object.assign({}, m, { soldOut: !el.checked })); toast(m.name + (el.checked ? ' is back on the menu' : KC.isBatch(m) ? ' is finished' : ' is sold out')); } };
+/* ---------- dishes cooked in a pot: Cook (the ingredients leave stock, the dish goes on) and Finished (the pot is empty) ---------- */
+const canCook = () => can('stockEdit') || can('kds');
+const canFinish = () => can('menu') || can('serve') || can('bills') || can('kds');
+const localDate = (iso) => { const d = new Date(iso); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+const cookedLine = (m) => { if (!m.cookedAt) return 'Not cooked yet'; const hm = new Date(m.cookedAt).toTimeString().slice(0, 5); return 'Cooked ' + (localDate(m.cookedAt) === todayStr() ? hm : fmtDate(localDate(m.cookedAt)) + ' ' + hm) + (m.cookedBy ? ' · ' + m.cookedBy : ''); };
+/** the units an ingredient can be measured in: its own, and every unit that converts to it (kg ↔ g ↔ bag…) */
+function unitsFor(p) {
+  if (!p) return []; const own = uName(p); const seen = new Set();
+  return [own].concat(KC.unitsOf(S()).map((u) => u.name), Object.keys(p.unitEq || {})).filter((n) => { const k = KC.uomKey(n); if (seen.has(k)) return false; seen.add(k); return k === KC.uomKey(own) || KC.uomFactor(n, own, S(), p) > 0; });
+}
+/** an amount in some unit → in the ingredient's stock unit (null: the size of that unit is not known) */
+const inStockUnit = (p, qty, unit) => { if (!p || !(num(qty) > 0)) return 0; const own = uName(p); if (!unit || KC.uomKey(unit) === KC.uomKey(own)) return num(qty); const f = KC.uomFactor(unit, own, S(), p); return f ? num(qty) * f : null; };
+async function finishDish(m) {
+  if (!m || !canFinish()) return false;
+  if (!(await confirmBox(m.name + ' is finished? It can no longer be ordered until it is cooked again.', 'Yes, finished'))) return false;
+  const cur = menuById(m.id) || m; const ok = await save('menu', Object.assign({}, cur, { soldOut: true }));
+  if (ok) { toast(m.name + ' is finished'); scheduleRender(); } return ok;
+}
+A.mnFinish = (el) => finishDish(menuById(el.dataset.id));
+/** the kitchen screen: the pots of today — cook one, or say it is finished */
+function potStrip() {
+  const pots = rMenu().filter((m) => KC.isBatch(m) && m.active !== false); if (!pots.length) return '';
+  return '<div class="ck-strip">' + pots.map((m) => '<div class="ck-pot' + (m.soldOut ? ' off' : '') + '"><div class="grow" style="min-width:0"><b class="ellipsis">' + esc(m.name) + '</b><div class="tiny muted">' + esc(m.soldOut ? 'Finished' : cookedLine(m)) + '</div></div>' +
+    (canCook() ? '<button type="button" class="btn sm' + (m.soldOut || !m.cookedAt ? ' pri' : '') + '" data-a="mnCook" data-id="' + m.id + '">' + ic('chef', 'sm') + 'Cook</button>' : '') +
+    (!m.soldOut && canFinish() ? '<button type="button" class="btn sm" data-a="mnFinish" data-id="' + m.id + '">Finished</button>' : '') + '</div>').join('') + '</div>';
+}
+/** Cook: what was used for this pot (the recipe's usual amounts, changed to what was really used) leaves stock now; the dish goes on the menu */
+A.mnCook = (el) => {
+  const m0 = menuById(el.dataset.id); if (!m0) return; if (!canCook()) return toast('Only the kitchen or a manager can record cooking', true);
+  const prods = K.raw.products.filter((p) => !p.archived).sort((a, b) => (KC.kitchenOnly(b) - KC.kitchenOnly(a)) || a.name.localeCompare(b.name));
+  const avail = (p) => Math.max(0, num(((K.C.prodX[p.id] || {}).byLoc || {})[K.loc] ?? (K.C.prodX[p.id] || {}).available));
+  const rows = (m0.uses || []).filter((u) => u.productId && byId('products', u.productId)).map((u) => ({ p: u.productId, q: num(u.qty) > 0 ? String(u.qty) : '', u: u.unit || uName(byId('products', u.productId)) }));
+  if (!rows.length) rows.push({ p: '', q: '', u: '' });
+  const opts = [['', 'Choose an ingredient…']].concat(prods.map((p) => [p.id, p.name + ' — ' + fmtQ(avail(p)) + ' ' + uName(p) + ' in stock']));
+  const sh = openSheet({ title: 'Cook · ' + m0.name, body: '', foot: '<button class="btn grow" data-a="sheetClose">Cancel</button><button class="btn pri grow" id="ckGo">' + ic('check') + 'Cooked</button>' });
+  const keep = () => { const v = formVals(sh); rows.forEach((r, i) => { if (v['ckP' + i] !== undefined) { if (r.p !== v['ckP' + i]) { r.p = v['ckP' + i]; r.u = r.p ? uName(byId('products', r.p)) : ''; } else if (v['ckU' + i]) r.u = v['ckU' + i]; r.q = v['ckQ' + i] || ''; } }); return v; };
+  const note = (r) => { const p = byId('products', r.p); if (!p) return ''; const have = avail(p); const n = inStockUnit(p, r.q, r.u);
+    if (n === null) return '<span class="bad-t">How much is one ' + esc(r.u) + ' of ' + esc(p.name) + '? Set it on the item (Stock → the item → Other units)</span>';
+    const U = (x) => esc(KC.uomPlural(uName(p), x)); return n > have + 1e-9 ? '<span class="bad-t">' + ic('alert', 'sm') + 'Only ' + fmtQ(have) + ' ' + U(have) + ' in stock</span>' : fmtQ(have) + ' ' + U(have) + ' in stock' + (n && KC.uomKey(r.u) !== KC.uomKey(uName(p)) ? ' · uses ' + fmtQ(n) + ' ' + U(n) : ''); };
+  const draw = () => {
+    setSheetBody(sh, '<p class="hint">What you used to cook this pot. It leaves stock now — not with each plate. When the pot is empty, mark the dish <b>Finished</b>.</p>' +
+      rows.map((r, i) => { const p = byId('products', r.p); const us = unitsFor(p); return '<div class="ck-r"><div class="ck-in">' + field(i ? '' : 'Ingredient', sel('ckP' + i, opts, r.p)) + field(i ? '' : 'Amount used', '<div class="rcp-q"><input class="inp" name="ckQ' + i + '" value="' + esc(r.q) + '" inputmode="decimal" placeholder="e.g. 10">' + (us.length > 1 ? sel('ckU' + i, us, r.u) : '<span class="rcp-u">' + esc(r.u || '') + '</span>') + '</div>') + '</div><div class="tiny muted ck-n" data-ckn="' + i + '">' + note(r) + '</div></div>'; }).join('') +
+      '<button type="button" class="btn sm" id="ckAdd">' + ic('plus', 'sm') + 'Add an ingredient</button>' +
+      field('Note (optional)', inp('ckNote', '', 'placeholder="e.g. big pot for the wedding"')) +
+      (can('menu') ? '<label class="toggle"><input type="checkbox" name="ckKeep" checked>Use these amounts next time</label>' : ''));
+    $('#ckAdd', sh).onclick = () => { keep(); rows.push({ p: '', q: '', u: '' }); draw(); };
+  };
+  sh.addEventListener('change', (e) => { if (/^ck[PU]\d/.test(e.target.name || '')) { keep(); draw(); } });
+  sh.addEventListener('input', (e) => { const mm = /^ckQ(\d+)$/.exec(e.target.name || ''); if (mm) { keep(); const nb = $('[data-ckn="' + mm[1] + '"]', sh); if (nb) nb.innerHTML = note(rows[+mm[1]]); } });
+  draw();
+  $('#ckGo', sh).onclick = async () => {
+    if (sh._cooking) return; const v = keep(); const use = rows.filter((r) => r.p && num(r.q) > 0);
+    if (!use.length) return toast('Type what you used to cook it', true);
+    const unk = use.find((r) => inStockUnit(byId('products', r.p), r.q, r.u) === null); if (unk) return toast((byId('products', unk.p) || {}).name + ': how much is one ' + unk.u + '? Choose another unit or set its size on the item', true);
+    sh._cooking = true; const cookId = uid('ck_'); const short = []; const m = menuById(m0.id) || m0;
+    try {
+      for (const r of use) {
+        const p = byId('products', r.p); const need = inStockUnit(p, r.q, r.u);
+        const lots = (K.C.prodX[p.id].lotIds || []).map((id) => byId('lots', id)).filter((l) => l && K.C.lotX[l.id] && K.C.lotX[l.id].stage === 'warehouse' && !l.reservedFor).sort((a, b) => (a.purchaseDate || '').localeCompare(b.purchaseDate || ''));
+        let left = need;
+        for (const l of lots) { if (left <= 1e-9) break; const av = Math.max(0, (K.C.lotX[l.id].byLoc || {})[K.loc] ?? K.C.lotX[l.id].available); const take = Math.min(av, left); if (take <= 1e-9) continue;
+          if (!(await save('adjustments', { id: uid('a_ck_'), date: todayStr(), productId: p.id, lotId: l.id, qty: -Math.round(take * 10000) / 10000, locationId: K.loc, reason: 'Cooked: ' + m.name, cause: 'kitchen', cookId, menuId: m.id, notes: v.ckNote || '', byId: K.me.id || '', by: K.me.name || K.info.userLabel || '' }))) return;
+          left -= take; }
+        if (left > 1e-6) short.push(p.name + ' (' + fmtQ(need - left) + ' of ' + fmtQ(need) + ' ' + uName(p) + ')');
+      }
+      const patch = { soldOut: false, cookedAt: new Date().toISOString(), cookedBy: K.me.name || K.info.userLabel || '' };
+      if (v.ckKeep && can('menu')) patch.uses = use.map((r) => ({ productId: r.p, qty: num(r.q), unit: r.u || uName(byId('products', r.p)) }));
+      await save('menu', Object.assign({}, m, patch));
+      closeSheet(); scheduleRender(); refreshSheets();
+      toast(m.name + ' cooked · on the menu' + (short.length ? ' — not enough in stock: ' + short.join(', ') + '. Buy it or correct the stock.' : ''), !!short.length);
+    } finally { sh._cooking = false; }
+  };
+};
 document.addEventListener('click', (e) => { if (e.target.closest('[data-stop]')) e.stopPropagation(); }, true);
 A.mnLink = async () => { await ensureMenuKey(); await copyText(menuLink()); toast('Menu link copied — share it on WhatsApp'); };
 A.rcBuy = () => { A.buyIngredients(); };
@@ -806,9 +881,13 @@ A.mnEdit = (el) => {
       '<div class="lbl-t">Stock</div><div class="biz-pick">' + kinds.map(([k, l, h]) => '<label class="biz-opt"><input type="radio" name="kind" value="' + k + '"' + (m.kind === k ? ' checked' : '') + '><span><b>' + l + '</b><span class="hint">' + h + '</span></span></label>').join('') + '</div>' +
       (m.kind === 'stock' ? field('Stock item', sel('p0', pOpts, (m.uses[0] || {}).productId || '')) : '') +
       (m.kind === 'portion' ? '<div class="grid2">' + field('Bottle (stock item)', sel('p0', pOpts, (m.uses[0] || {}).productId || '')) + field('Servings per bottle', inp('per', per, 'inputmode="numeric"')) + '</div>' : '') +
-      (m.kind === 'recipe' ? '<div id="rcp">' + (m.uses.length ? m.uses : [{ productId: '', qty: '' }]).map((u, i) => '<div class="grid2 rcp-r">' + field(i ? '' : 'Ingredient', sel('rp' + i, rOpts, u.productId || '')) + field(i ? '' : 'Quantity per serving', '<div class="in-unit"><input class="inp" name="rq' + i + '" value="' + esc(u.qty) + '" inputmode="decimal" placeholder="e.g. 0.25"><span>' + esc(unitOf(u.productId)) + '</span></div>') + '</div>').join('') + '</div><div class="row wrap gap6"><button type="button" class="btn sm" id="rcAdd">' + ic('plus', 'sm') + 'Add ingredient</button>' + (can('purchases') && hasStation('kitchen') ? '<button type="button" class="btn sm ghost" data-a="rcBuy">' + ic('buy', 'sm') + 'Buy ingredients</button>' : '') + '</div><p class="hint">Quantities are in each ingredient\'s unit: 150 g of beef = <b>0.15</b> kg, 2 Maggi cubes = <b>2</b> cube. They leave stock when the dish is served. A missing ingredient never stops the dish being ordered — the menu shows what is short.</p>' : '') +
+      (m.kind === 'recipe' ? (!barOnly() ? '<div class="seg mb rc-mode"><button type="button" data-rcm="pot" class="' + (m.batch ? 'on' : '') + '">Cooked in a pot</button><button type="button" data-rcm="plate" class="' + (!m.batch ? 'on' : '') + '">Per plate</button></div>' : '') +
+        '<div id="rcp">' + (m.uses.length ? m.uses : [{ productId: '', qty: '' }]).map((u, i) => { const p = byId('products', u.productId); const us = m.batch ? unitsFor(p) : []; const cu = m.batch && u.unit && us.some((n) => KC.uomKey(n) === KC.uomKey(u.unit)) ? u.unit : unitOf(u.productId);
+          return '<div class="grid2 rcp-r">' + field(i ? '' : 'Ingredient', sel('rp' + i, rOpts, u.productId || '')) + field(i ? '' : (m.batch ? 'Usual amount for one pot' : 'Quantity per serving'), '<div class="rcp-q"><input class="inp" name="rq' + i + '" value="' + esc(u.qty === 0 ? '' : u.qty) + '" inputmode="decimal" placeholder="' + (m.batch ? 'e.g. 10' : 'e.g. 0.25') + '">' + (us.length > 1 ? sel('ru' + i, us, cu) : '<span class="rcp-u">' + esc(cu) + '</span>') + '</div>') + '</div>'; }).join('') + '</div><div class="row wrap gap6"><button type="button" class="btn sm" id="rcAdd">' + ic('plus', 'sm') + 'Add ingredient</button>' + (can('purchases') && hasStation('kitchen') ? '<button type="button" class="btn sm ghost" data-a="rcBuy">' + ic('buy', 'sm') + 'Buy ingredients</button>' : '') + '</div>' + (m.batch ? '<p class="hint">The usual amounts for <b>one pot</b> — the cook changes them to what was really used. Ingredients leave stock when someone presses <b>Cook</b>, not with each plate. When the pot is empty, the dish is marked <b>Finished</b>.</p>' : '<p class="hint">Quantities are in each ingredient\'s unit: 150 g of beef = <b>0.15</b> kg, 2 Maggi cubes = <b>2</b> cube. They leave stock when the dish is served. A missing ingredient never stops the dish being ordered — the menu shows what is short.</p>') : '') +
       '<div class="row wrap">' + (has('photos') ? '<button type="button" class="btn sm" id="mnPh">' + ic('cam', 'sm') + (m.photo ? 'Change photo' : 'Add photo') + '</button>' : '') + '<label class="toggle"><input type="checkbox" name="active"' + (m.active !== false ? ' checked' : '') + '>On the menu</label></div></div>');
-    sh.querySelectorAll('[name=kind]').forEach((r) => (r.onchange = () => { keep(); const pid = (m.uses[0] || {}).productId; m.kind = r.value; m.uses = pid && ['stock', 'portion'].includes(r.value) ? [{ productId: pid, qty: r.value === 'stock' ? 1 : 1 / Math.max(1, (dk && dk.pours) || 25) }] : []; draw(); }));
+    sh.querySelectorAll('[data-rcm]').forEach((b) => (b.onclick = () => { keep(); m.batch = b.dataset.rcm === 'pot'; if (!m.batch) m.uses = m.uses.map((u) => { const p = byId('products', u.productId); const n = inStockUnit(p, u.qty, u.unit); return { productId: u.productId, qty: n === null ? '' : n || '' }; }); draw(); }));
+    sh.querySelectorAll('[name^=ru]').forEach((x) => (x.onchange = () => keep()));
+    sh.querySelectorAll('[name=kind]').forEach((r) => (r.onchange = () => { keep(); const pid = (m.uses[0] || {}).productId; m.kind = r.value; if (m.kind === 'recipe' && m.batch === undefined) m.batch = !barOnly(); m.uses = pid && ['stock', 'portion'].includes(r.value) ? [{ productId: pid, qty: r.value === 'stock' ? 1 : 1 / Math.max(1, (dk && dk.pours) || 25) }] : []; draw(); }));
     if ($('#dkFill', sh)) $('#dkFill', sh).onclick = () => Drinks.picker({ title: 'Choose a drink', prices: ['bar', 'lounge'], priceFor: ownPrice, only: Drinks.servable, lead: can('purchases') ? dkLead : null, empty: dkEmpty,
       taken: (d) => (onMenu(d, id) ? 'Already on your menu' : null),
       note: (d) => (d.pack === 'Served' ? 'Prepared to order' : Drinks.inStock(d) + ' in stock'), onOwn: (q) => { if (q) { keep(); m.name = q; draw(); } }, onPick: ([d], o) => {
@@ -828,12 +907,12 @@ A.mnEdit = (el) => {
     if (m.kind === 'stock') m.uses = v.p0 ? [{ productId: v.p0, qty: m.uses[0] && m.uses[0].productId === v.p0 && num(m.uses[0].qty) > 1 ? num(m.uses[0].qty) : 1 }] : [];
     if (v.crate !== undefined) m._crate = v.crate;
     if (m.kind === 'portion') m.uses = v.p0 ? [{ productId: v.p0, qty: Math.round(10000 / Math.max(1, num(v.per) || 25)) / 10000 }] : [];
-    if (m.kind === 'recipe') { const out = []; for (let i = 0; i < 40; i++) { if (v['rp' + i] === undefined) break; if (v['rp' + i]) out.push({ productId: v['rp' + i], qty: v['rq' + i] === '' ? '' : num(v['rq' + i]) }); } m.uses = out; } // rows stay while being filled in
+    if (m.kind === 'recipe') { const out = []; for (let i = 0; i < 40; i++) { if (v['rp' + i] === undefined) break; if (v['rp' + i]) { const p = byId('products', v['rp' + i]); const was = m.uses[i] && m.uses[i].productId === v['rp' + i] ? m.uses[i] : null; const unit = m.batch ? (v['ru' + i] || (was && was.unit) || uName(p)) : ''; out.push(Object.assign({ productId: v['rp' + i], qty: v['rq' + i] === '' || v['rq' + i] === undefined ? '' : num(v['rq' + i]) }, unit ? { unit } : {})); } } m.uses = out; } // rows stay while being filled in
     if (m.kind === 'plain') m.uses = []; };
   if (!$('.sf', sh)) { const f = document.createElement('div'); f.className = 'sf'; sh.querySelector('.sheet').appendChild(f); }
   $('.sf', sh).innerHTML = (id ? '<button class="btn danger" id="mnDel">' + ic('trash') + '</button>' : '') + '<button class="btn grow" data-a="sheetClose">Cancel</button><button class="btn pri grow" id="mnGo">Save</button>';
   draw();
-  $('#mnGo', sh).onclick = async () => { keep(); if (m.kind === 'recipe') m.uses = m.uses.filter((u) => u.productId && num(u.qty) > 0); m.name = (m.name || '').trim(); if (!m.name) return toast('Type the name', true); if (!(num(m.price) > 0)) return toast('Type the price', true); if (['stock', 'portion'].includes(m.kind) && !m.uses.length) return toast('Choose the stock item', true); if (m.kind === 'recipe' && !m.uses.length) return toast('Add at least one ingredient', true);
+  $('#mnGo', sh).onclick = async () => { keep(); if (m.kind === 'recipe') m.uses = m.uses.filter((u) => u.productId && (m.batch || num(u.qty) > 0)).map((u) => Object.assign({}, u, { qty: num(u.qty) || 0 })); if (m.kind !== 'recipe') delete m.batch; m.name = (m.name || '').trim(); if (!m.name) return toast('Type the name', true); if (!(num(m.price) > 0)) return toast('Type the price', true); if (['stock', 'portion'].includes(m.kind) && !m.uses.length) return toast('Choose the stock item', true); if (m.kind === 'recipe' && !m.uses.length) return toast('Add at least one ingredient', true);
     m.price = num(m.price);
     // only what was bought is sold: a drink (prepared at the bar) comes from stock; stock sold as itself must be bought and for sale
     if (m.kind === 'plain' && KC.stationOf(m, venue()) === 'bar') return toast('A drink must come from stock: buy it first, then choose it under “From stock”. Drinks you prepare (cocktails, juices) are a Recipe.', true);

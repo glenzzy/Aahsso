@@ -672,7 +672,7 @@
       Object.entries(served).forEach(([mid, q]) => {
         const left = q - (paid[mid] || 0); const m = menu.get(mid); if (!(left > 0) || !m) return;
         const where = loc[mid] || tab.locationId || 'main';
-        (m.uses || []).forEach((u) => { if (!(num(u.qty) > 0)) return; const o = (out[u.productId] = out[u.productId] || {}); o[where] = (o[where] || 0) + num(u.qty) * left; });
+        saleUses(m).forEach((u) => { if (!(num(u.qty) > 0)) return; const o = (out[u.productId] = out[u.productId] || {}); o[where] = (o[where] || 0) + num(u.qty) * left; });
       });
     });
     return out;
@@ -711,13 +711,13 @@
     const menu = new Map((raw.menu || []).map((m) => [m.id, m])); const tabs = new Map((raw.tabs || []).map((t) => [t.id, t]));
     (raw.rorders || []).forEach((o) => orderOuts(o, raw.settings).forEach((g) => {
       const t = at(null, g.at); const tab = tabs.get(o.tabId) || {};
-      const by = {}; g.lines.forEach((l) => { const m = menu.get(l.menuId); (m && m.uses || []).forEach((u) => { if (num(u.qty) > 0) { const x = (by[u.productId] = by[u.productId] || { q: 0, what: [] }); x.q += num(u.qty) * num(l.qty); x.what.push(num(l.qty) + ' × ' + (l.name || m.name)); } }); });
+      const by = {}; g.lines.forEach((l) => { const m = menu.get(l.menuId); saleUses(m).forEach((u) => { if (num(u.qty) > 0) { const x = (by[u.productId] = by[u.productId] || { q: 0, what: [] }); x.q += num(u.qty) * num(l.qty); x.what.push(num(l.qty) + ' × ' + (l.name || m.name)); } }); });
       Object.entries(by).forEach(([pid, x]) => push(Object.assign({}, t, { id: g.key + ':' + o.id + ':' + pid, type: g.key === 'hand' ? 'handed' : 'served', dir: -1, productId: pid, qty: Math.round(x.q * 10000) / 10000, unitCost: (C.prodX[pid] || {}).avgCost || 0, loc: g.loc || tab.locationId || 'main', by: g.by, ref: [o.tableLabel ? (o.tableLabel === 'Counter' ? 'Counter' : 'Table ' + o.tableLabel) : '', orderNoText(o) ? 'order ' + orderNoText(o) : ''].filter(Boolean).join(' · '), refId: o.id, notes: x.what.join(', '), bill: o.paid || tab.status === 'paid' ? 'paid' : tab.status === 'open' ? 'open' : '' })));
     }));
     // Bar & Resto: items handed back on a bill come back in (an opened one then goes out again as a loss)
     (raw.tabs || []).forEach((tab) => (tab.returns || []).forEach((r) => {
       const m = menu.get(r.menuId); const t = at((r.at || '').slice(0, 10), r.at);
-      (m && m.uses || []).forEach((u) => { if (num(u.qty) > 0) push(Object.assign({}, t, { id: 'tret:' + tab.id + ':' + r.id + ':' + u.productId, type: 'return', dir: 1, productId: u.productId, qty: Math.round(num(u.qty) * num(r.qty) * 10000) / 10000, unitCost: (C.prodX[u.productId] || {}).avgCost || 0, loc: r.loc || tab.locationId || 'main', by: r.by || '', ref: 'Returned · ' + (tab.tableLabel || 'Counter'), refId: tab.id, notes: [r.opened ? 'Opened — loss' : 'Not opened — back on the shelf', r.reason, r.note].filter(Boolean).join(' · ') })); });
+      saleUses(m).forEach((u) => { if (num(u.qty) > 0) push(Object.assign({}, t, { id: 'tret:' + tab.id + ':' + r.id + ':' + u.productId, type: 'return', dir: 1, productId: u.productId, qty: Math.round(num(u.qty) * num(r.qty) * 10000) / 10000, unitCost: (C.prodX[u.productId] || {}).avgCost || 0, loc: r.loc || tab.locationId || 'main', by: r.by || '', ref: 'Returned · ' + (tab.tableLabel || 'Counter'), refId: tab.id, notes: [r.opened ? 'Opened — loss' : 'Not opened — back on the shelf', r.reason, r.note].filter(Boolean).join(' · ') })); });
     }));
     // corrections and losses
     (raw.adjustments || []).forEach((a) => {
@@ -1840,6 +1840,10 @@
   const MENU_CATS = { bar: ['Beers', 'Soft drinks', 'Wines', 'Spirits', 'Cocktails', 'Hot drinks'], restaurant: ['Starters', 'Mains', 'Grills', 'Sides', 'Desserts', 'Drinks'], both: ['Beers', 'Soft drinks', 'Wines', 'Spirits', 'Cocktails', 'Starters', 'Mains', 'Grills', 'Desserts'] };
   /** where an item is prepared: its own choice, else drinks at the bar and food in the kitchen (only stations the venue has) */
   function stationOf(item, vt) { const st = venueStations(vt || 'both'); if (item && st.includes(item.station)) return item.station; if (st.length === 1) return st[0]; return DRINK_CATS.includes(item && item.category) ? 'bar' : 'kitchen'; }
+  /** a recipe cooked in a pot: its ingredients leave stock when it is cooked (adjustments with a cookId), not with each plate */
+  const isBatch = (m) => !!m && m.kind === 'recipe' && !!m.batch;
+  /** what one serving takes from stock: nothing for a dish cooked in a pot */
+  const saleUses = (m) => (!m || isBatch(m) ? [] : m.uses || []);
   const menuKind = (m) => (m && m.kind) || ((m && m.uses && m.uses.length > 1) ? 'recipe' : (m && m.uses && m.uses.length === 1 && num(m.uses[0].qty) < 1) ? 'portion' : (m && m.uses && m.uses.length) ? 'stock' : 'plain');
   /** happy hour now? settings.happyHour = {on, from:'17:00', to:'19:00', days:[0..6], pct, cats:[]} */
   function hhActive(S, d) {
@@ -1858,13 +1862,13 @@
   /** how many servings stock allows (Infinity when the item takes nothing from stock) */
   function menuUnits(C, m, loc) {
     if (menuKind(m) === 'recipe') return Infinity; // dishes stay on the menu; recipeShort() tells the kitchen what is running out
-    let n = Infinity; (m.uses || []).forEach((u) => { const q = num(u.qty); if (!(q > 0)) return; const px = C.prodX[u.productId]; const av = px ? (loc && px.byLoc ? (px.byLoc[loc] !== undefined ? px.byLoc[loc] : px.available) : px.available) : 0; n = Math.min(n, Math.floor(av / q + 1e-9)); });
+    let n = Infinity; saleUses(m).forEach((u) => { const q = num(u.qty); if (!(q > 0)) return; const px = C.prodX[u.productId]; const av = px ? (loc && px.byLoc ? (px.byLoc[loc] !== undefined ? px.byLoc[loc] : px.available) : px.available) : 0; n = Math.min(n, Math.floor(av / q + 1e-9)); });
     return n;
   }
   /** the ingredients of a dish that are short for `servings` more (default 1): [{productId, need, have}] */
   function recipeShort(C, m, loc, servings) {
     const k = num(servings) || 1; const out = [];
-    (m.uses || []).forEach((u) => { const q = num(u.qty) * k; if (!(q > 0)) return; const px = C.prodX[u.productId]; const have = px ? (loc && px.byLoc && px.byLoc[loc] !== undefined ? px.byLoc[loc] : px.available) : 0; if (have < q - 1e-9) out.push({ productId: u.productId, need: q, have: Math.max(0, have) }); });
+    saleUses(m).forEach((u) => { const q = num(u.qty) * k; if (!(q > 0)) return; const px = C.prodX[u.productId]; const have = px ? (loc && px.byLoc && px.byLoc[loc] !== undefined ? px.byLoc[loc] : px.available) : 0; if (have < q - 1e-9) out.push({ productId: u.productId, need: q, have: Math.max(0, have) }); });
     return out;
   }
   /** take up to qty of a product from stock (oldest first); never fails — what is missing stays unallocated */
@@ -1876,7 +1880,7 @@
     return out;
   }
   /** stock taken by qty servings of a menu item */
-  function allocMenu(C, lots, m, qty, loc) { const out = []; (m.uses || []).forEach((u) => { if (num(u.qty) > 0) allocUpTo(C, lots, u.productId, num(u.qty) * num(qty), loc).forEach((a) => out.push(a)); }); return out; }
+  function allocMenu(C, lots, m, qty, loc) { const out = []; saleUses(m).forEach((u) => { if (num(u.qty) > 0) allocUpTo(C, lots, u.productId, num(u.qty) * num(qty), loc).forEach((a) => out.push(a)); }); return out; }
   /** a tab's lines: every ticket that was not rejected, the same item at the same price merged */
   /** items handed back on an open bill (Bar & Resto): { 'menuId|price': qty } — they come off the bill */
   function tabReturned(tab) { const r = {}; ((tab && tab.returns) || []).forEach((x) => { const k = x.menuId + '|' + num(x.price); r[k] = (r[k] || 0) + num(x.qty); }); return r; }
@@ -1920,6 +1924,6 @@
 
   return { ASSET_CATS, ASSET_LIFE, ASSET_STATUSES, ASSET_GONE, DEP_METHODS, assetCost, assetStart, assetLife, assetMethod, assetBookOn, assetValue, assetDepreciation, assetTotals, assetSchedule, assetGone, assetCheck,
     PACK_NAMES, packsOf, packText, lineQtyText, STD_UOM, DEFAULT_UNITS, unitsOf, isStdUnit, uomKey, uomBase, uomFactor, uomDecimal, uomPlural, uomsOf, sellUnitsOf, uomAutoPrice, LOSS_CAUSES, lossCause, lossCauseOf, lossCheck, ACT_TYPES, describeChange, rolesWith, rateOf, RETURN_REASONS, TRANSFER_REASONS, CURRENCIES, validateTransfer, isWholesale, autoPrice, priceFloor, collectedBy, billTotals, dueDateOf, lotCap, customerBalance, creditLimitOf, num, roundTo, DEFAULT_SETTINGS, DEFAULT_MOMO_FEE_TABLES, CATEGORIES, SOURCE_TYPES, EXPENSE_STAGES, EXPENSE_PHASES, expenseStage, allocTax, sellingPrices, PROMO_TYPES, promoStatus, promoActive, promoCovers, promoPriceOf, localDay, currencySymbolOf, shipPhase, CONDITIONS, WORKING, DELIVERY_MODES, OUR_DELIVERY, DELIVERY_PAY_WHEN, deliveryRule, handOverBlock, DELIVERY_PAYERS, DELIVERY_STATUSES, deliveryModeLabel, isDelivery, deliveryFeeDue, cleanDelivery, shopCatalog, FEATURES, FEATURE_KEYS, EDITIONS, EDITION_KEYS, editionOf, editionLabel, editionShort, BAR_CATEGORIES, locWord, limitLabel, editionHas, featuresOf, featureOn, anyOn, PERM_FEATURE, permFeatureOn, ROUTE_FEATURE, routeFeatureOn, COLLECTION_FEATURE, HIDDEN_WHEN_OFF, permsWithFeatures, staffIdOf, PAY_TYPES, isWeekKey, weekOf, inPeriod, payEvery, periodOf, LEAVE_TYPES, LEAVE_STATUS, CLOCK, STAFF_DEFAULTS, DEFAULT_SHIFTS, dowOf, shiftsOf, isOvernight, shiftMins, shiftTimes, rotaId, planOf, plannedShift, clockDayFor, staffRules, dayState, clockNext, leaveDates, leavePaid, leaveBalance, leaveOverlaps, staffMonth, payslipDraft, tillMoves, monthDays, datesBetween, shopSlugify, shopSlugError, SHOP_SLUG_RE, publicItem, validateShopOrder, PAY_METHODS, SALE_PAY_METHODS, PURCHASE_PAY_METHODS, newTxnId, EQUITY_ROLES, LENDER_ROLES, CAPITAL_TYPES, CAPITAL_METHODS, loanSchedule, capitalSummary, openingTotals, capitalInterest, capitalCheck, geoDistance, GEO_MIN_RADIUS, clockPlace, clockWhere, mustClock, isClockedIn, stockCapOf, stockShown, orderOuts, serveBlocked, kitchenOnly, CF_SECTIONS, CF_ROWS, cfRow, accountOf, cashLedger, openingCash, cfPeriods, cashFlow, cashPosition, isMobileMoney, momoNetwork, MOMO_USES, momoAccountsFor, calcMomoFee, validatePayment, saleTxnId, billTxnId, paymentFees, SHIP_STATUSES, COST_CATEGORIES, ADJ_REASONS, EXPENSE_CATS, saleTotals, saleTip, SOCIALS, socialLinks, computeAll, allocate, validateSale, lotCostAt, lotCostChanged, stampSaleCosts,
-    servedUnpaid, tabReturned, stockMovements, MOVE_TYPES, orderNoText, venueClock, recipeShort, takeawayOf, validateTakeaway, takeawayStage, RESTO_FEATURES, VENUE_TYPES, venueLabel, VENUE_PLANS, venueStations, stationOf, MENU_CATS, DRINK_CATS, hhActive, menuPrice, menuUnits, allocUpTo, allocMenu, tabLines, validateMenuOrder, orderState, loyaltyPoints, RESV_STATUSES, menuKind,
+    servedUnpaid, tabReturned, stockMovements, MOVE_TYPES, orderNoText, venueClock, recipeShort, isBatch, saleUses, takeawayOf, validateTakeaway, takeawayStage, RESTO_FEATURES, VENUE_TYPES, venueLabel, VENUE_PLANS, venueStations, stationOf, MENU_CATS, DRINK_CATS, hhActive, menuPrice, menuUnits, allocUpTo, allocMenu, tabLines, validateMenuOrder, orderState, loyaltyPoints, RESV_STATUSES, menuKind,
     PERMS, ROLES, permsFor, SELL_UNITS, SIZE_UNITS, convertSize, sizeLabel, saleFacts, groupBy, summarize, inventoryHealth, projections, addDays, daysBetween };
 });

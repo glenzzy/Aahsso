@@ -77,8 +77,40 @@ function puUnitSel(r) {
   const p = puKnown(r); const cur = r.unit || (p ? uName(p) : 'piece'); const l = unitChoices(cur).concat(p ? Object.keys(p.unitEq || {}) : []);
   const seen = new Set(); return '<select class="inp pu-us" data-f="unit" aria-label="Unit" translate="no">' + l.filter((n) => { const k = KC.uomKey(n); if (seen.has(k)) return false; seen.add(k); return true; }).map((n) => '<option' + (KC.uomKey(n) === KC.uomKey(cur) ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '</select>';
 }
-/** how many of the item's own unit in one of the line's unit: 1 (same, or a new item), a number, or null (no size known) */
-function puUnitFactor(r) { const p = puKnown(r); if (!p || !r.unit || KC.uomKey(r.unit) === KC.uomKey(uName(p))) return 1; return KC.uomFactor(r.unit, uName(p), S(), p); }
+/** the unit the item is counted in, in stock: its own once it exists; an ingredient from the list: the list's (rice: kg);
+ *  a new kitchen ingredient bought in a sized container (a bag of 50 kg): what the container holds; else the unit bought in */
+function puBase(r) {
+  const p = puKnown(r); if (p) return uName(p);
+  if (r.dk && /^ING-/.test(r.dk) && r.unitName) return r.unitName;
+  const u = r.unit || 'piece';
+  if (typeof isResto === 'function' && isResto() && puKitchen(r)) { let n = u; for (let i = 0; i < 5; i++) { const d = KC.unitsOf(S()).find((x) => KC.uomKey(x.name) === KC.uomKey(n)); if (!d || !(num(d.eq) > 0) || !d.of) break; n = d.of; } return n; }
+  return u;
+}
+/** kg ↔ g, litre ↔ mL: always the same, nothing to ask */
+const puFixed = (r) => KC.isStdUnit(r.unit) && KC.isStdUnit(puBase(r));
+/** bought in another unit than the stock one, and its size is the buyer's to say ("1 bag = 25 kg") */
+const puAskEq = (r) => !r.perCase && !(num(r.packOf) > 1) && !!r.unit && KC.uomKey(r.unit) !== KC.uomKey(puBase(r)) && !puFixed(r);
+/** how many of the stock unit in one of the line's unit: 1 (same), a number, or null (no size known) */
+function puUnitFactor(r) {
+  const b = puBase(r); if (!r.unit || KC.uomKey(r.unit) === KC.uomKey(b)) return 1;
+  if (num(r.eq) > 0 && !puFixed(r)) return num(r.eq); // the size typed on this line
+  return KC.uomFactor(r.unit, b, S(), puKnown(r) || { unit: b });
+}
+/** beside the unit: "1 bag = [25] kg" when the size is the buyer's to say */
+function puEqHTML(r) {
+  if (!puAskEq(r)) return '<div class="pu-eq" data-out="eq"></div>';
+  const f = puUnitFactor(r); const b = puBase(r);
+  return '<label class="pu-eqin" translate="no">1 ' + esc(r.unit) + ' =<input class="inp r" data-f="eq" inputmode="decimal" value="' + esc(r.eq || (f ? String(Math.round(f * 1000) / 1000) : '')) + '" placeholder="?" aria-label="How many ' + esc(b) + ' in one ' + esc(r.unit) + '">' + esc(b) + '</label><div class="pu-eq" data-out="eq"></div>';
+}
+/** what goes into stock: "→ 50 kg in stock · 720 per kg" */
+function puEqText(r, cur) {
+  if (r.perCase || num(r.packOf) > 1 || !r.unit) return '';
+  const b = puBase(r); if (KC.uomKey(r.unit) === KC.uomKey(b)) return '';
+  const f = puUnitFactor(r); if (!f) return 'Type the size';
+  const q = num(r.qty); if (!(q > 0)) return '';
+  const n = q * f; const c = num(r.unitCost) > 0 ? num(r.unitCost) / f : 0;
+  return '→ ' + fmtQ(n) + ' ' + KC.uomPlural(b, n) + ' in stock' + (c ? ' · ' + money(c >= 10 ? Math.round(c) : Math.round(c * 100) / 100, cur) + ' per ' + b : '');
+}
 /** part quantities allowed: weighed / measured, or bought in another unit */
 const puDec = (r) => { const p = puKnown(r); const u = r.unit || (p ? uName(p) : 'piece'); return KC.uomDecimal(u, S()) || (p && KC.uomDecimal(uName(p), S())) || puUnitFactor(r) !== 1; };
 /** the selling price shown greyed when the box is empty: the item's current price, else price paid + your markup */
@@ -213,7 +245,7 @@ function purchaseForm(pre) {
   const totals = () => {
     const s = sums();
     const fx0 = cur() === baseCode() ? 1 : KC.rateOf(S(), cur());
-    $$('#puRows tr[data-r]', sh).forEach((tr) => { const i = +tr.dataset.r, r = sh._rows[i]; const uo = $('[data-out=units]', tr); if (uo) { const n = Math.floor(num(r.qty)) * Math.max(1, Math.floor(num(r.packOf) || 1)); const full = num(r.packOf) > 1 && n ? fmt(num(r.qty)) + ' ' + plural3(r.packName, num(r.qty)) + ' = ' + fmt(n) + ' ' + plural3(r.unitName, n) + ' in stock' : r.perCase && n ? fmt(n) + ' ' + plural3(r.unitName, n) + ' (not ' + plural3(r.packName, 2) + ')' : ''; uo.textContent = num(r.packOf) > 1 && n ? '= ' + fmt(n) + ' ' + plural3(r.unitName, n) : full; uo.title = full; } $('[data-out=total]', tr).textContent = lineVal(r) ? m(lineVal(r)) : '—'; $('[data-out=tax]', tr).textContent = s.shares[i] ? m(s.shares[i]) : '—'; /* its share of the receipt tax, by cost */ const cb = $('#puRows tr[data-c="' + i + '"] [data-out=cost]', sh); if (cb) cb.innerHTML = puCostHTML(r, s.shares[i] || 0, cur(), fx0); });
+    $$('#puRows tr[data-r]', sh).forEach((tr) => { const i = +tr.dataset.r, r = sh._rows[i]; const uo = $('[data-out=units]', tr); if (uo) { const n = Math.floor(num(r.qty)) * Math.max(1, Math.floor(num(r.packOf) || 1)); const full = num(r.packOf) > 1 && n ? fmt(num(r.qty)) + ' ' + plural3(r.packName, num(r.qty)) + ' = ' + fmt(n) + ' ' + plural3(r.unitName, n) + ' in stock' : r.perCase && n ? fmt(n) + ' ' + plural3(r.unitName, n) + ' (not ' + plural3(r.packName, 2) + ')' : ''; uo.textContent = num(r.packOf) > 1 && n ? '= ' + fmt(n) + ' ' + plural3(r.unitName, n) : full; uo.title = full; } $('[data-out=total]', tr).textContent = lineVal(r) ? m(lineVal(r)) : '—'; { const eo = $('[data-out=eq]', tr); if (eo) eo.textContent = puEqText(r, cur()); } $('[data-out=tax]', tr).textContent = s.shares[i] ? m(s.shares[i]) : '—'; /* its share of the receipt tax, by cost */ const cb = $('#puRows tr[data-c="' + i + '"] [data-out=cost]', sh); if (cb) cb.innerHTML = puCostHTML(r, s.shares[i] || 0, cur(), fx0); });
     const wt = sh._rows.reduce((a, r) => a + num(r.qty) * num(r.weight), 0); const we = $('#puWt', sh); if (we) { we.textContent = wt ? fmtKg(wt) : '—'; we.parentNode.classList.toggle('hide', !wt); }
     const rate = s.sub ? s.tax / s.sub * 100 : 0;
     $('#puSub', sh).textContent = m(s.sub); $('#puTaxV', sh).textContent = m(s.tax); $('#puGrand', sh).textContent = m(s.total);
@@ -248,7 +280,7 @@ function purchaseForm(pre) {
       (r.brand || r.model ? '<div class="pu-bm">' + esc([r.brand, r.model].filter(Boolean).join(' · ')) + '</div>' : '') +
       (r.check ? '<div class="pu-check" title="' + esc(r.check) + '">⚠ Check: ' + esc([...new Set((r.check.match(/\[([^\]]+)\]/g) || []).map((x) => x.slice(1, -1)))].join(', ') || 'see notes') + '</div>' : '') + '</div></td>' +
     '<td class="pu-q" data-l="' + qtyL(r) + '"><div class="pu-qw' + (!st && unitTag(r) ? ' has-u' : '') + '"><input class="inp r" data-f="qty" inputmode="decimal" value="' + esc(r.qty) + '" placeholder="' + (r.perCase || r.unitName ? '0' : '') + '" aria-label="' + qtyL(r) + '">' + (st ? '' : unitTag(r)) + '</div></td>' +
-    (st ? '<td class="pu-un" data-l="Unit">' + puUnitSel(r) + '</td>' : '') +
+    (st ? '<td class="pu-un" data-l="Unit">' + puUnitSel(r) + puEqHTML(r) + '</td>' : '') +
     '<td class="pu-pk" data-l="Pack of">' + (r.perCase ? '<span class="faint">—</span>' : '<input class="inp r" data-f="packOf" inputmode="numeric" value="' + esc(r.packOf) + '" placeholder="1" aria-label="Pack of" title="Units you will sell for each one bought (e.g. a carton of 24)">') + '</td>' +
     (st ? '' : '<td class="pu-w" data-l="Weight each (kg)"><input class="inp r" data-f="weight" inputmode="decimal" value="' + esc(r.weight) + '" placeholder="0" aria-label="Weight of one item in kg"></td>') +
     '<td class="pu-p" data-l="' + priceL(r) + ' (' + esc(curSym(cur())) + ')"><div class="in-unit"><input class="inp r" data-f="unitCost" inputmode="decimal" value="' + esc(r.unitCost) + '" placeholder="' + esc(r.hint || '0') + '" aria-label="' + priceL(r) + '"><span data-unit data-per="' + esc(perTag(r)) + '">' + esc(perTag(r)) + '</span></div></td>' +
@@ -306,6 +338,7 @@ function purchaseForm(pre) {
       if (rs && !!r.name.trim() !== !!tr.querySelector('.pu-kit')) { sh._draw(); return; } // show / drop its "for sale · ingredient" tag
     }
     if (f === 'sellPrice') r._sellAuto = false;
+    if (st && f === 'unit' && e.type === 'change') { r.eq = ''; const ask = puAskEq(r), cell = tr.querySelector('.pu-un'); if (cell && !!cell.querySelector('.pu-eqin') !== ask) { const us = cell.querySelector('[data-f=unit]'); cell.innerHTML = ''; cell.appendChild(us); cell.insertAdjacentHTML('beforeend', puEqHTML(r)); } }
     if (st && f === 'unit') { const p = puKnown(r); const fu = puUnitFactor(r); if (p && r._sellAuto && num(p.priceMax) > 0 && fu) { r.sellPrice = String(KC.uomAutoPrice(p.priceMax, fu, S())); const si = tr.querySelector('[data-f=sellPrice]'); if (si) si.value = r.sellPrice; } } // the item's price, per the unit bought in
     if (st && f !== 'sellPrice') { const si = $('#puRows tr[data-r="' + i + '"] [data-f=sellPrice]', sh); if (si) si.placeholder = puSellHint(r); } // the greyed selling price follows the price paid
     totals();
@@ -331,7 +364,7 @@ function purchaseForm(pre) {
     if (!rows.length) { toast('Add at least one item', true); const n = $('[data-f=name]', sh); if (n) n.focus(); return; }
     const bad = rows.findIndex((r) => !r.name.trim() || !(num(r.qty) > 0) || r.unitCost === '');
     if (bad >= 0) { const r = rows[bad]; toast(!r.name.trim() ? 'Item ' + (bad + 1) + ': type the item name' : !(num(r.qty) > 0) ? r.name + ': quantity must be more than 0' : r.name + ': enter the price (0 if free)', true); return; }
-    if (st) { const nc = rows.find((r) => puUnitFactor(r) === null); if (nc) { const p = puKnown(nc); toast(nc.name + ' is counted in ' + uName(p) + ' — how much is one ' + nc.unit + '? Set it on the item (Stock → the item → Other units) or give ' + nc.unit + ' a size in Settings → Units of measure', true); return; } }
+    if (st) { const nc = rows.find((r) => puUnitFactor(r) === null); if (nc) { const p = puKnown(nc); if (puAskEq(nc)) { toast(nc.name + ': how many ' + puBase(nc) + ' in one ' + nc.unit + '? Type it beside the unit', true); const i = sh._rows.indexOf(nc); const x = $('#puRows tr[data-r="' + i + '"] [data-f=eq]', sh); if (x) x.focus(); return; } toast(nc.name + ' is counted in ' + uName(p) + ' — how much is one ' + nc.unit + '? Set it on the item (Stock → the item → Other units) or give ' + nc.unit + ' a size in Settings → Units of measure', true); return; } }
     // bought by the crate: one line to be sure it is crates, not bottles (3 crates of 12 = 36 bottles)
     const crates = rows.filter((r) => r.perCase && num(r.packOf) > 1);
     if (crates.length) {
@@ -352,7 +385,7 @@ function purchaseForm(pre) {
     const shares = lineTax() ? rows.map(rowTax) : KC.allocTax(rows.map((r) => ({ unitCost: num(r.unitCost), qty: num(r.qty) })), s.tax);
     const lines = rows.map((r, i) => {
       const pack = Math.max(1, Math.floor(num(r.packOf) || 1)); const uf = st ? puUnitFactor(r) || 1 : 1; const qty = pack > 1 || !(st && puDec(r)) ? Math.floor(num(r.qty)) * pack : Math.round(num(r.qty) * uf * 1e6) / 1e6; // bought in another unit (kg → cups): counted in the item's unit
-      return { kitchen: typeof isResto === 'function' && isResto() ? puKitchen(r) : undefined, name: r.name.trim(), brand: String(r.brand || '').trim(), model: String(r.model || '').trim(), category: r.category, subcategory: r.subcategory || subOpts(r.category)[0] || '', condition: r.condition, working: r.working, unit: st ? (puKnown(r) ? uName(puKnown(r)) : r.unit || 'piece') : r.unit, size: r.size, sizeUnit: r.sizeUnit,
+      return { kitchen: typeof isResto === 'function' && isResto() ? puKitchen(r) : undefined, name: r.name.trim(), brand: String(r.brand || '').trim(), model: String(r.model || '').trim(), category: r.category, subcategory: r.subcategory || subOpts(r.category)[0] || '', condition: r.condition, working: r.working, unit: st ? puBase(r) : r.unit, unitEq: st && puAskEq(r) && puUnitFactor(r) ? { [KC.uomKey(r.unit)]: Math.round(puUnitFactor(r) * 1e6) / 1e6 } : null, size: r.size, sizeUnit: r.sizeUnit,
         regularPrice: num(r.regularPrice) ? num(r.regularPrice) / pack / uf : null, sellPrice: st && num(r.sellPrice) > 0 ? num(r.sellPrice) / uf : null, unitCost: num(r.unitCost) / pack / uf, unitTax: qty ? shares[i] / qty : 0, qty, weightKg: num(r.weight) ? num(r.weight) / pack : null, boughtQty: Math.floor(num(r.qty)), weightEach: num(r.weight) || 0, pack, packName: pack > 1 ? r.packName || '' : '', unitName: r.unitName || '',
         vendor: r.src ? r.src.vendor || '' : '', purchaseDate: r.src ? r.src.purchaseDate || '' : '', poNumber: r.src ? r.src.poNumber || '' : '', srcLabel: r.src ? r.src.label : '',
         expiry: r.expiry, barcode: r.barcode, reservedFor: r.reservedFor || '', notes: [r.notes, pack > 1 ? 'Bought ' + Math.floor(num(r.qty)) + ' ' + (r.packName ? plural3(r.packName, Math.floor(num(r.qty))) : 'pack(s)') + ' of ' + pack : ''].filter(Boolean).join(' · '), photo: r.photo };

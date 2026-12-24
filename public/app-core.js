@@ -87,6 +87,12 @@ const hasAny = (...fs) => KC.anyOn(K.info && K.info.features, fs);
 // Aahsso Bar & Resto buys locally like a Store and gets the same simple, compact app
 const isStore = () => !!K.info && (K.info.edition === 'store' || K.info.edition === 'resto');
 const edition = () => KC.editionOf(K.info && K.info.edition);
+/** cost of what was taken out of stock (at landed cost) */
+const adjCost = (j) => -num(j.qty) * ((K.C.lotX[j.lotId] || {}).landedUnit || 0);
+/** Bar & Resto: ingredients that went into pots cooked on the days `pred` accepts — the cost of the food sold */
+const cookedCost = (pred) => K.raw.adjustments.filter((a) => a.cookId && num(a.qty) < 0 && pred(a.date || '')).reduce((t, j) => t + adjCost(j), 0);
+/** the period's sales figures with the cooked ingredients counted in the cost of goods */
+const withCooked = (st, cooked) => (cooked ? Object.assign({}, st, { cogs: st.cogs + cooked, profit: st.profit - cooked, cooked }) : Object.assign({ cooked: 0 }, st));
 /** "Aahsso Bar", "Aahsso Restaurant", "Aahsso Bar & Resto", "Aahsso Store"… (a venue's type decides the Bar & Resto name) */
 const edLabel = () => KC.editionLabel(K.info && K.info.edition, (K.raw && K.raw.settings || {}).venueType);
 /** a bar only: drinks in, drinks out — no kitchen, no shop goods */
