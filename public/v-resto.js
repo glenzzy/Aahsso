@@ -709,7 +709,9 @@ function unitsFor(p) {
   return [own].concat(KC.unitsOf(S()).map((u) => u.name), Object.keys(p.unitEq || {})).filter((n) => { const k = KC.uomKey(n); if (seen.has(k)) return false; seen.add(k); return k === KC.uomKey(own) || KC.uomFactor(n, own, S(), p) > 0; });
 }
 /** an amount in some unit → in the ingredient's stock unit (null: the size of that unit is not known) */
-const inStockUnit = (p, qty, unit) => { if (!p || !(num(qty) > 0)) return 0; const own = uName(p); if (!unit || KC.uomKey(unit) === KC.uomKey(own)) return num(qty); const f = KC.uomFactor(unit, own, S(), p); return f ? num(qty) * f : null; };
+const inStockUnit = (p, qty, unit, eq) => { if (!p || !(num(qty) > 0)) return 0; const own = uName(p); if (!unit || KC.uomKey(unit) === KC.uomKey(own)) return num(qty); const f = KC.uomFactor(unit, own, S(), p) || (num(eq) > 0 ? num(eq) : null); return f ? num(qty) * f : null; };
+/** this unit has no known size for the ingredient (1 kg of spring onions = ? bunches): asked right there, once */
+const needsEq = (p, unit) => !!p && !!unit && KC.uomKey(unit) !== KC.uomKey(uName(p)) && !(KC.uomFactor(unit, uName(p), S(), p) > 0);
 async function finishDish(m) {
   if (!m || !canFinish()) return false;
   if (!(await confirmBox(m.name + ' is finished? It can no longer be ordered until it is cooked again.', 'Yes, finished'))) return false;
@@ -729,33 +731,33 @@ A.mnCook = (el) => {
   const m0 = menuById(el.dataset.id); if (!m0) return; if (!canCook()) return toast('Only the kitchen or a manager can record cooking', true);
   const prods = K.raw.products.filter((p) => !p.archived).sort((a, b) => (KC.kitchenOnly(b) - KC.kitchenOnly(a)) || a.name.localeCompare(b.name));
   const avail = (p) => Math.max(0, num(((K.C.prodX[p.id] || {}).byLoc || {})[K.loc] ?? (K.C.prodX[p.id] || {}).available));
-  const rows = (m0.uses || []).filter((u) => u.productId && byId('products', u.productId)).map((u) => ({ p: u.productId, q: num(u.qty) > 0 ? String(u.qty) : '', u: u.unit || uName(byId('products', u.productId)) }));
-  if (!rows.length) rows.push({ p: '', q: '', u: '' });
-  const opts = [['', 'Choose an ingredient…']].concat(prods.map((p) => [p.id, p.name + ' — ' + fmtQ(avail(p)) + ' ' + uName(p) + ' in stock']));
+  const rows = (m0.uses || []).filter((u) => u.productId && byId('products', u.productId)).map((u) => ({ p: u.productId, q: num(u.qty) > 0 ? String(u.qty) : '', u: u.unit || uName(byId('products', u.productId)), e: num(u.eq) > 0 ? String(u.eq) : '' }));
+  if (!rows.length) rows.push({ p: '', q: '', u: '', e: '' });
+  const opts = [['', 'Choose an ingredient…']].concat(prods.map((p) => [p.id, p.name + ' — ' + fmtQ(avail(p)) + ' ' + KC.uomPlural(uName(p), avail(p)) + ' in stock']));
   const sh = openSheet({ title: 'Cook · ' + m0.name, body: '', foot: '<button class="btn grow" data-a="sheetClose">Cancel</button><button class="btn pri grow" id="ckGo">' + ic('check') + 'Cooked</button>' });
-  const keep = () => { const v = formVals(sh); rows.forEach((r, i) => { if (v['ckP' + i] !== undefined) { if (r.p !== v['ckP' + i]) { r.p = v['ckP' + i]; r.u = r.p ? uName(byId('products', r.p)) : ''; } else if (v['ckU' + i]) r.u = v['ckU' + i]; r.q = v['ckQ' + i] || ''; } }); return v; };
-  const note = (r) => { const p = byId('products', r.p); if (!p) return ''; const have = avail(p); const n = inStockUnit(p, r.q, r.u);
-    if (n === null) return '<span class="bad-t">How much is one ' + esc(r.u) + ' of ' + esc(p.name) + '? Set it on the item (Stock → the item → Other units)</span>';
+  const keep = () => { const v = formVals(sh); rows.forEach((r, i) => { if (v['ckP' + i] !== undefined) { if (r.p !== v['ckP' + i]) { r.p = v['ckP' + i]; r.u = r.p ? uName(byId('products', r.p)) : ''; r.e = ''; } else if (v['ckU' + i] && v['ckU' + i] !== r.u) { r.u = v['ckU' + i]; r.e = ''; } else if (v['ckE' + i] !== undefined) r.e = v['ckE' + i]; r.q = v['ckQ' + i] || ''; } }); return v; };
+  const note = (r) => { const p = byId('products', r.p); if (!p) return ''; const have = avail(p); const n = inStockUnit(p, r.q, r.u, r.e);
+    if (n === null) return '<span class="bad-t">Type the size above</span>';
     const U = (x) => esc(KC.uomPlural(uName(p), x)); return n > have + 1e-9 ? '<span class="bad-t">' + ic('alert', 'sm') + 'Only ' + fmtQ(have) + ' ' + U(have) + ' in stock</span>' : fmtQ(have) + ' ' + U(have) + ' in stock' + (n && KC.uomKey(r.u) !== KC.uomKey(uName(p)) ? ' · uses ' + fmtQ(n) + ' ' + U(n) : ''); };
   const draw = () => {
     setSheetBody(sh, '<p class="hint">What you used to cook this pot. It leaves stock now — not with each plate. When the pot is empty, mark the dish <b>Finished</b>.</p>' +
-      rows.map((r, i) => { const p = byId('products', r.p); const us = unitsFor(p); return '<div class="ck-r"><div class="ck-in">' + field(i ? '' : 'Ingredient', sel('ckP' + i, opts, r.p)) + field(i ? '' : 'Amount used', '<div class="rcp-q"><input class="inp" name="ckQ' + i + '" value="' + esc(r.q) + '" inputmode="decimal" placeholder="e.g. 10">' + (us.length > 1 ? sel('ckU' + i, us, r.u) : '<span class="rcp-u">' + esc(r.u || '') + '</span>') + '</div>') + '</div><div class="tiny muted ck-n" data-ckn="' + i + '">' + note(r) + '</div></div>'; }).join('') +
+      rows.map((r, i) => { const p = byId('products', r.p); const us = unitsFor(p); if (r.u && p && !us.some((n) => KC.uomKey(n) === KC.uomKey(r.u))) us.push(r.u); return '<div class="ck-r"><div class="ck-in">' + field(i ? '' : 'Ingredient', sel('ckP' + i, opts, r.p)) + field(i ? '' : 'Amount used', '<div class="rcp-q"><input class="inp" name="ckQ' + i + '" value="' + esc(r.q) + '" inputmode="decimal" placeholder="e.g. 10">' + (us.length > 1 ? sel('ckU' + i, us, r.u) : '<span class="rcp-u">' + esc(r.u || '') + '</span>') + '</div>') + '</div>' + (needsEq(p, r.u) ? '<label class="ck-eq" translate="no"><span>1 ' + esc(r.u) + ' of ' + esc(p.name) + ' =</span><input class="inp" name="ckE' + i + '" value="' + esc(r.e || '') + '" inputmode="decimal" placeholder="?"><span>' + esc(KC.uomPlural(uName(p), 2)) + '</span></label>' : '') + '<div class="tiny muted ck-n" data-ckn="' + i + '">' + note(r) + '</div></div>'; }).join('') +
       '<button type="button" class="btn sm" id="ckAdd">' + ic('plus', 'sm') + 'Add an ingredient</button>' +
       field('Note (optional)', inp('ckNote', '', 'placeholder="e.g. big pot for the wedding"')) +
       (can('menu') ? '<label class="toggle"><input type="checkbox" name="ckKeep" checked>Use these amounts next time</label>' : ''));
     $('#ckAdd', sh).onclick = () => { keep(); rows.push({ p: '', q: '', u: '' }); draw(); };
   };
   sh.addEventListener('change', (e) => { if (/^ck[PU]\d/.test(e.target.name || '')) { keep(); draw(); } });
-  sh.addEventListener('input', (e) => { const mm = /^ckQ(\d+)$/.exec(e.target.name || ''); if (mm) { keep(); const nb = $('[data-ckn="' + mm[1] + '"]', sh); if (nb) nb.innerHTML = note(rows[+mm[1]]); } });
+  sh.addEventListener('input', (e) => { const mm = /^ck[QE](\d+)$/.exec(e.target.name || ''); if (mm) { keep(); const nb = $('[data-ckn="' + mm[1] + '"]', sh); if (nb) nb.innerHTML = note(rows[+mm[1]]); } });
   draw();
   $('#ckGo', sh).onclick = async () => {
     if (sh._cooking) return; const v = keep(); const use = rows.filter((r) => r.p && num(r.q) > 0);
     if (!use.length) return toast('Type what you used to cook it', true);
-    const unk = use.find((r) => inStockUnit(byId('products', r.p), r.q, r.u) === null); if (unk) return toast((byId('products', unk.p) || {}).name + ': how much is one ' + unk.u + '? Choose another unit or set its size on the item', true);
+    const unk = use.find((r) => inStockUnit(byId('products', r.p), r.q, r.u, r.e) === null); if (unk) { const p = byId('products', unk.p); toast('How many ' + KC.uomPlural(uName(p), 2) + ' of ' + p.name + ' are in 1 ' + unk.u + '? Type it in the box', true); const x = $('[name=ckE' + rows.indexOf(unk) + ']', sh); if (x) x.focus(); return; }
     sh._cooking = true; const cookId = uid('ck_'); const short = []; const m = menuById(m0.id) || m0;
     try {
       for (const r of use) {
-        const p = byId('products', r.p); const need = inStockUnit(p, r.q, r.u);
+        const p = byId('products', r.p); const need = inStockUnit(p, r.q, r.u, r.e);
         const lots = (K.C.prodX[p.id].lotIds || []).map((id) => byId('lots', id)).filter((l) => l && K.C.lotX[l.id] && K.C.lotX[l.id].stage === 'warehouse' && !l.reservedFor).sort((a, b) => (a.purchaseDate || '').localeCompare(b.purchaseDate || ''));
         let left = need;
         for (const l of lots) { if (left <= 1e-9) break; const av = Math.max(0, (K.C.lotX[l.id].byLoc || {})[K.loc] ?? K.C.lotX[l.id].available); const take = Math.min(av, left); if (take <= 1e-9) continue;
@@ -763,8 +765,9 @@ A.mnCook = (el) => {
           left -= take; }
         if (left > 1e-6) short.push(p.name + ' (' + fmtQ(need - left) + ' of ' + fmtQ(need) + ' ' + uName(p) + ')');
       }
+      for (const r of use) { const p = byId('products', r.p); if (num(r.e) > 0 && needsEq(p, r.u) && can('stockEdit')) await save('products', Object.assign({}, p, { unitEq: Object.assign({}, p.unitEq || {}, { [KC.uomKey(r.u)]: num(r.e) }) })); } // "1 kg = 4 bunches": never asked again
       const patch = { soldOut: false, cookedAt: new Date().toISOString(), cookedBy: K.me.name || K.info.userLabel || '' };
-      if (v.ckKeep && can('menu')) patch.uses = use.map((r) => ({ productId: r.p, qty: num(r.q), unit: r.u || uName(byId('products', r.p)) }));
+      if (v.ckKeep && can('menu')) patch.uses = use.map((r) => Object.assign({ productId: r.p, qty: num(r.q), unit: r.u || uName(byId('products', r.p)) }, num(r.e) > 0 ? { eq: num(r.e) } : {}));
       await save('menu', Object.assign({}, m, patch));
       closeSheet(); scheduleRender(); refreshSheets();
       toast(m.name + ' cooked · on the menu' + (short.length ? ' — not enough in stock: ' + short.join(', ') + '. Buy it or correct the stock.' : ''), !!short.length);
@@ -907,7 +910,7 @@ A.mnEdit = (el) => {
     if (m.kind === 'stock') m.uses = v.p0 ? [{ productId: v.p0, qty: m.uses[0] && m.uses[0].productId === v.p0 && num(m.uses[0].qty) > 1 ? num(m.uses[0].qty) : 1 }] : [];
     if (v.crate !== undefined) m._crate = v.crate;
     if (m.kind === 'portion') m.uses = v.p0 ? [{ productId: v.p0, qty: Math.round(10000 / Math.max(1, num(v.per) || 25)) / 10000 }] : [];
-    if (m.kind === 'recipe') { const out = []; for (let i = 0; i < 40; i++) { if (v['rp' + i] === undefined) break; if (v['rp' + i]) { const p = byId('products', v['rp' + i]); const was = m.uses[i] && m.uses[i].productId === v['rp' + i] ? m.uses[i] : null; const unit = m.batch ? (v['ru' + i] || (was && was.unit) || uName(p)) : ''; out.push(Object.assign({ productId: v['rp' + i], qty: v['rq' + i] === '' || v['rq' + i] === undefined ? '' : num(v['rq' + i]) }, unit ? { unit } : {})); } } m.uses = out; } // rows stay while being filled in
+    if (m.kind === 'recipe') { const out = []; for (let i = 0; i < 40; i++) { if (v['rp' + i] === undefined) break; if (v['rp' + i]) { const p = byId('products', v['rp' + i]); const was = m.uses[i] && m.uses[i].productId === v['rp' + i] ? m.uses[i] : null; const okU = (u) => !!u && unitsFor(p).some((n) => KC.uomKey(n) === KC.uomKey(u)); const unit = m.batch ? (was && okU(v['ru' + i]) ? v['ru' + i] : was && okU(was.unit) ? was.unit : uName(p)) : ''; out.push(Object.assign({ productId: v['rp' + i], qty: v['rq' + i] === '' || v['rq' + i] === undefined ? '' : num(v['rq' + i]) }, unit ? { unit } : {})); } } m.uses = out; } // rows stay while being filled in
     if (m.kind === 'plain') m.uses = []; };
   if (!$('.sf', sh)) { const f = document.createElement('div'); f.className = 'sf'; sh.querySelector('.sheet').appendChild(f); }
   $('.sf', sh).innerHTML = (id ? '<button class="btn danger" id="mnDel">' + ic('trash') + '</button>' : '') + '<button class="btn grow" data-a="sheetClose">Cancel</button><button class="btn pri grow" id="mnGo">Save</button>';

@@ -8476,4 +8476,6 @@ i18nStart({"% / year":"% / an",
   "− Ingredients cooked":"− Ingrédients cuisinés",
   "A dish cooked in a pot: press":"Un plat cuit en marmite : appuyez sur",
   "when it is cooked (its ingredients leave stock), switch it off when the pot is empty.":"quand il est cuisiné (ses ingrédients sortent du stock), éteignez-le quand la marmite est vide.",
+  "Type the size above":"Indiquez la taille au-dessus",
+  "How many {0} of {1} are in 1 {2}? Type it in the box":"Combien de {0} de {1} dans 1 {2} ? Indiquez-le dans la case",
 });

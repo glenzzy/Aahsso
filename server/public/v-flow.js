@@ -87,7 +87,7 @@ function puBase(r) {
   return u;
 }
 /** kg ↔ g, litre ↔ mL: always the same, nothing to ask */
-const puFixed = (r) => KC.isStdUnit(r.unit) && KC.isStdUnit(puBase(r));
+const puFixed = (r) => KC.isStdUnit(r.unit) && KC.isStdUnit(puBase(r)) && KC.uomFactor(r.unit, puBase(r), S()) > 0; // kg of palm oil (in litres): asked
 /** bought in another unit than the stock one, and its size is the buyer's to say ("1 bag = 25 kg") */
 const puAskEq = (r) => !r.perCase && !(num(r.packOf) > 1) && !!r.unit && KC.uomKey(r.unit) !== KC.uomKey(puBase(r)) && !puFixed(r);
 /** how many of the stock unit in one of the line's unit: 1 (same), a number, or null (no size known) */
