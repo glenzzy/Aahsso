@@ -78,7 +78,7 @@ const Drinks = (() => {
   const productOf = (d) => K.raw.products.find((p) => !p.archived && p.drink && p.drink.sku === d.sku) || K.raw.products.find((p) => !p.archived && norm(p.name) === d._n) || null;
   /** add the drinks' categories to the business's stock categories (so filters and the item editor know them) */
   async function addStockCats(list) {
-    const base = S().categories ? JSON.parse(JSON.stringify(S().categories)) : Object.fromEntries(Object.entries(KC.CATEGORIES).filter(([c]) => K.raw.products.some((p) => p.category === c)));
+    const base = barOnly() ? JSON.parse(JSON.stringify(stockCats())) : S().categories ? JSON.parse(JSON.stringify(S().categories)) : Object.fromEntries(Object.entries(defaultCats()).filter(([c]) => K.raw.products.some((p) => p.category === c)));
     let changed = false;
     list.forEach((d) => { if (!base[d.cat]) { base[d.cat] = []; changed = true; } if (d.sub && !base[d.cat].includes(d.sub)) { base[d.cat].push(d.sub); changed = true; } });
     if (changed) await saveSettings({ categories: base });

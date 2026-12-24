@@ -87,6 +87,21 @@ const hasAny = (...fs) => KC.anyOn(K.info && K.info.features, fs);
 // Aahsso Bar & Resto buys locally like a Store and gets the same simple, compact app
 const isStore = () => !!K.info && (K.info.edition === 'store' || K.info.edition === 'resto');
 const edition = () => KC.editionOf(K.info && K.info.edition);
+/** "Aahsso Bar", "Aahsso Restaurant", "Aahsso Bar & Resto", "Aahsso Store"… (a venue's type decides the Bar & Resto name) */
+const edLabel = () => KC.editionLabel(K.info && K.info.edition, (K.raw && K.raw.settings || {}).venueType);
+/** a bar only: drinks in, drinks out — no kitchen, no shop goods */
+const barOnly = () => !!(K.info && K.info.edition === 'resto' && (K.raw && K.raw.settings || {}).venueType === 'bar');
+/** the stock categories: the business's own list, else the suggested one (drinks for a bar) */
+const defaultCats = () => (barOnly() ? KC.BAR_CATEGORIES : KC.CATEGORIES);
+function stockCats() {
+  const own = K.raw && K.raw.settings && K.raw.settings.categories;
+  if (!barOnly()) return own || KC.CATEGORIES;
+  // a bar: the drinks categories, plus its own — the general shop ones (Vehicles, Electronics…) only if an item uses them
+  const used = new Set((K.raw.products || []).map((p) => p.category)); const out = {};
+  Object.entries(KC.BAR_CATEGORIES).forEach(([k, v]) => { out[k] = v.slice(); });
+  Object.entries(own || {}).forEach(([k, v]) => { if (KC.CATEGORIES[k] && !used.has(k)) return; out[k] = [...new Set((out[k] || []).concat(v || []))]; });
+  return out;
+}
 /** what an item cost you: "landed cost" for importers (goods + freight + customs), plain "cost" in a store */
 /** a count limit of the plan (null = unlimited) */
 const planMax = (k) => { const v = K.info && K.info.limits && K.info.limits[k]; return v ? Number(v) : null; };
@@ -632,8 +647,9 @@ function logoHTML(cls = 'logo') { const s = S(); return '<div class="' + cls + '
 const navCount = (n) => { const c = n[4] ? n[4]() : 0; return c ? '<span class="nav-count" aria-label="' + c + ' new">' + c + '</span>' : ''; };
 function shell() {
   const s = S();
+  const tl = document.getElementById('tlang'); if (tl && !tl.firstChild && typeof langSwitch === 'function') tl.innerHTML = langSwitch('tl'); // EN | FR at the top, next to the profile
   const sw = typeof bizCan === 'function' && bizCan();
-  $('#side').innerHTML = '<div class="brandbox' + (sw ? ' biz-sw' : '') + '"' + (sw ? ' data-a="bizSheet" role="button" tabindex="0" title="Switch or add a business"' : '') + '>' + logoHTML() + '<div class="grow" style="min-width:0"><div class="bn ellipsis" translate="no">' + esc(s.businessName) + '</div><div class="tiny" style="color:#93a2b0">' + esc(edition().label) + '</div></div>' + (sw ? ic('down', 'sm') : '') + '</div>' +
+  $('#side').innerHTML = '<div class="brandbox' + (sw ? ' biz-sw' : '') + '"' + (sw ? ' data-a="bizSheet" role="button" tabindex="0" title="Switch or add a business"' : '') + '>' + logoHTML() + '<div class="grow" style="min-width:0"><div class="bn ellipsis" translate="no">' + esc(s.businessName) + '</div><div class="tiny" style="color:#93a2b0">' + esc(edLabel()) + '</div></div>' + (sw ? ic('down', 'sm') : '') + '</div>' +
     '<div class="navs">' + sections().map((sec) => { const rs = secRoutes(sec); if (!rs.length) return ''; const c = secCount(sec); return '<a class="nav' + (sec[3].includes(K.route) ? ' on' : '') + '" href="#' + rs[0] + '">' + ic(sec[2]) + sec[1] + (c ? '<span class="nav-count" aria-label="' + c + ' new">' + c + '</span>' : '') + '</a>'; }).join('') + '</div>' +
     '<div class="sp"></div><div class="who">' + esc(K.me.name || K.info.userLabel || '') + ' · ' + esc(roleLabel()) + '</div>';
   drawAvatar();

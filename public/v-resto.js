@@ -770,16 +770,18 @@ A.dkMenu = () => Drinks.picker({
 });
 A.mnEdit = (el) => {
   const id = el.dataset.id; const pre = !id && K.ui.mnPrefill; K.ui.mnPrefill = null;
-  const m0 = id ? menuById(id) : Object.assign({ kind: 'plain', category: K.ui.mnCat || (S().menuCats || [])[0] || 'Other', uses: [], active: true }, pre || {}); const m = JSON.parse(JSON.stringify(m0));
+  const m0 = id ? menuById(id) : Object.assign({ kind: barOnly() ? 'stock' : 'plain', category: K.ui.mnCat || (S().menuCats || [])[0] || 'Other', uses: [], active: true }, pre || {}); const m = JSON.parse(JSON.stringify(m0));
   m.kind = KC.menuKind(m); const prods = K.raw.products.filter((p) => !p.archived).sort((a, b) => a.name.localeCompare(b.name));
   // sold as itself (a bottle, a glass): only what was bought and is for sale; dishes may use anything, kitchen ingredients first
   const bought = (p) => (K.C.prodX[p.id] || {}).lotIds && K.C.prodX[p.id].lotIds.length > 0;
   const forSale = prods.filter((p) => !KC.kitchenOnly(p) && bought(p)); const forDish = prods.filter((p) => KC.kitchenOnly(p)).concat(prods.filter((p) => !KC.kitchenOnly(p)));
-  const kinds = [['plain', 'Dish', 'Food from the kitchen, without counting its ingredients'], ['stock', 'From stock', 'One stock item per serving (a bottle of beer, a can)']].concat(has('portions') ? [['portion', 'Glass / shot', 'Part of a bottle (e.g. 25 shots per bottle)']] : []).concat(has('recipes') ? [['recipe', 'Recipe', 'Made from ingredients in stock']] : []);
+  const kinds = barOnly() // a bar sells drinks: a bottle, a glass, a cocktail — no dishes
+    ? [['stock', 'Bottle / can', 'One per serving (a bottle of beer, a can)']].concat(has('portions') ? [['portion', 'Glass / shot', 'Part of a bottle (e.g. 25 shots per bottle)']] : []).concat(has('recipes') ? [['recipe', 'Cocktail', 'Mixed from drinks in stock']] : []).concat([['plain', 'Not counted', 'Sold without counting stock (e.g. palm wine by the jug)']])
+    : [['plain', 'Dish', 'Food from the kitchen, without counting its ingredients'], ['stock', 'From stock', 'One stock item per serving (a bottle of beer, a can)']].concat(has('portions') ? [['portion', 'Glass / shot', 'Part of a bottle (e.g. 25 shots per bottle)']] : []).concat(has('recipes') ? [['recipe', 'Recipe', 'Made from ingredients in stock']] : []);
   const left = (p) => Math.max(0, Math.floor((K.C.prodX[p.id] || {}).available || 0));
   const optOf = (p) => [p.id, p.name + ' — ' + (left(p) ? left(p) + ' ' + (p.unit && p.unit !== 'piece' ? p.unit + ' ' : '') + 'in stock' : 'none in stock')];
   const pOpts = [['', forSale.length ? 'Choose a drink or item you bought…' : 'Nothing bought for sale yet — buy it first']].concat(forSale.map(optOf)); // a bottle, a glass: bought, for sale
-  const rOpts = [['', 'Choose an ingredient…']].concat(forDish.map(optOf)); // a recipe: kitchen ingredients (and drinks for cocktails)
+  const rOpts = [['', barOnly() ? 'Choose a drink…' : 'Choose an ingredient…']].concat(forDish.map(optOf)); // a recipe: kitchen ingredients (and drinks for cocktails)
   const unitOf = (pid) => { const p = byId('products', pid); return p ? p.unit || 'piece' : ''; };
   const sh = openSheet({ title: id ? 'Edit ' + m.name : 'New menu item', wide: true, body: '' });
   // a drink sold from stock: its price per bottle (and per crate) is the stock item's selling price — the same everywhere

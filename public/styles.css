@@ -3476,3 +3476,8 @@ table.pu-t2:has(.pu-phb)>thead th:first-child{padding-left:46px}
 .pb-note.warn{color:var(--warn);background:var(--warnSoft)}
 .pb-note .ic{flex:none}
 @media (max-width:520px){.bill-sheet .sf .hide-sm{display:none}}
+
+/* EN | FR in the top bar, next to the profile */
+.top .tlang{display:flex;flex:none}
+.top .lang-sw.tl{padding:2px}
+.top .lang-sw.tl button{height:26px;min-width:30px;padding:0 7px;font-size:11.5px}

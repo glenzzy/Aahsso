@@ -330,7 +330,7 @@ VIEWS.settings = {
     K.ui.feeDraft = feeCopy(s.momoFeeTables);
     K.ui.storeDraft = (s.vendors || []).slice(); K.ui.uomDraft = KC.unitsOf(s).map((u) => ({ name: u.name, eq: u.eq ?? '', of: u.of || '' })); K.ui.agDraft = (s.shopAgencies || []).slice(); K.ui.catDraft = catDraftFrom(s.categories); K.ui.catOpen = K.ui.catOpen || {}; K.ui.catRen = null;
     if (!can('settings')) return '<div class="card pad2 mb"><h2 class="mb">Downloads</h2><div class="row wrap"><button class="btn" data-a="backupXlsx">' + ic('dl') + 'All data as Excel</button><button class="btn" data-a="backupJson">' + ic('dl') + 'Full backup</button></div></div>';
-    const cats = s.categories || KC.CATEGORIES; const subN = Object.values(cats).reduce((a, v) => a + v.length, 0);
+    const cats = stockCats(); const subN = Object.values(cats).reduce((a, v) => a + v.length, 0);
     const secs = setSections().filter(([k]) => ((k !== 'account' && k !== 'approvals') || K.info.mode === 'saas') && !(isStore() && ST_SET_HIDE.includes(k)));
     const nav = '<nav class="set-nav" aria-label="Settings sections">' + secs.map(([k, l, i]) => '<button type="button" data-a="setGo" data-v="' + k + '" class="' + (k === 'business' ? 'on' : '') + '">' + ic(i, 'sm') + '<span>' + l + '</span></button>').join('') + '</nav>';
     const form = '<div id="setForm">' +
@@ -793,7 +793,7 @@ function feeDraftForSave() {
 /* ---------- settings: stores (chips) and categories (list editor) ---------- */
 // Working copies, refreshed each time Settings is drawn. Saved with the Settings "Save" button.
 // Each category / subcategory remembers its original name so renames can move the items that use it.
-function catDraftFrom(cats) { return Object.entries(cats || KC.CATEGORIES).map(([name, subs]) => ({ name, orig: name, subs: (subs || []).map((x) => ({ name: x, orig: x })) })); }
+function catDraftFrom(cats) { return Object.entries(cats || defaultCats()).map(([name, subs]) => ({ name, orig: name, subs: (subs || []).map((x) => ({ name: x, orig: x })) })); }
 const catUse = (cat) => K.raw.products.filter((p) => !p.archived && (p.category || 'Other') === cat).length;
 const subUse = (cat, sub) => K.raw.products.filter((p) => !p.archived && (p.category || 'Other') === cat && (p.subcategory || '') === sub).length;
 const sameName = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
@@ -932,7 +932,7 @@ A.subDel = (el) => {
 A.catSort = () => { K.ui.catDraft.sort((a, b) => a.name.localeCompare(b.name)); K.ui.catDraft.forEach((c) => c.subs.sort((a, b) => a.name.localeCompare(b.name))); setDirty(); catRedraw(); toast('Sorted A–Z'); };
 A.catSuggest = () => {
   let nc = 0, ns = 0;
-  Object.entries(KC.CATEGORIES).forEach(([name, subs]) => {
+  Object.entries(defaultCats()).forEach(([name, subs]) => {
     // a category you renamed from a suggested one counts as already there
     let c = K.ui.catDraft.find((x) => sameName(x.name, name) || (x.orig && sameName(x.orig, name)));
     if (!c) { c = { name, orig: '', subs: [] }; K.ui.catDraft.push(c); nc++; }

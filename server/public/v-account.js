@@ -97,10 +97,10 @@ A.logoutAsk = async () => {
  * Switching reloads the app in the other business; unsent offline changes must be uploaded first. */
 const bizList = () => (K.info && K.info.businesses) || [];
 const bizCan = () => K.info && K.info.mode === 'saas' && !K.info.supportView && (bizList().length > 1 || !!K.info.canAddBusiness);
-const edTag = (ed) => '<span class="biz-ed biz-' + esc(ed) + '">' + esc(KC.editionOf(ed).short) + '</span>';
+const edTag = (ed, vt) => '<span class="biz-ed biz-' + esc(ed) + '">' + esc(KC.editionShort(ed, vt)) + '</span>';
 function bizRows(cls, role) {
   return bizList().map((b) => '<button type="button" class="' + cls + ' biz-row' + (b.current ? ' on' : '') + '"' + (role ? ' role="' + role + '" tabindex="-1"' : '') + ' data-a="bizSwitch" data-id="' + esc(b.id) + '"' + (b.current ? ' aria-current="true"' : '') + '>' +
-    '<span class="biz-av">' + esc(initials(b.name).slice(0, 2)) + '</span><span class="grow" style="min-width:0"><span class="biz-n ellipsis">' + esc(b.name) + '</span>' + edTag(b.edition) + '</span>' + (b.current ? ic('check', 'sm') : '') + '</button>').join('') +
+    '<span class="biz-av">' + esc(initials(b.name).slice(0, 2)) + '</span><span class="grow" style="min-width:0"><span class="biz-n ellipsis">' + esc(b.name) + '</span>' + edTag(b.edition, b.current ? S().venueType : b.venueType) + '</span>' + (b.current ? ic('check', 'sm') : '') + '</button>').join('') +
     (K.info.canAddBusiness ? '<button type="button" class="' + cls + ' biz-add"' + (role ? ' role="' + role + '" tabindex="-1"' : '') + ' data-a="bizAdd">' + ic('plus') + '<span class="grow">Add a business</span></button>' : '');
 }
 A.bizSheet = () => { closePMenu(); openSheet({ title: 'Your businesses', body: '<div class="card list biz-list">' + bizRows('li') + '</div><p class="hint mt">One sign-in for all of them. Each business has its own stock, sales, team and plan.</p>' }); };
@@ -539,7 +539,7 @@ VIEWS.plans = {
     if (planGate()) return planOnboard(b);
     const line = s.status === 'trialing' ? (s.planId ? 'You are on a free trial of ' + esc(s.planName) + (left !== null ? ' — ' + left + ' day' + (left === 1 ? '' : 's') + ' left' : '') + '. Choose a paid plan any time.' : 'Welcome to Aahsso! Pick the plan that fits your business. Free plans start a ' + (b.trialDays || 5) + '-day free trial — no payment needed.')
       : s.status === 'active' ? 'You are on ' + esc(s.planName || 'a paid plan') + '. Compare plans or switch below.' : 'Your subscription has ended. Choose a plan to keep recording — your data is safe.';
-    return '<div class="plans-head"><span class="ed-chip">' + esc(KC.editionOf(b.edition || (K.info && K.info.edition)).label) + '</span><h1>Choose your plan</h1><p>' + line + '</p></div>' + planTable(b) +
+    return '<div class="plans-head"><span class="ed-chip">' + esc(KC.editionLabel(b.edition || (K.info && K.info.edition), S().venueType)) + '</span><h1>Choose your plan</h1><p>' + line + '</p></div>' + planTable(b) +
       '<p class="hint plans-foot">Prices in ' + esc((b.plans[0] || {}).currency === 'XAF' || !(b.plans[0] || {}).currency ? 'FCFA' : b.plans[0].currency) + '. You can change plan later in <a href="#billing">Billing & subscription</a>. ' + (s.status === 'trialing' && !s.planId ? '<a href="#home">Decide later</a>' : '') + '</p>';
   },
 };
@@ -558,7 +558,7 @@ function planOnboard(b) {
   const waiting = open.map((i) => { const p = pend(i); return '<div class="card pad2 mb pg-inv"><div class="row between wrap gap6"><div><div class="hint">' + esc(i.plan_name || 'Your plan') + ' · ' + (i.cycle === 'yearly' ? 'yearly' : 'monthly') + '</div><b class="pg-amt">' + money0(i.amount, i.currency) + '</b>' +
     '<div class="small muted">' + (p ? (p.status === 'processing' ? 'Payment in progress — approve it on your phone.' : 'We are checking your payment. Aahsso opens as soon as it is confirmed.') : 'Pay to start your plan. Mobile money starts it straight away.') + '</div></div>' +
     '<div class="row gap6">' + (i.created_by === 'owner' && !p ? '<button class="btn sm ghost" data-a="billCancel" data-id="' + i.id + '">Change plan</button>' : '') + '<button class="btn pri" data-a="payOpen" data-id="' + i.id + '">' + ic('wallet', 'sm') + (p ? 'View payment' : 'Pay now') + '</button></div></div></div>'; }).join('');
-  return '<div class="plans-head pg-head"><span class="ed-chip">' + esc(KC.editionOf(b.edition || (K.info && K.info.edition)).label) + '</span><h1>' + (open.length ? 'Complete your payment' : 'Choose your plan') + '</h1>' +
+  return '<div class="plans-head pg-head"><span class="ed-chip">' + esc(KC.editionLabel(b.edition || (K.info && K.info.edition), S().venueType)) + '</span><h1>' + (open.length ? 'Complete your payment' : 'Choose your plan') + '</h1>' +
     (open.length ? '<p>Your plan starts as soon as the payment is received.</p>' : '') + steps + '</div>' +
     waiting + (open.length ? '<h2 class="mt2 mb">Or choose another plan</h2>' : '') + planTable(b) +
     '<p class="hint plans-foot">Prices in ' + esc(curTxt) + '. <button type="button" class="btn sm ghost" data-a="logoutAsk">' + ic('logout', 'sm') + 'Log out</button></p>';

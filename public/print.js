@@ -19,7 +19,7 @@ const Printer = (() => {
   const cols = (paper) => ((paper || prefs().paper) === 58 ? 32 : 48); // characters per line on the roll (Bluetooth)
   /** the business's receipt design, with defaults */
   const design = (st) => Object.assign({ logo: true, header: '', niu: '', rccm: '', whatsapp: '', web: '', showStaff: true, showCustomer: true, showTxn: true, qr: 'none', qrUrl: '', qrText: '', follow: true }, (st || S()).receipt || {});
-  const product = () => KC.editionOf(K.info && K.info.edition).label; // "Aahsso Bar & Resto", "Aahsso Store"…
+  const product = () => KC.editionLabel(K.info && K.info.edition, (K.raw && K.raw.settings || {}).venueType); // "Aahsso Bar & Resto", "Aahsso Store"…
   function qrLink(d, st) {
     st = st || S();
     if (d.qr === 'menu' && typeof menuLink === 'function' && (S().menuSlug || S().menuKey)) return menuLink();

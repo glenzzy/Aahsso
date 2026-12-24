@@ -808,7 +808,7 @@ function combineLines(src) {
 }
 /** categories (and subcategories) from the sheet that the business does not have yet: added to its list */
 function puAddCats(lines) {
-  const cur = S().categories || KC.CATEGORIES; const base = JSON.parse(JSON.stringify(cur)); const added = [];
+  const cur = stockCats(); const base = JSON.parse(JSON.stringify(cur)); const added = [];
   const findCi = (list, v) => list.find((x) => x.toLowerCase() === v.toLowerCase());
   lines.forEach((l) => {
     let c = String(l.category || '').trim(); if (!c) return;

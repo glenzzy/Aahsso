@@ -1,7 +1,7 @@
 /* Aahsso — Stock, products, pricing, labels, purchases, containers */
 
-const catOpts = () => Object.keys(S().categories || KC.CATEGORIES);
-const subOpts = (cat) => ((S().categories || KC.CATEGORIES)[cat] || []);
+const catOpts = () => Object.keys(stockCats());
+const subOpts = (cat) => (stockCats()[cat] || []);
 const lotStageBadge = (l) => { const x = K.C.lotX[l.id]; if (!x) return ''; return x.stage === 'warehouse' ? '<span class="badge ok">Warehouse</span>' : x.stage === 'transit' ? '<span class="badge info">' + esc((KC.SHIP_STATUSES.find((s) => s[0] === (byId('shipments', l.shipmentId) || {}).status) || [0, 'In transit'])[1]) + '</span>' : '<span class="badge acc">Waiting to ship</span>'; };
 const shipName = (id) => { const s = id && byId('shipments', id); return s ? (s.name || s.containerNo || 'Container') : '—'; };
 

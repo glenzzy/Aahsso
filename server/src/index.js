@@ -100,7 +100,7 @@ function startSettings(edition, venueType) {
   if (edition === 'store') return { mainLocationName: KC.editionOf('store').loc.main };
   if (edition !== 'resto') return {};
   const vt = KC.VENUE_TYPES.some(([k]) => k === venueType) ? venueType : 'both';
-  return { mainLocationName: KC.editionOf('resto').loc.main, venueType: vt, menuCats: KC.MENU_CATS[vt].slice(), menuKey: crypto.randomBytes(6).toString('hex'), qrOn: true };
+  return { mainLocationName: KC.editionOf('resto').loc.main, venueType: vt, ...(vt === 'bar' ? { categories: KC.BAR_CATEGORIES } : {}), menuCats: KC.MENU_CATS[vt].slice(), menuKey: crypto.randomBytes(6).toString('hex'), qrOn: true };
 }
 /* ---------- Aahsso Bar & Resto: order numbers — per business, from 001; drinks (bar) and food (kitchen) count separately ---------- */
 async function orderNos(c, tid, lines) {
@@ -321,8 +321,8 @@ app.get('/api/me', auth, wrap(async (req, res) => {
 const personOf = (u) => u.person_id || u.id;
 async function myBusinesses(u) {
   const pid = personOf(u);
-  return (await q("SELECT u.tenant_id AS id, t.name, t.edition, u.role FROM users u JOIN tenants t ON t.id=u.tenant_id WHERE (u.id=$1 OR u.person_id=$1) AND u.active ORDER BY u.created_at", [pid])).rows
-    .map((b) => ({ id: b.id, name: b.name, edition: KC.editionOf(b.edition).key, label: KC.editionOf(b.edition).label, role: b.role, current: b.id === u.tenant_id }));
+  return (await q("SELECT u.tenant_id AS id, t.name, t.edition, u.role, d.data->>'venueType' AS vt FROM users u JOIN tenants t ON t.id=u.tenant_id LEFT JOIN documents d ON d.tenant_id=t.id AND d.collection='settings' AND d.id='main' WHERE (u.id=$1 OR u.person_id=$1) AND u.active ORDER BY u.created_at", [pid])).rows
+    .map((b) => ({ id: b.id, name: b.name, edition: KC.editionOf(b.edition).key, venueType: b.vt || undefined, label: KC.editionLabel(b.edition, b.vt), role: b.role, current: b.id === u.tenant_id }));
 }
 /** May this person add one more business of each kind? The plans of the businesses of that kind decide
  *  (Stores on an Aahsso Store plan, Warehouses on a Brocan plan; the most generous one counts; empty = no limit).
