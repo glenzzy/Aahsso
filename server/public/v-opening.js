@@ -147,7 +147,7 @@ function openingWizard(mode) {
   const STEP = {
     places: () => {
       const locked = homeLocked(); const curs = KC.CURRENCIES.map((c) => [c[0], c[0] === 'XAF' ? 'FCFA' : c[0] + ' — ' + c[2]]);
-      return H('Where do you work?', 'Every shop, warehouse or branch. Goods and money are kept apart for each one, under the person in charge.') + list('places') +
+      return H('Business location', 'Every shop, warehouse or branch. Goods and money are kept apart for each one, under the person in charge.') + list('places') +
         '<div class="wz-adds">' + (canBranches() ? addBtn('places', 'Shop', ' data-type="Shop"') + addBtn('places', 'Warehouse', ' data-type="Warehouse"') : '<span class="tiny muted">One place on your plan' + infoTip(has('branches') ? 'Your plan allows ' + planMax('maxLocations') + ' places. Upgrade for more.' : 'Branches are not on your plan. Upgrade to add more shops or warehouses.') + '</span>') + '</div>' +
         (importer() && mode !== 'new' ? H('Where you buy', 'Goods you buy abroad wait there until they are shipped. They show as “bought, not shipped” in that country.') + '<div class="wzg">' + F_('c6', 'Country', '<select class="inp" data-p="buyCountry">' + countryOpts(W.buyCountry) + '</select>') + '</div>' : '') +
         H('Currencies', 'Totals are in the main currency and also shown in the second one. The main currency locks once something is recorded, because every amount is saved in it.') +

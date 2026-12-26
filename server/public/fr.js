@@ -9013,4 +9013,5 @@ i18nStart({"% / year":"% / an",
 "Areas and tables, and print their QR codes":"Zones et tables, et imprimez leurs QR codes",
 "The drinks and food in stock":"Les boissons et la nourriture en stock",
 "Start this step":"Commencer cette étape",
+"Business location":"Emplacement de l’entreprise",
 });
