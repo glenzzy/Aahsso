@@ -1933,7 +1933,7 @@
     AB.rows.forEach((a) => {
       if (!(a.used || Math.abs(a.bal) > 0.005) || Math.abs(a.bal) < 0.005) return;
       const loc = accLoc(a); const p = loc && byP[loc];
-      const r = p ? idx[loc] : row('co:' + (a.country || home), 'Company', 'company', a.country || home);
+      const r = p ? idx[loc] : row('co:' + (a.country || home), 'Head Office', 'company', a.country || home);
       const k = a.kind === 'mobile' ? 'mobile' : a.kind === 'bank' ? 'bank' : 'cash';
       r[k][a.currency] = (r[k][a.currency] || 0) + a.bal; r.money += a.value;
     });

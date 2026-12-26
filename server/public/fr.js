@@ -8998,4 +8998,8 @@ i18nStart({"% / year":"% / an",
 "Start with your accounts and your capital, then your goods move in four steps. Aahsso follows each one, so you always know where your stock and your money are.":"Commencez par vos comptes et votre capital, puis vos marchandises avancent en quatre étapes. Aahsso suit chacune, pour que vous sachiez toujours où sont votre stock et votre argent.",
 "Your shop step by step: your accounts and capital, then buy, keep your stock right, sell. Aahsso keeps the numbers, so you always know what you have and what you made.":"Votre boutique étape par étape : vos comptes et votre capital, puis achetez, tenez votre stock à jour, vendez. Aahsso tient les chiffres, pour que vous sachiez toujours ce que vous avez et ce que vous avez gagné.",
 "Your bar or restaurant step by step: your accounts and capital, then the menu, the tables, the orders, the bill. Aahsso keeps the stock and the money right.":"Votre bar ou restaurant étape par étape : vos comptes et votre capital, puis le menu, les tables, les commandes, l’addition. Aahsso tient le stock et l’argent à jour.",
+"Head Office":"Siège",
+"Head Office (not one place)":"Siège (pas un lieu précis)",
+"A shop’s own till and wallets: they show in its daily cash handover, and its sales are paid into them. A bank or money abroad usually belongs to the Head Office.":"La caisse et les portefeuilles propres à une boutique : ils apparaissent dans sa remise de caisse du jour, et ses ventes y sont payées. Une banque ou de l’argent à l’étranger appartient en général au siège.",
+"Head Office, {0}":"Siège, {0}",
 });
