@@ -11,7 +11,7 @@ if (!IP.box) IP.box = '<path d="M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8M12 13v8"
 if (!IP.tool) IP.tool = '<path d="M14 6a4 4 0 0 0 5 5l-9 9a2 2 0 0 1-3-3l9-9a4 4 0 0 0-2-2z"/>';
 if (!IP.user) IP.user = '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/>';
 
-const PLACE_TYPES = ['Shop', 'Warehouse', 'Market stall', 'Depot', 'Office'];
+const PLACE_TYPES = ['Shop', 'Online', 'Warehouse', 'Market stall', 'Depot', 'Office'];
 const PACKS = [['Carton', 'Cartons'], ['Box', 'Boxes'], ['Bag', 'Bags'], ['Crate', 'Crates'], ['Pack', 'Packs'], ['Bale', 'Bales'], ['Dozen', 'Dozens'], ['Sack', 'Sacks'], ['Drum', 'Drums']];
 const packPl = (k, n) => { const r = PACKS.find((x) => x[0] === k) || [k, k + 's']; return n === 1 ? r[0] : r[1]; };
 /** anything recorded already: the main currency can no longer change (every saved amount is in it) */
@@ -98,7 +98,7 @@ function openingWizard(mode) {
   const amtCur = (k, i, x, label, cls, amtKey) => F_(cls, label, '<div class="wz-ac">' + inpW(k + '.' + i + '.' + (amtKey || 'amount'), x[amtKey || 'amount'], 'inputmode="decimal" placeholder="0"') + selW(k + '.' + i + '.cur', curList(x.cur), x.cur, 'aria-label="Currency"') + '</div>');
   const eqHome = (v, c) => (c !== base() && num(v) ? '≈ ' + F(toHome(v, c)) : W.second && c === base() && num(v) && rateOf(W.second) ? '≈ ' + money(num(v) / rateOf(W.second), W.second) : '');
   const placeOpts = () => W.places.map((p) => [p.id, p.name || pname(p.id)]).concat(importer() && mode !== 'new' ? [['abroad', 'Bought abroad, not shipped (' + countryName(W.buyCountry) + ')']] : []);
-  const typeIc = (t) => (/warehouse|depot/i.test(t) ? 'home' : 'store');
+  const typeIc = (t) => (/online/i.test(t) ? 'globe' : /warehouse|depot/i.test(t) ? 'home' : 'store');
   /** one line per item: what it is, its amount, and Edit (only one open at a time) */
   const HEAD = {
     places: (p) => [p.name || (p.main ? locW().main : 'New place'), [p.type, countryName(p.country), p.manager].filter(Boolean).join(' · '), '', '', typeIc(p.type)],
