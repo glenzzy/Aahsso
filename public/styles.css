@@ -3781,3 +3781,5 @@ tr.dc-on td{background:var(--accentSoft)}
   .dc-close .dc-cnt-r>:nth-child(4){grid-column:1/-1;text-align:right}
   .dc-close-f .btn{width:100%}
 }
+.mv-early{color:var(--warn);font-weight:600}
+.right.mv-off .money{text-decoration:line-through;color:var(--ink3,#9aa)}

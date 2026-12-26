@@ -850,6 +850,9 @@ test('money: rates by date, accounts and moves are checked', () => {
   assert.equal(KC.moveCheck({ date: '2026-12-01', fromId: 'cash', toId: 'us', sent: 600000 }, list), 'Enter the amount that arrived in US bank');
   assert.equal(KC.moveCheck({ date: '2026-12-01', fromId: 'cash', toId: 'cash', sent: 1 }, list), 'Choose two different accounts');
   assert.equal(KC.moveCheck({ date: '2026-12-01', fromId: 'cash', toId: 'us', sent: 600000, received: 1000 }, list), '');
+  assert.match(KC.moveCheck({ date: '2026-12-01', fromId: 'cash', toId: 'us', sent: 600000, received: 1000 }, list, '2026-12-05'), /starting position is on 2026-12-05/, 'before the start it would count for nothing');
+  assert.equal(KC.moveCheck({ date: '2026-12-05', fromId: 'cash', toId: 'us', sent: 600000, received: 1000 }, list, '2026-12-05'), '');
+  assert.equal(KC.mainPlaceName({ businessName: 'Brocan' }), 'Brocan'); assert.equal(KC.mainPlaceName({ businessName: 'Brocan', mainLocationName: 'Main store' }), 'Brocan'); assert.equal(KC.mainPlaceName({ businessName: 'Brocan', mainLocationName: 'Akwa shop' }), 'Akwa shop');
 });
 test('money: one-currency businesses are unchanged — older starting capital and payment methods', () => {
   const raw = { settings: {}, capital: [{ id: 'opening', type: 'opening', date: '2026-01-01', cash: 100000, banks: [{ name: 'UBA', amount: 50000 }], wallets: [{ name: 'MTN MoMo 677', amount: 20000 }] }],

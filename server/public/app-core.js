@@ -173,7 +173,7 @@ function resolveAccessInner() {
   K.member = m; K.perms = KC.permsWithFeatures(base, F); featureClasses();
 }
 function resolveAccess() { resolveAccessInner(); if (K.member && K.info.mode === 'saas' && K.info.user.locationId) K.member = Object.assign({}, K.member, { locationId: K.info.user.locationId }); fixLoc(); }
-const allLocs = () => [{ id: 'main', name: S().mainLocationName || locW().main }].concat(K.raw.locations.filter((l) => !l.archived).sort((a, b) => (a.name || '').localeCompare(b.name || '')));
+const allLocs = () => [{ id: 'main', name: KC.mainPlaceName(S()) }].concat(K.raw.locations.filter((l) => !l.archived).sort((a, b) => (a.name || '').localeCompare(b.name || '')));
 const locName = (id) => (allLocs().find((l) => l.id === (id || 'main')) || { name: locW().main }).name;
 const myLocs = () => can('allLocations') ? allLocs() : allLocs().filter((l) => l.id === ((K.member && K.member.locationId) || 'main'));
 function fixLoc() { const ok = myLocs(); if (!ok.find((l) => l.id === K.loc)) K.loc = (ok[0] || { id: 'main' }).id; try { localStorage.setItem('aahsso-loc', K.loc); } catch (e) { } }

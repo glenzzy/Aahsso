@@ -164,14 +164,17 @@ function finAccounts() {
   if (hidden.length) h += '<p class="tiny muted mt">Hidden: ' + hidden.map((r) => '<a href="#" data-a="accOpen" data-id="' + esc(r.id) + '">' + esc(r.name) + '</a>').join(', ') + '</p>';
   // money moved between accounts
   const mv = K.raw.moves.filter((m) => !m.deleted).sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.at || '').localeCompare(String(a.at || ''))).slice(0, 40);
+  const since = ab.since; const early = since ? K.raw.moves.filter((m) => !m.deleted && String(m.date || '') < since) : [];
+  if (early.length) h += '<div class="alert warn mt">' + ic('alert', 'sm') + '<div>' + early.length + (early.length === 1 ? ' move is' : ' moves are') + ' dated before your starting position (' + esc(fmtDate(since)) + ') and not counted in the balances. Open ' + (early.length === 1 ? 'it' : 'each one') + ' and change the date' + (can('capital') ? ', or <a href="#" data-a="capOpening">move the starting position earlier</a>' : '') + '.</div></div>';
   if (mv.length) h += '<div class="mt2 mb">' + tipHead('Money moved between accounts', 'Sending money abroad, buying dollars, banking the till. Not income, not a cost: only the charges are. The rate you got is kept.') + '</div><div class="card list">' + mv.map(moveRow).join('') + '</div>';
   return h;
 }
+const mvEarly = (m) => { const s = KC.openingMoney(K.raw, S()).date; return !!s && String(m.date || '') < s; };
 function moveRow(m) {
   const from = accGet(m.fromId) || { name: '?', currency: baseCode() }, to = accGet(m.toId) || { name: '?', currency: baseCode() };
   const got = from.currency === to.currency ? num(m.sent) : num(m.received); const rt = moveRate(from.currency, num(m.sent), to.currency, got);
-  return '<div class="li"' + (canMove() ? ' data-a="mvEdit" data-id="' + esc(m.id) + '"' : ' style="cursor:default"') + '><div class="av ink">' + ic('swap', 'sm') + '</div><div class="grow" style="min-width:0"><div class="t ellipsis">' + esc(from.name) + ' → ' + esc(to.name) + '</div><div class="tiny muted">' + fmtDate(m.date) + (rt ? ' · ' + rt.text : '') + (num(m.fee) ? ' · charges ' + money(num(m.fee), from.currency) : '') + (m.note ? ' · ' + esc(m.note) : '') + (m.ref ? ' · ' + esc(m.ref) : '') + '</div></div>' +
-    '<div class="right"><div class="b money">−' + money(num(m.sent), from.currency) + '</div>' + (from.currency !== to.currency ? '<div class="tiny muted money">+' + money(got, to.currency) + '</div>' : '') + '</div></div>';
+  return '<div class="li"' + (canMove() ? ' data-a="mvEdit" data-id="' + esc(m.id) + '"' : ' style="cursor:default"') + '><div class="av ink">' + ic('swap', 'sm') + '</div><div class="grow" style="min-width:0"><div class="t ellipsis">' + esc(from.name) + ' → ' + esc(to.name) + '</div><div class="tiny muted">' + fmtDate(m.date) + (mvEarly(m) ? ' · <span class="mv-early">before the starting position · not counted</span>' : '') + (rt ? ' · ' + rt.text : '') + (num(m.fee) ? ' · charges ' + money(num(m.fee), from.currency) : '') + (m.note ? ' · ' + esc(m.note) : '') + (m.ref ? ' · ' + esc(m.ref) : '') + '</div></div>' +
+    '<div class="right' + (mvEarly(m) ? ' mv-off' : '') + '"><div class="b money">−' + money(num(m.sent), from.currency) + '</div>' + (from.currency !== to.currency ? '<div class="tiny muted money">+' + money(got, to.currency) + '</div>' : '') + '</div></div>';
 }
 /** the rate a move got, as "1 USD = 620 FCFA" (the home currency, or the bigger number, on the right) */
 function moveRate(cf, sent, ct, got) {
@@ -222,7 +225,7 @@ function moveForm(id, fromId) {
     const doc = Object.assign({}, m0 || { at: now }, { id: id || uid('mv_'), date: v.date || todayStr(), fromId: v.fromId, toId: v.toId, sent: Math.round(num(v.sent) * 100) / 100, fee: Math.round(Math.max(0, num(v.fee)) * 100) / 100, ref: String(v.ref || '').trim(), note: String(v.note || '').trim() });
     if (a && b && a.currency !== b.currency) doc.received = Math.round(num(v.received) * 100) / 100; else delete doc.received;
     if (a && b && isFx(a.currency) && isFx(b.currency)) doc.rate = rateNow(a.currency, doc.date); else delete doc.rate;
-    const bad = KC.moveCheck(doc, accAll()); if (bad) return toast(bad, true);
+    const bad = KC.moveCheck(doc, accAll(), KC.openingMoney(K.raw, S()).date); if (bad) return toast(bad, true);
     if (!(await save('moves', doc))) return;
     if (!serverSide()) await moveFeeLocal(doc, a, b);
     closeSheet(); render(true); toast('Saved · ' + a.name + ' → ' + b.name);

@@ -296,7 +296,7 @@ const dcLoc = () => { const ps = dcPlaces(); const v = K.ui.dcLoc !== undefined 
 const dcAccLabel = (a) => '<span class="fin-acc"><i class="' + finAccCls(a.k, a.row) + '"></i>' + esc(a.k) + '</span>';
 function finDayCash() {
   const d = K.ui.dcDate || todayStr(); const c = dayCash(d, dcLoc()); const ps = dcPlaces(); const place = dcClosePlace(c.loc); const st = dcStatus(d, place);
-  const placeName = place ? (placeGet(place) || {}).name || S().mainLocationName || 'Main location' : '';
+  const placeName = place ? (placeGet(place) || {}).name || KC.mainPlaceName(S()) : '';
   let h = '<div class="fin-bar">' + (ps.length ? '<select class="inp dc-loc" data-c="dcLoc" aria-label="Place">' + (can('allLocations') || !K.loc ? '<option value="">All places</option>' : '') + ps.filter((p) => can('allLocations') || !K.loc || p.id === K.loc).map((p) => '<option value="' + esc(p.id) + '"' + (p.id === c.loc ? ' selected' : '') + '>' + esc(p.name) + '</option>').join('') + '</select>' : '') + '<div class="fin-step"><button class="icon-btn" data-a="dcStep" data-d="-1" aria-label="Previous day">' + ic('chev', 'sm rot180') + '</button><input type="date" class="inp" value="' + d + '" data-c="dcDate" aria-label="Day"><button class="icon-btn" data-a="dcStep" data-d="1" aria-label="Next day"' + (d >= todayStr() ? ' disabled' : '') + '>' + ic('chev', 'sm') + '</button></div>' +
     (place ? dcTag(st.k) : '') + '<span class="grow"></span>' +
     '<button class="btn" data-a="dcCopy">' + ic('copy', 'sm') + 'Copy for WhatsApp</button></div>';
@@ -391,7 +391,7 @@ A.dcClose = async (el) => {
   const by = ((box.querySelector('[name=dcBy]') || {}).value || '').trim();
   const obj = { id: 'cl_' + place + '_' + d, place, date: d, counts: ins.map((i) => ({ accId: i.dataset.acc, counted: num(i.value) })), countedBy: by };
   const bad = KC.closingCheck(obj, null, K.raw, S(), { today: todayStr() }); if (bad) { toast(bad, true); return; }
-  const off = obj.counts.filter((x) => Math.abs(x.diff) >= 0.5); const pn = (placeGet(place) || {}).name || S().mainLocationName || 'Main location';
+  const off = obj.counts.filter((x) => Math.abs(x.diff) >= 0.5); const pn = (placeGet(place) || {}).name || KC.mainPlaceName(S());
   if (!(await confirmBox('Close ' + fmtDate(d) + ' at ' + pn + '? ' + (off.length ? off.map((x) => x.name + ': ' + (x.diff < 0 ? 'short ' : 'over ') + money(Math.abs(x.diff), x.currency)).join(' · ') + ' — booked as cash over or short. ' : 'Every account matches. ') + 'The day is then locked.', 'Close the day'))) return;
   obj.by = K.me.name || ''; obj.byId = K.me.id || ''; obj.at = new Date().toISOString();
   if (await save('closings', obj)) { toast('Day closed'); render(true); }

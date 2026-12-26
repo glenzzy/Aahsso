@@ -896,7 +896,9 @@ app.put('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, res) 
         if (body.phone) body.phone = KC.normPhone(body.phone, body.country) || body.phone;
         if (body.locationId && body.locationId !== 'main') { const lr = await c.query("SELECT 1 FROM documents WHERE tenant_id=$1 AND collection='locations' AND id=$2", [u.tenant_id, String(body.locationId)]); if (!lr.rows.length) return { status: 400, error: 'Choose the place this account belongs to' }; }
       } else {
-        const bad = KC.moveCheck(body, KC.moneyAccounts({ accounts: saved }, S1)); if (bad) return { status: 400, error: bad };
+        const op = (await c.query("SELECT data FROM documents WHERE tenant_id=$1 AND collection='capital' AND id='opening'", [u.tenant_id])).rows[0];
+        const since = op && op.data && op.data.type === 'opening' && !op.data.deleted ? String(op.data.date || '') : '';
+        const bad = KC.moveCheck(body, KC.moneyAccounts({ accounts: saved }, S1), since); if (bad) return { status: 400, error: bad };
         if (!prev) { body.byId = u.id; body.by = u.name; } else { body.byId = prev.data.byId; body.by = prev.data.by; }
         // the charges of a transfer are a cost: kept as an expense paid from the account the money left
         const eid = 'e_mv_' + id; const fee = body.deleted ? 0 : Math.max(0, Number(body.fee) || 0);

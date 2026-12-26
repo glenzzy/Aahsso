@@ -35,7 +35,7 @@ function openingWizard(mode) {
     places: [], accs: [], goods: [], equip: [], owners: [], loans: [], sups: [], custs: [], del: { goods: [], equip: [], sups: [], custs: [] } };
   const base = () => W.home;
   // places, as saved (the main location lives in Settings)
-  W.places = placeList().map((p) => ({ id: p.id, main: !!p.main, name: p.main ? S0.mainLocationName || '' : p.name, type: p.type || (p.main ? S0.mainLocationType || (isStore() ? 'Shop' : 'Warehouse') : 'Shop'), country: p.country, manager: p.manager || '' }));
+  W.places = placeList().map((p) => ({ id: p.id, main: !!p.main, name: p.main ? KC.mainPlaceName(S0) : p.name, type: p.type || (p.main ? S0.mainLocationType || (isStore() ? 'Shop' : 'Warehouse') : 'Shop'), country: p.country, manager: p.manager || '' }));
   // money: every account, with what was in it on the starting date
   const om = KC.openingMoney(K.raw, S0);
   const addAcc = (id, amount) => { if (!accGet(id)) return; const r = W.accs.find((x) => x.id === id); if (r) { if (amount !== '') r.amount = num(r.amount) + num(amount); } else W.accs.push({ id, amount }); };
