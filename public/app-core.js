@@ -779,7 +779,7 @@ const VIEWS = {};
 const kpi = (l, v, s, hero) => '<div class="card kpi' + (hero ? ' hero' : '') + '"><div class="l">' + l + '</div><div class="v money">' + v + '</div>' + (s ? '<div class="s">' + s + '</div>' : '') + '</div>';
 const statusBadge = (st) => ({ paid: '<span class="badge ok">Paid</span>', partial: '<span class="badge warn">Deposit</span>', unpaid: '<span class="badge bad">Unpaid</span>', cancelled: '<span class="badge">Cancelled</span>' }[st] || '');
 const sel = (name, opts, val, extra = '') => '<select class="inp" name="' + name + '" ' + extra + '>' + opts.map((o) => { const [v, l] = Array.isArray(o) ? o : [o, o]; return '<option value="' + esc(v) + '"' + (String(v) === String(val ?? '') ? ' selected' : '') + '>' + esc(l) + '</option>'; }).join('') + '</select>';
-const field = (label, inner, cls = '') => '<label class="f ' + cls + '">' + label + inner + '</label>';
+const field = (label, inner, cls = '') => '<label class="f ' + cls + '">' + (String(label).includes('class="itip"') ? '<span class="f-l">' + label + '</span>' : label) + inner + '</label>'; // label + (i) on one line
 const inp = (name, val, attrs = '') => '<input class="inp" name="' + name + '" value="' + esc(val ?? '') + '" ' + attrs + '>';
 const expiryBadge = (d) => { if (!d) return ''; const n = daysUntil(d); const w = num(S().expiryWarnDays) || 60; return n < 0 ? '<span class="badge bad">Expired ' + fmtDate(d) + '</span>' : n <= 30 ? '<span class="badge bad">Exp. ' + fmtDate(d) + '</span>' : n <= w ? '<span class="badge warn">Exp. ' + fmtDate(d) + '</span>' : '<span class="badge">Exp. ' + fmtDate(d) + '</span>'; };
 

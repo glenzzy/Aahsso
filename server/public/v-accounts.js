@@ -192,17 +192,20 @@ function moveForm(id, fromId) {
   const m = Object.assign({ date: todayStr(), sent: '', received: '', fee: '', ref: '', note: '' }, m0 || {}, { fromId: fromA.id, toId: to0 });
   const sh = openSheet({ title: m0 ? 'Money moved' : 'Move money', body: '<div class="col">' +
     '<div class="grid2 mv-ft">' + field('From' + infoTip('Between your own accounts: sending money to buy abroad, changing francs for dollars, putting the till in the bank. It is not income or a cost; the charges are.'), '<select class="inp" name="fromId">' + accOpts(m.fromId) + '</select>') + field('To', '<select class="inp" name="toId">' + accOpts(m.toId) + '</select>') + '</div>' +
-    '<div class="grid2">' + field('<span id="mvSentL">Amount sent</span>', inp('sent', m.sent, 'inputmode="decimal" placeholder="0" autocomplete="off"')) + '<div id="mvGotBox">' + field('<span id="mvGotL">Amount that arrived</span>', inp('received', m.received, 'inputmode="decimal" placeholder="0" autocomplete="off"')) + '</div></div>' +
-    '<div class="cap-note mv-note" id="mvNote"></div>' +
-    '<div class="grid2">' + field('<span id="mvFeeL">Charges (optional)</span>', inp('fee', m.fee, 'inputmode="decimal" placeholder="0" autocomplete="off"')) + field('Date', inp('date', m.date, 'type="date"')) + '</div>' +
-    '<div class="grid2">' + field('Reference (optional)', inp('ref', m.ref, 'placeholder="e.g. transfer no." autocomplete="off"')) + field('Note (optional)', inp('note', m.note, 'placeholder="e.g. through Ali, money agent" autocomplete="off"')) + '</div></div>',
+    // one grid that flows: with the same currency on both sides, "Amount that arrived" is hidden and Charges moves up beside the amount
+    '<div class="grid2 mv-g"><div>' + field('<span id="mvSentL">Amount sent</span>', inp('sent', m.sent, 'inputmode="decimal" placeholder="0" autocomplete="off"')) + '<div class="mv-bal" id="mvBal"></div></div>' +
+      '<div id="mvGotBox">' + field('<span id="mvGotL">Amount that arrived</span>', inp('received', m.received, 'inputmode="decimal" placeholder="0" autocomplete="off"')) + '</div>' +
+      '<div class="cap-note mv-note" id="mvNote"></div>' +
+      field('<span id="mvFeeL">Charges (optional)</span>', inp('fee', m.fee, 'inputmode="decimal" placeholder="0" autocomplete="off"')) + field('Date', inp('date', m.date, 'type="date"')) +
+      field('Reference (optional)', inp('ref', m.ref, 'placeholder="e.g. transfer no." autocomplete="off"')) + field('Note (optional)', inp('note', m.note, 'placeholder="e.g. through Ali, money agent" autocomplete="off"'), 'mv-nf') + '</div></div>',
     foot: (m0 ? '<button class="btn danger" id="mvDel">' + ic('trash', 'sm') + '</button>' : '') + '<button class="btn grow" data-a="sheetClose">Cancel</button><button class="btn pri grow" id="mvSave">' + ic('check') + 'Save</button>' });
   const upd = () => {
     const v = formVals(sh); const a = accGet(v.fromId), b = accGet(v.toId); if (!a || !b) return; const same = a.currency === b.currency;
     $('#mvSentL', sh).textContent = 'Amount sent (' + curShortName(a.currency) + ')'; $('#mvGotL', sh).textContent = 'Amount that arrived (' + curShortName(b.currency) + ')'; $('#mvFeeL', sh).textContent = 'Charges (' + curShortName(a.currency) + ', optional)';
-    $('#mvGotBox', sh).classList.toggle('hide', same);
+    $('#mvGotBox', sh).classList.toggle('hide', same); $('.mv-g', sh).classList.toggle('mv-same', same); // one field less: the note takes the whole row
     const sent = num(v.sent), got = same ? sent : num(v.received); const parts = [];
-    const ra = accRow(a.id); if (ra) { const left = ra.bal + (m0 && m0.fromId === a.id ? num(m0.sent) + num(m0.fee) : 0); parts.push('<span>' + 'Balance of ' + esc(a.name) + ': ' + money(left, a.currency) + (sent + num(v.fee) > left + 0.005 ? ' · <span class="bad-t">not enough</span>' : '') + '</span>'); }
+    const ra = accRow(a.id); const bal = $('#mvBal', sh);
+    if (ra) { const left = ra.bal + (m0 && m0.fromId === a.id ? num(m0.sent) + num(m0.fee) : 0); const short = sent + num(v.fee) > left + 0.005; bal.className = 'mv-bal' + (short ? ' bad' : ''); bal.innerHTML = 'Balance: ' + money(left, a.currency) + (short ? ' · not enough' : ''); } else bal.innerHTML = '';
     if (!same && sent > 0 && got > 0) {
       const rt = moveRate(a.currency, sent, b.currency, got); const mk = rateNow(rt.per, v.date);
       const home = a.currency === base ? sent : b.currency === base ? got : sent * rateNow(a.currency, v.date);
