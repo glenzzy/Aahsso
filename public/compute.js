@@ -440,17 +440,34 @@
   /** Bar & Resto: a kitchen ingredient (bought to cook with) stays in the kitchen — never sold on its own, never on the menu as itself.
    *  From the ingredients list, or marked by hand; `kitchen: false` makes an ingredient sellable again. */
   const kitchenOnly = (p) => !!p && (p.kitchen === false ? false : !!(p.kitchen || p.ingredient));
+  /** An item's photos, the cover first (the one lists, the till and the shop card show). Older items: their one photo. */
+  const MAX_PHOTOS = 8;
+  const imagesOf = (p) => !p ? [] : [p.image].concat(Array.isArray(p.images) ? p.images : []).filter((x, i, a) => x && typeof x === 'string' && a.indexOf(x) === i).slice(0, MAX_PHOTOS);
+  /** Online orders not yet paid (new, or priced and waiting for the customer) hold their items: still on the shelf,
+   *  but nobody else can buy them. Stock only goes down when the order is paid and becomes a sale; rejecting it frees them.
+   *  Returns { productId: units held }; exceptId leaves one order out (the sale made from it uses its own units). */
+  const ORDER_HOLDS = ['new', 'quoted'];
+  function orderHolds(raw, exceptId) {
+    const h = {};
+    (raw.orders || []).forEach((o) => {
+      if (!o || o.id === exceptId || !ORDER_HOLDS.includes(o.status) || o.saleId) return;
+      ((o.quote && o.quote.lines) || o.lines || []).forEach((l) => { const q = Math.max(0, num(l.qty)); if (l.productId && q) h[l.productId] = (h[l.productId] || 0) + q; });
+    });
+    return h;
+  }
+  /** units of a product anyone may still sell: in a warehouse or store, not for a client's order, not held by an online order */
+  const freeUnits = (C, pid, holds) => { const x = C.prodX[pid]; return x ? Math.max(0, num(x.available) - num((holds || {})[pid])) : 0; };
   function shopCatalog(raw, C) {
     const added = {}; (raw.lots || []).forEach((l) => { const d = String(l.purchaseDate || ''); if (l.productId && d > (added[l.productId] || '')) added[l.productId] = d; }); // newest arrival first
     return (raw.products || []).filter((p) => !p.archived && !p.shopHidden && !kitchenOnly(p)).map((p) => {
       const x = C.prodX[p.id]; if (!x) return null;
-      const available = Math.max(0, num(x.available) - num(x.reserved || 0));
+      const available = Math.max(0, num(x.available) - num(x.held || 0));
       const price = x.promo ? num(x.promo.price) : num(x.priceMax);
       if (available <= 0 || price <= 0) return null;
-      return { id: p.id, name: p.name, category: p.category || 'Other', subcategory: p.subcategory || '', condition: p.condition || 'New', unit: p.unit || '', size: sizeLabel(p) || '', price: Math.round(price), was: x.promo ? Math.round(num(x.priceMax)) : null, image: p.image || '', available, brand: p.brand || '', model: p.model || '', desc: String(p.shopDesc || '').slice(0, 1500), featured: !!p.shopFeatured, added: added[p.id] || '' };
+      return { id: p.id, name: p.name, category: p.category || 'Other', subcategory: p.subcategory || '', condition: p.condition || 'New', unit: p.unit || '', size: sizeLabel(p) || '', price: Math.round(price), was: x.promo ? Math.round(num(x.priceMax)) : null, image: p.image || '', images: imagesOf(p), available, brand: p.brand || '', model: p.model || '', desc: String(p.shopDesc || '').slice(0, 1500), featured: !!p.shopFeatured, added: added[p.id] || '' };
     }).filter(Boolean).sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name));
   }
-  const publicItem = (i) => ({ id: i.id, name: i.name, category: i.category, subcategory: i.subcategory, condition: i.condition, unit: i.unit, size: i.size, price: i.price, was: i.was || null, image: i.image, few: i.available <= 5 ? i.available : null,
+  const publicItem = (i) => ({ id: i.id, name: i.name, category: i.category, subcategory: i.subcategory, condition: i.condition, unit: i.unit, size: i.size, price: i.price, was: i.was || null, image: i.image, images: (i.images || []).slice(0, MAX_PHOTOS), few: i.available <= 5 ? i.available : null,
     brand: i.brand || '', model: i.model || '', desc: i.desc || '', featured: !!i.featured, added: i.added || '' });
   /** Check an order sent from the public shop. Prices come from the catalogue, never from the client. */
   function validateShopOrder(body, catalog) {
@@ -607,7 +624,7 @@
     adjustments.forEach((a) => { const x = lotX[a.lotId]; if (x) { x.adj += num(a.qty); mv(x, a.locationId || x.home, num(a.qty)); } });
     transfers.forEach((tr) => { if (tr.status === 'cancelled') return; const moving = tr.status === 'in_transit'; (tr.lines || []).forEach((ln) => (ln.alloc || []).forEach((a) => { const x = lotX[a.lotId]; if (!x) return; mv(x, tr.from || 'main', -num(a.qty)); if (moving) x.moving = (x.moving || 0) + num(a.qty); else mv(x, tr.to || 'main', num(a.qty)); })); });
 
-    products.forEach((p) => (prodX[p.id] = { moving: 0, byLoc: {}, reserved: 0, reservedLots: [], available: 0, transit: 0, us: 0, costSum: 0, costQty: 0, allSum: 0, allQty: 0, nextExpiry: null, lotIds: [], sold: 0, revenue: 0, cogs: 0, lossX: 0 }));
+    products.forEach((p) => (prodX[p.id] = { held: 0, heldBy: [], moving: 0, byLoc: {}, reserved: 0, reservedLots: [], available: 0, transit: 0, us: 0, costSum: 0, costQty: 0, allSum: 0, allQty: 0, nextExpiry: null, lotIds: [], sold: 0, revenue: 0, cogs: 0, lossX: 0 }));
     lots.forEach((l) => {
       const x = lotX[l.id];
       const phys = x.received - x.out + x.adj;
@@ -637,6 +654,8 @@
       const sx = l.shipmentId && shipX[l.shipmentId];
       if (sx) { sx.unitsSold += x.sold; sx.revenue += x.revenue; sx.cogs += x.cogs; sx.lossX += x.lossX; sx.stockX += Math.max(0, x.available) * x.landedUnit; }
     });
+    // online orders not paid yet: their items are held (still counted in stock, not free to sell)
+    (raw.orders || []).forEach((o) => { if (!o || !ORDER_HOLDS.includes(o.status) || o.saleId) return; ((o.quote && o.quote.lines) || o.lines || []).forEach((l) => { const px = prodX[l.productId]; const q = Math.max(0, num(l.qty)); if (!px || !q) return; px.held += q; px.heldBy.push({ orderId: o.id, no: o.no || '', qty: q }); }); });
     // Bar & Resto: a ticket marked served has left the shelf, even before its bill is paid (paying then records it, never twice)
     Object.entries(servedUnpaid(raw)).forEach(([pid, byLoc]) => {
       const px = prodX[pid]; if (!px) return;
@@ -868,6 +887,16 @@
       const cap = Math.max(0, lotCap(C, l, sale.customerId, sale.locationId || 'main'));
       if (need[id] > cap + 1e-9) problems.push((l.reservedFor && l.reservedFor !== sale.customerId ? 'Lot ' + id + ' is reserved for another customer' : 'Not enough stock for lot ' + id) + ' (need ' + need[id] + ', have ' + cap + ')');
     });
+    // units held by online orders not paid yet can't be sold to someone else (the sale made from an order uses its own)
+    const holds = orderHolds(raw, sale.orderId);
+    if (Object.keys(holds).length) {
+      const byP = {};
+      Object.keys(need).forEach((id) => { const l = C.lotById[id]; if (l && !l.reservedFor && need[id] > 0) byP[l.productId] = (byP[l.productId] || 0) + need[id]; });
+      Object.keys(byP).forEach((pid) => {
+        if (!holds[pid]) return; const free = freeUnits(C, pid, holds);
+        if (byP[pid] > free + 1e-9) { const p = prodBy.get(pid) || {}; const n3 = (v) => String(Math.round(v * 1000) / 1000); problems.push((p.name || 'An item') + ': ' + n3(holds[pid]) + ' reserved for online orders not paid yet · only ' + n3(free) + ' free to sell'); }
+      });
+    }
     return problems;
   }
 
@@ -2326,7 +2355,7 @@
   function creditLimitOf(S, c) { if (!c) return null; const v = c.creditLimit; if (v !== undefined && v !== null && v !== '') return num(v); const d = S.defaultCreditLimit; return d !== undefined && d !== null && d !== '' ? num(d) : null; }
 
   return { ASSET_CATS, ASSET_LIFE, ASSET_STATUSES, ASSET_GONE, DEP_METHODS, assetCost, assetStart, assetLife, assetMethod, assetBookOn, assetValue, assetDepreciation, assetTotals, assetSchedule, assetGone, assetCheck,
-    PACK_NAMES, packsOf, packText, lineQtyText, STD_UOM, DEFAULT_UNITS, unitsOf, isStdUnit, uomKey, uomBase, uomFactor, uomDecimal, uomPlural, uomsOf, sellUnitsOf, uomAutoPrice, LOSS_CAUSES, lossCause, lossCauseOf, lossCheck, ACT_TYPES, describeChange, rolesWith, rateOf, histRate, fxHistWith, ACC_KINDS, COUNTRY_INFO, COUNTRY_CODES, BUILTIN_IDS, homeCountry, buyCountriesOf, countryOfCurrency, currencyFor, walletServices, normPhone, moneyAccounts, accountPicker, methodOfAccount, accountCheck, moveCheck, moveHome, moneyLedger, openingMoney, accountBalances, closingsOf, lockedThrough, overShort, placeAccounts, LOCK_COLS, lockCheck, closingCheck, netWorth, replacementCost, accLoc, placesOf, mainPlaceName, whereIs, HANDLE_SERVICES, readHandle, RETURN_REASONS, TRANSFER_REASONS, CURRENCIES, validateTransfer, isWholesale, autoPrice, priceFloor, collectedBy, billTotals, dueDateOf, lotCap, customerBalance, creditLimitOf, num, roundTo, DEFAULT_SETTINGS, DEFAULT_MOMO_FEE_TABLES, CATEGORIES, SOURCE_TYPES, EXPENSE_STAGES, EXPENSE_PHASES, expenseStage, allocTax, sellingPrices, PROMO_TYPES, promoStatus, promoActive, promoCovers, promoPriceOf, localDay, currencySymbolOf, shipPhase, CONDITIONS, WORKING, DELIVERY_MODES, OUR_DELIVERY, DELIVERY_PAY_WHEN, deliveryRule, handOverBlock, DELIVERY_PAYERS, DELIVERY_STATUSES, deliveryModeLabel, isDelivery, deliveryFeeDue, cleanDelivery, shopCatalog, FEATURES, FEATURE_KEYS, EDITIONS, EDITION_KEYS, editionOf, editionLabel, editionShort, BAR_CATEGORIES, locWord, limitLabel, editionHas, featuresOf, featureOn, anyOn, PERM_FEATURE, permFeatureOn, ROUTE_FEATURE, routeFeatureOn, COLLECTION_FEATURE, HIDDEN_WHEN_OFF, permsWithFeatures, staffIdOf, PAY_TYPES, isWeekKey, weekOf, inPeriod, payEvery, periodOf, LEAVE_TYPES, LEAVE_STATUS, CLOCK, STAFF_DEFAULTS, DEFAULT_SHIFTS, dowOf, shiftsOf, isOvernight, shiftMins, shiftTimes, rotaId, planOf, plannedShift, clockDayFor, staffRules, dayState, clockNext, leaveDates, leavePaid, leaveBalance, leaveOverlaps, staffMonth, payslipDraft, tillMoves, monthDays, datesBetween, shopSlugify, shopSlugError, SHOP_SLUG_RE, publicItem, validateShopOrder, PAY_METHODS, SALE_PAY_METHODS, PURCHASE_PAY_METHODS, newTxnId, EQUITY_ROLES, LENDER_ROLES, CAPITAL_TYPES, CAPITAL_METHODS, loanSchedule, capitalSummary, openingTotals, capitalInterest, capitalCheck, geoDistance, GEO_MIN_RADIUS, clockPlace, clockWhere, mustClock, isClockedIn, stockCapOf, stockShown, orderOuts, serveBlocked, kitchenOnly, CF_SECTIONS, CF_ROWS, cfRow, accountOf, cashLedger, openingCash, cfPeriods, cashFlow, cashPosition, isMobileMoney, momoNetwork, MOMO_USES, momoAccountsFor, calcMomoFee, validatePayment, saleTxnId, billTxnId, paymentFees, SHIP_STATUSES, COST_CATEGORIES, ADJ_REASONS, EXPENSE_CATS, saleTotals, saleTip, SOCIALS, socialLinks, computeAll, allocate, validateSale, lotCostAt, lotCostChanged, stampSaleCosts,
+    PACK_NAMES, packsOf, packText, lineQtyText, STD_UOM, DEFAULT_UNITS, unitsOf, isStdUnit, uomKey, uomBase, uomFactor, uomDecimal, uomPlural, uomsOf, sellUnitsOf, uomAutoPrice, LOSS_CAUSES, lossCause, lossCauseOf, lossCheck, ACT_TYPES, describeChange, rolesWith, rateOf, histRate, fxHistWith, ACC_KINDS, COUNTRY_INFO, COUNTRY_CODES, BUILTIN_IDS, homeCountry, buyCountriesOf, countryOfCurrency, currencyFor, walletServices, normPhone, moneyAccounts, accountPicker, methodOfAccount, accountCheck, moveCheck, moveHome, moneyLedger, openingMoney, accountBalances, closingsOf, lockedThrough, overShort, placeAccounts, LOCK_COLS, lockCheck, closingCheck, netWorth, replacementCost, accLoc, placesOf, mainPlaceName, whereIs, HANDLE_SERVICES, readHandle, RETURN_REASONS, TRANSFER_REASONS, CURRENCIES, validateTransfer, isWholesale, autoPrice, priceFloor, collectedBy, billTotals, dueDateOf, lotCap, customerBalance, creditLimitOf, num, roundTo, DEFAULT_SETTINGS, DEFAULT_MOMO_FEE_TABLES, CATEGORIES, SOURCE_TYPES, EXPENSE_STAGES, EXPENSE_PHASES, expenseStage, allocTax, sellingPrices, PROMO_TYPES, promoStatus, promoActive, promoCovers, promoPriceOf, localDay, currencySymbolOf, shipPhase, CONDITIONS, WORKING, DELIVERY_MODES, OUR_DELIVERY, DELIVERY_PAY_WHEN, deliveryRule, handOverBlock, DELIVERY_PAYERS, DELIVERY_STATUSES, deliveryModeLabel, isDelivery, deliveryFeeDue, cleanDelivery, shopCatalog, FEATURES, FEATURE_KEYS, EDITIONS, EDITION_KEYS, editionOf, editionLabel, editionShort, BAR_CATEGORIES, locWord, limitLabel, editionHas, featuresOf, featureOn, anyOn, PERM_FEATURE, permFeatureOn, ROUTE_FEATURE, routeFeatureOn, COLLECTION_FEATURE, HIDDEN_WHEN_OFF, permsWithFeatures, staffIdOf, PAY_TYPES, isWeekKey, weekOf, inPeriod, payEvery, periodOf, LEAVE_TYPES, LEAVE_STATUS, CLOCK, STAFF_DEFAULTS, DEFAULT_SHIFTS, dowOf, shiftsOf, isOvernight, shiftMins, shiftTimes, rotaId, planOf, plannedShift, clockDayFor, staffRules, dayState, clockNext, leaveDates, leavePaid, leaveBalance, leaveOverlaps, staffMonth, payslipDraft, tillMoves, monthDays, datesBetween, shopSlugify, shopSlugError, SHOP_SLUG_RE, publicItem, validateShopOrder, orderHolds, freeUnits, ORDER_HOLDS, imagesOf, MAX_PHOTOS, PAY_METHODS, SALE_PAY_METHODS, PURCHASE_PAY_METHODS, newTxnId, EQUITY_ROLES, LENDER_ROLES, CAPITAL_TYPES, CAPITAL_METHODS, loanSchedule, capitalSummary, openingTotals, capitalInterest, capitalCheck, geoDistance, GEO_MIN_RADIUS, clockPlace, clockWhere, mustClock, isClockedIn, stockCapOf, stockShown, orderOuts, serveBlocked, kitchenOnly, CF_SECTIONS, CF_ROWS, cfRow, accountOf, cashLedger, openingCash, cfPeriods, cashFlow, cashPosition, isMobileMoney, momoNetwork, MOMO_USES, momoAccountsFor, calcMomoFee, validatePayment, saleTxnId, billTxnId, paymentFees, SHIP_STATUSES, COST_CATEGORIES, ADJ_REASONS, EXPENSE_CATS, saleTotals, saleTip, SOCIALS, socialLinks, computeAll, allocate, validateSale, lotCostAt, lotCostChanged, stampSaleCosts,
     servedUnpaid, tabReturned, stockMovements, MOVE_TYPES, orderNoText, venueClock, recipeShort, isBatch, saleUses, takeawayOf, validateTakeaway, takeawayStage, RESTO_FEATURES, VENUE_TYPES, venueLabel, VENUE_PLANS, venueStations, stationOf, MENU_CATS, DRINK_CATS, hhActive, menuPrice, menuUnits, allocUpTo, allocMenu, tabLines, validateMenuOrder, orderState, loyaltyPoints, RESV_STATUSES, menuKind,
     PERMS, ROLES, permsFor, SELL_UNITS, SIZE_UNITS, convertSize, sizeLabel, saleFacts, groupBy, summarize, inventoryHealth, projections, addDays, daysBetween };
 });

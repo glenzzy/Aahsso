@@ -101,6 +101,21 @@ textarea.sf-in{min-height:70px;resize:vertical}
 .sf-img img{width:100%;height:100%;object-fit:cover;transition:transform .35s}
 .sf-card:hover .sf-img img{transform:scale(1.04)}
 .sf-ini{font:800 34px 'Plus Jakarta Sans',var(--font);color:#b6b2a6}
+.sf-img .sf-alt{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .3s}
+.sf-card:hover .sf-img .sf-alt{opacity:1}
+.sf-pc{position:absolute;right:10px;bottom:10px;display:inline-flex;align-items:center;gap:4px;padding:3px 7px;border-radius:7px;background:rgba(255,255,255,.92);color:var(--ink2);font:600 11.5px var(--font)}
+.sf-pc svg{width:13px;height:13px}
+.sf-pd-media{display:flex;flex-direction:column;background:#f1f0ec;min-width:0}
+.sf-pd-img .sf-gnav{position:absolute;top:50%;transform:translateY(-50%);width:42px;height:42px;border-radius:50%;border:0;background:rgba(255,255,255,.92);box-shadow:0 2px 8px rgba(0,0,0,.15);display:grid;place-items:center;cursor:pointer;color:var(--ink)}
+.sf-pd-img .sf-gnav svg{width:20px;height:20px}
+.sf-pd-img .sf-gnav.l{left:12px}
+.sf-pd-img .sf-gnav.r{right:12px}
+.sf-pd-img .sf-gnav.r svg{transform:scaleX(-1)}
+.sf-gn{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);background:rgba(20,32,46,.75);color:#fff;border-radius:999px;padding:3px 10px;font:600 12px var(--font)}
+.sf-pd-th{display:flex;gap:8px;padding:10px 12px 12px;overflow-x:auto;scrollbar-width:thin}
+.sf-pd-th button{flex:none;width:64px;height:64px;border-radius:10px;border:2px solid transparent;padding:0;overflow:hidden;background:#fff;cursor:pointer;opacity:.75}
+.sf-pd-th button.on{border-color:var(--brand);opacity:1}
+.sf-pd-th img{width:100%;height:100%;object-fit:cover}
 .sf-tags{position:absolute;top:10px;left:10px;display:flex;flex-direction:column;gap:6px;align-items:flex-start}
 .sf-tag{display:inline-block;padding:3px 8px;border-radius:7px;font:700 11.5px var(--font);background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.08)}
 .sf-tag.sale{background:var(--bad);color:#fff}

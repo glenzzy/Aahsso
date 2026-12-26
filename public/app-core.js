@@ -817,7 +817,21 @@ async function storePhoto(file) {
   if (K.store.uploadImage) { try { const id = await K.store.uploadImage(big.blob); if (id) return id; } catch (e) { console.warn('upload failed, using inline photo', e); } }
   return (await resizeImage(file, 260, 0.72)).dataUrl;
 }
-function photoPicker() { if (!has('photos')) { toast('Photos are not included in your plan', true); return Promise.resolve(null); } return snapPhoto(); }
+function photoPicker(opt) { if (!has('photos')) { toast('Photos are not included in your plan', true); return Promise.resolve(null); } return snapPhoto(opt); }
+/** look at an item's photos: one big, the others below (arrows / swipe / keys to move) */
+function photoViewer(refs, at, title) {
+  const L = (refs || []).map(imgSrc).filter(Boolean); if (!L.length) return; let i = Math.max(0, Math.min(L.length - 1, at || 0));
+  const sh = openSheet({ title: title || 'Photos', wide: true, body: '<div class="pv-gal"><div class="pv-big"></div><div class="pv-th"></div></div>' });
+  const draw = () => {
+    $('.pv-big', sh).innerHTML = '<img src="' + esc(L[i]) + '" alt="">' + (L.length > 1 ? '<button type="button" class="pv-nav l" data-pv="-1" aria-label="Previous photo">‹</button><button type="button" class="pv-nav r" data-pv="1" aria-label="Next photo">›</button><span class="pv-n">' + (i + 1) + ' / ' + L.length + '</span>' : '');
+    $('.pv-th', sh).innerHTML = L.length > 1 ? L.map((u, k) => '<button type="button" class="' + (k === i ? 'on' : '') + '" data-pvi="' + k + '" aria-label="Photo ' + (k + 1) + '"><img src="' + esc(u) + '" alt="" loading="lazy"></button>').join('') : '';
+  };
+  sh.addEventListener('click', (e) => { const b = e.target.closest('[data-pv],[data-pvi]'); if (!b) return; i = b.dataset.pvi !== undefined ? +b.dataset.pvi : (i + +b.dataset.pv + L.length) % L.length; draw(); });
+  sh.addEventListener('keydown', (e) => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { i = (i + (e.key === 'ArrowRight' ? 1 : -1) + L.length) % L.length; draw(); } });
+  let x0 = null; sh.addEventListener('touchstart', (e) => { x0 = e.touches[0].clientX; }, { passive: true });
+  sh.addEventListener('touchend', (e) => { if (x0 === null || L.length < 2) return; const d = e.changedTouches[0].clientX - x0; x0 = null; if (Math.abs(d) > 40) { i = (i + (d < 0 ? 1 : -1) + L.length) % L.length; draw(); } });
+  draw();
+}
 
 document.addEventListener('error', (e) => { const t = e.target; if (t && t.tagName === 'IMG' && (t.classList.contains('thumb') || t.closest('.pimg'))) t.style.visibility = 'hidden'; }, true);
 

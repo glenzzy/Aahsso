@@ -6,12 +6,16 @@ function editingExtra() {
   if (s && s.status !== 'cancelled' && (s.locationId || 'main') === K.loc) (s.lines || []).forEach((ln) => { (ln.alloc || []).forEach((a) => (ex[a.lotId] = (ex[a.lotId] || 0) + num(a.qty))); (ln.returns || []).forEach((r) => r.restock && (r.alloc || []).forEach((a) => (ex[a.lotId] = (ex[a.lotId] || 0) - num(a.qty)))); });
   return ex;
 }
+/** units of an item held by online orders not paid yet — except the order this cart comes from */
+const heldOthers = (pid) => { const px = K.C.prodX[pid]; if (!px || !px.held) return 0; return px.heldBy.filter((h) => h.orderId !== K.cart.orderId).reduce((a, h) => a + num(h.qty), 0); };
 function availFor(pid, cust) {
   const px = K.C.prodX[pid]; if (!px) return 0;
   if (cust === undefined) cust = K.cart.customerId;
   const ex = editingExtra(); let n = 0;
-  px.lotIds.forEach((id) => { const l = K.C.lotById[id]; if (!l) return; n += Math.max(0, KC.lotCap(K.C, l, cust, K.loc)) + ((!l.reservedFor || l.reservedFor === cust) ? num(ex[id]) : 0); });
-  return n;
+  let mine = 0, all = 0; // units of client lots for this customer; every free unit, all branches
+  px.lotIds.forEach((id) => { const l = K.C.lotById[id]; if (!l) return; const e = (!l.reservedFor || l.reservedFor === cust) ? num(ex[id]) : 0; const c = Math.max(0, KC.lotCap(K.C, l, cust, K.loc)) + e; n += c; if (l.reservedFor) mine += c; else all += Math.max(0, KC.lotCap(K.C, l, cust, null)) + e; });
+  const held = heldOthers(pid); // online orders not paid yet hold their items: not for this sale
+  return held ? Math.min(n, mine + Math.max(0, all - held)) : n;
 }
 const heldForCart = (pid) => { const c = K.cart.customerId; const px = K.C.prodX[pid]; return !!(c && px && px.lotIds.some((id) => { const l = K.C.lotById[id]; return l && l.reservedFor === c && K.C.lotX[id].clientAvail > 0; })); };
 function creditInfo(cu, extraDue) {
@@ -544,6 +548,7 @@ async function completeSale(v) {
   const lines = [];
   for (const l of K.cart.lines) {
     const alloc = KC.allocate(K.C, K.raw.lots, l.productId, num(l.qty), extra, K.cart.customerId, K.loc);
+    if (alloc && heldOthers(l.productId) && num(l.qty) > availFor(l.productId) + 1e-9) { toast(l.name + ': ' + fmtQ(heldOthers(l.productId)) + ' reserved for online orders not paid yet · only ' + fmtQ(availFor(l.productId)) + ' free to sell', true); return false; }
     if (!alloc) { toast('Not enough stock for ' + l.name + (stockCapped() ? '' : ' (' + availFor(l.productId) + ' left)'), true); return false; }
     const pm = (K.C.prodX[l.productId] || {}).promo;
     lines.push(Object.assign({ productId: l.productId, name: (byId('products', l.productId) || l).name, qty: num(l.qty), unitPrice: num(l.unitPrice), pack: l.pack && l.pack.uom && num(l.pack.size) > 0 ? { name: l.pack.name, size: num(l.pack.size), uom: true } : l.pack && num(l.pack.size) > 1 ? { name: l.pack.name, size: num(l.pack.size) } : undefined, condition: lineCond(l), working: lineWork(l), alloc, returns: [] }, pm && num(l.unitPrice) === pm.price ? { promoId: pm.id, promoName: pm.name } : l.promoId ? { promoId: l.promoId, promoName: l.promoName } : {}));
@@ -1022,8 +1027,9 @@ A.openOrder = (el) => {
     const ours = KC.OUR_DELIVERY.includes(d.mode); const rule = KC.deliveryRule(d);
     setSheetBody(sh, '<div class="row between wrap mb"><div><div class="b" style="font-size:14.5px">' + esc(c.name) + '</div><div class="tiny muted">' + esc(c.phone) + ' · received ' + esc(fmtDT(o.createdAt)) + '</div></div>' + (ORDER_ST[o.status] || '') + '</div>' +
       (o.status !== 'rejected' ? '<ol class="oq-steps">' + steps.map(([l, on], i) => '<li class="' + (on ? 'done' : '') + '"><span>' + (on ? ic('check', 'sm') : i + 1) + '</span>' + l + '</li>').join('') + '</ol>' : '') +
-      '<div class="oq-tw"><table class="oq-t"><thead><tr><th>Item</th><th class="r">Qty</th><th class="r">Shop price</th><th class="r">Your price</th><th class="r">Total</th><th class="r">In stock</th></tr></thead><tbody>' +
-        sh._draft.lines.map((l, i) => { const x = K.C.prodX[l.productId]; const av = x ? x.available : 0; return '<tr data-ql="' + i + '"><td><span class="oq-n">' + esc(l.name) + '</span></td>' +
+      (open ? '<div class="alert info mb">' + ic('lock', 'sm') + ' These items are reserved for this customer: nobody else can buy them. They leave the stock only when the order is paid and becomes a sale. Rejecting the order frees them.</div>' : '') +
+      '<div class="oq-tw"><table class="oq-t"><thead><tr><th>Item</th><th class="r">Qty</th><th class="r">Shop price</th><th class="r">Your price</th><th class="r">Total</th><th class="r">' + (open ? 'Free for this order' : 'In stock') + '</th></tr></thead><tbody>' +
+        sh._draft.lines.map((l, i) => { const av = orderFree(l.productId, o.id); return '<tr data-ql="' + i + '"><td><span class="oq-n">' + esc(l.name) + '</span></td>' +
           '<td class="r">' + (open ? '<input class="inp oq-in" inputmode="numeric" data-qf="qty" value="' + l.qty + '" aria-label="Quantity">' : fmt(l.qty)) + '</td>' +
           '<td class="r faint">' + fmt(l.shopPrice) + '</td>' +
           '<td class="r">' + (open ? '<input class="inp oq-in oq-price" inputmode="numeric" data-qf="unitPrice" value="' + l.unitPrice + '" aria-label="Your price for ' + esc(l.name) + '">' : '<b>' + fmt(l.unitPrice) + '</b>') + '</td>' +
@@ -1058,11 +1064,15 @@ A.openOrder = (el) => {
 };
 function oqSum(dr) { const items = dr.lines.reduce((a, l) => a + num(l.qty) * num(l.unitPrice), 0); const fee = Math.max(0, num(dr.deliveryFee)); return { items, fee, total: items + fee }; }
 function oqTotals(sh) { const t = oqSum(sh._draft); const i = $('#oqItems', sh); if (i) i.textContent = F(t.items); const g = $('#oqTotal', sh); if (g) g.textContent = F(t.total); }
+/** units this order may have: free stock plus what it already holds (other unpaid orders' units excluded) */
+const orderFree = (pid, oid) => { const px = K.C.prodX[pid]; if (!px) return 0; const others = px.heldBy.filter((h) => h.orderId !== oid).reduce((a, h) => a + num(h.qty), 0); return Math.max(0, num(px.available) - others); };
 /** Save our prices on the order (status: priced, waiting for the customer). Returns the saved order or null. */
 async function saveQuote(o, sh, sent) {
   const dr = sh._draft; const lines = dr.lines.filter((l) => num(l.qty) > 0);
   if (!lines.length) { toast('Keep at least one item (or reject the order)', true); return null; }
   if (lines.some((l) => !(num(l.unitPrice) > 0))) { toast('Type a price for every item', true); return null; }
+  const short = lines.find((l) => Math.floor(num(l.qty)) > orderFree(l.productId, o.id) + 1e-9); // the order holds what it asks for: no more than is free
+  if (short) { toast(short.name + ': only ' + fmtQ(orderFree(short.productId, o.id)) + ' free (the rest is sold or held by other orders)', true); return null; }
   const t = oqSum(Object.assign({}, dr, { lines }));
   const quote = { lines: lines.map((l) => ({ productId: l.productId, name: l.name, qty: Math.floor(num(l.qty)), unitPrice: Math.round(num(l.unitPrice)), shopPrice: num(l.shopPrice) })), deliveryFee: KC.OUR_DELIVERY.includes((o.delivery || {}).mode) ? Math.round(t.fee) : 0, note: String(dr.note || '').trim().slice(0, 300), itemsTotal: Math.round(t.items), total: Math.round(t.items + (KC.OUR_DELIVERY.includes((o.delivery || {}).mode) ? t.fee : 0)), by: K.me.name || K.info.userLabel || '', at: new Date().toISOString(), sentAt: sent ? new Date().toISOString() : ((o.quote || {}).sentAt || '') };
   const next = Object.assign({}, o, { quote, status: 'quoted' });

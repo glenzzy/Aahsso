@@ -581,9 +581,11 @@ function refreshLogo() { const row = $('#setLogo'); const s = S(); if (row) row.
 function fullBackup() { const o = { app: 'aahsso', version: 1, exportedAt: new Date().toISOString(), business: S().businessName, data: {} }; COLLECTIONS.forEach((c) => (o.data[c] = c === 'settings' ? [Object.assign({ id: 'main' }, K.raw.settings)] : K.raw[c])); if (K.raw.members.length) o.data.members = K.raw.members; return o; }
 async function embedPhotos(b) {
   // Photos stored as files are copied into the backup so it restores anywhere.
-  const prods = b.data.products.filter((p) => p.image && !String(p.image).startsWith('data:'));
-  for (const p of prods) {
-    try { const r = await fetch(imgSrc(p.image)); const bl = await r.blob(); p.image = await new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(bl); }); } catch (e) { }
+  const inline = async (ref) => { if (!ref || String(ref).startsWith('data:')) return ref; try { const bl = await (await fetch(imgSrc(ref))).blob(); return await new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(bl); }); } catch (e) { return ref; } };
+  for (const p of b.data.products) {
+    const done = {}; // the cover is also in the gallery: copied once
+    if (p.image) p.image = done[p.image] = await inline(p.image);
+    if (Array.isArray(p.images)) for (let i = 0; i < p.images.length; i++) { const r = p.images[i]; p.images[i] = done[r] !== undefined ? done[r] : (done[r] = await inline(r)); }
   }
 }
 A.backupJson = async () => {
@@ -618,7 +620,10 @@ A.restore = async () => {
   let n = 0;
   for (const c of COLLECTIONS.concat(K.info.mode === 'cloud' && can('team') ? ['members'] : [])) for (const d of b.data[c] || []) {
     if (!d || !d.id) continue; const o = Object.assign({}, d);
-    if (c === 'products' && o.image && String(o.image).startsWith('data:') && K.store.uploadImage) { try { const bl = await (await fetch(o.image)).blob(); const ref = await K.store.uploadImage(bl); if (ref) o.image = ref; } catch (e) { } }
+    if (c === 'products' && K.store.uploadImage) { // photos inside the backup become files again (the cover and the gallery, each once)
+      const up = {}; const put = async (r) => { if (!r || !String(r).startsWith('data:')) return r; if (up[r]) return up[r]; try { const bl = await (await fetch(r)).blob(); up[r] = (await K.store.uploadImage(bl)) || r; } catch (e) { up[r] = r; } return up[r]; };
+      if (o.image) o.image = await put(o.image); if (Array.isArray(o.images)) o.images = await Promise.all(o.images.map(put));
+    }
     try { await K.store.put(c, c === 'settings' ? 'main' : o.id, o); } catch (e) { console.warn(e); }
     n++; if (n % 5 === 0) { $('#rsP', sh).textContent = n + ' / ' + total; $('#rsB', sh).style.width = (n / total * 100) + '%'; await new Promise((r) => setTimeout(r, 40)); }
   }

@@ -952,3 +952,31 @@ test('where a business buys: several countries, the first is the main one', () =
   assert.deepEqual(KC.buyCountriesOf({ buyCountry: 'CN' }), ['CN'], 'older businesses: their one country');
   assert.deepEqual(KC.buyCountriesOf({ buyCountry: 'CN', buyCountries: ['CN', 'TR', 'XX', 'TR', 'AE'] }), ['CN', 'TR', 'AE'], 'no unknown or repeated countries');
 });
+test('online orders hold their items until paid: nobody else can buy them, stock only goes down with the sale', () => {
+  const base = { settings: {}, products: [{ id: 'a', name: 'Fan', category: 'Home', priceMax: 10000 }],
+    lots: [{ id: 'l1', productId: 'a', qty: 10, unitCost: 5000, inWarehouse: true, locationId: 'main' }], shipments: [], sales: [], adjustments: [], transfers: [],
+    orders: [{ id: 'o1', no: 'W1', status: 'new', lines: [{ productId: 'a', qty: 7, unitPrice: 10000 }] }] };
+  const C = KC.computeAll(base);
+  assert.equal(C.prodX.a.available, 10, 'still on the shelf');
+  assert.equal(C.prodX.a.held, 7); assert.equal(C.prodX.a.heldBy[0].no, 'W1');
+  assert.equal(KC.shopCatalog(base, C)[0].available, 3, 'the shop shows only what is free');
+  assert.equal(KC.freeUnits(C, 'a', KC.orderHolds(base)), 3);
+  const sale = (qty, extra) => Object.assign({ id: 's1', customerId: '', locationId: 'main', lines: [{ productId: 'a', qty, unitPrice: 10000, alloc: [{ lotId: 'l1', qty }] }] }, extra);
+  assert.deepEqual(KC.validateSale(base, sale(3)), [], 'the free units sell');
+  assert.match(KC.validateSale(base, sale(4)).join(), /reserved for online orders/, 'held units do not');
+  assert.deepEqual(KC.validateSale(base, sale(7, { orderId: 'o1' })), [], 'the sale made from the order uses its own units');
+  // priced with fewer items: the hold follows our quote
+  const quoted = Object.assign({}, base, { orders: [Object.assign({}, base.orders[0], { status: 'quoted', quote: { lines: [{ productId: 'a', qty: 2, unitPrice: 9000 }] } })] });
+  assert.equal(KC.computeAll(quoted).prodX.a.held, 2);
+  // rejected or sold: nothing held
+  ['rejected', 'done'].forEach((st) => { const r = Object.assign({}, base, { orders: [Object.assign({}, base.orders[0], { status: st })] }); assert.equal(KC.computeAll(r).prodX.a.held, 0); assert.deepEqual(KC.validateSale(r, sale(10)), []); });
+  // the shop refuses an order for more than is free
+  assert.match(KC.validateShopOrder({ customer: { name: 'Awa', phone: '677123456' }, items: [{ productId: 'a', qty: 4 }] }, KC.shopCatalog(base, C)).error, /Only 3 left/);
+});
+test('an item\'s photos: the cover first, no repeats, at most 8; older items keep their one photo', () => {
+  assert.deepEqual(KC.imagesOf({ image: 'a' }), ['a']);
+  assert.deepEqual(KC.imagesOf({ image: 'b', images: ['a', 'b', 'c', 'a'] }), ['b', 'a', 'c']);
+  assert.deepEqual(KC.imagesOf({ images: ['x', '', null] }), ['x']);
+  assert.equal(KC.imagesOf({ images: Array.from({ length: 12 }, (_, i) => 'p' + i) }).length, 8);
+  assert.deepEqual(KC.imagesOf(null), []);
+});

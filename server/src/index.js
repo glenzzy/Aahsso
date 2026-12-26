@@ -568,6 +568,10 @@ async function planGuard(c, u, col, body, old) {
   if (col === 'locations' && !old) { const e = off(['branches']); if (e) return e; }
   if (col === 'sales' && body.delivery && body.delivery.mode && body.delivery.mode !== 'pickup' && !(old && old.delivery && old.delivery.mode === body.delivery.mode)) { const e = off(['delivery']); if (e) return e; }
   if (col === 'products' && body.image && body.image !== (old && old.image)) { const e = off(['photos']); if (e) return e; }
+  if (col === 'products' && body.images !== undefined) { // the gallery: a list of photos, a few per item
+    if (!Array.isArray(body.images) || body.images.length > KC.MAX_PHOTOS || body.images.some((r) => typeof r !== 'string' || r.length > 400000)) return { status: 400, error: 'Up to ' + KC.MAX_PHOTOS + ' photos per item' };
+    const was = (old && Array.isArray(old.images)) ? old.images : []; if (body.images.some((r) => !was.includes(r))) { const e = off(['photos']); if (e) return e; }
+  }
   if (col === 'settings' && JSON.stringify(body.roles || {}) !== JSON.stringify((old && old.roles) || {})) { const e = off(['customRoles']); if (e) return e; }
   // Bar & Resto: each extra is a plan feature the platform admin switches on or off
   if (col === 'menu' && body.kind === 'portion' && !(old && old.kind === 'portion')) { const e = off(['portions']); if (e) return e; }
@@ -738,8 +742,9 @@ async function lockGate(c, tid, col, next, prev) {
   const raw = await loadMoney(c, tid); return KC.lockCheck(col, next, prev, raw, raw.settings);
 }
 async function loadAll(c, tid) {
-  const r = await c.query("SELECT collection, id, data FROM documents WHERE tenant_id=$1 AND collection IN ('settings','products','lots','shipments','sales','adjustments','transfers','promos')", [tid]);
-  const raw = { settings: {}, products: [], lots: [], shipments: [], sales: [], adjustments: [], transfers: [], promos: [] };
+  // online orders: only the ones not paid yet (they hold their items)
+  const r = await c.query("SELECT collection, id, data FROM documents WHERE tenant_id=$1 AND (collection IN ('settings','products','lots','shipments','sales','adjustments','transfers','promos') OR (collection='orders' AND data->>'status' IN ('new','quoted')))", [tid]);
+  const raw = { settings: {}, products: [], lots: [], shipments: [], sales: [], adjustments: [], transfers: [], promos: [], orders: [] };
   r.rows.forEach((x) => { const d = Object.assign({}, x.data, { id: x.id }); if (x.collection === 'settings') { if (x.id === 'main') raw.settings = d; } else raw[x.collection].push(d); });
   return raw;
 }
@@ -996,7 +1001,7 @@ app.put('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, res) 
         const before = KC.customerBalance(raw, KC.computeAll(raw), body.customerId);
         if (lim !== null && owed > lim + 0.5 && owed > before + 0.5) need('credit', 'Credit limit exceeded (' + grp(owed) + ' > ' + grp(lim) + ' F)');
       }
-      if (problems.length) return { status: 409, error: 'Not enough stock', details: problems };
+      if (problems.length) return { status: 409, error: problems.find((x) => /reserved for online orders/.test(x)) || 'Not enough stock', details: problems }; /* units held by an unpaid online order: say so */
       KC.stampSaleCosts(KC.computeAll(raw), body, old); // the cost of each unit sold is fixed now: later purchase edits never change this sale's profit
       // each risky action needs its own approval for this sale, from someone allowed to do it
       const given = [].concat(body.approval || []).map(readApproval).filter((a) => a && a.tid === u.tenant_id && a.for === u.id && a.ref === id); delete body.approval;
@@ -1340,16 +1345,21 @@ app.get('/api/shop/:key', shopReadLimiter, wrap(async (req, res) => {
 }));
 app.post('/api/shop/:key/orders', shopOrderLimiter, wrap(async (req, res) => {
   const t = await shopTenant(req.params.key); if (!t) return err(res, 404, 'This shop is not available');
-  const raw = await loadAll(pool, t.tid); const r = KC.validateShopOrder(req.body, KC.shopCatalog(raw, KC.computeAll(raw)));
-  if (r.error) return err(res, 400, r.error);
   const d = new Date(); const id = 'o_' + crypto.randomBytes(9).toString('hex');
   const no = 'W' + String(d.getFullYear()).slice(2) + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0') + '-' + crypto.randomBytes(2).toString('hex').toUpperCase();
-  const order = Object.assign({ no, status: 'new', source: 'shop', createdAt: d.toISOString(), updatedAt: d.toISOString() }, r.order);
+  let order = null, bad = '';
   await tx(async (c) => {
+    // one order at a time per shop: two customers can't both get the last units (each order holds its items until paid)
+    await c.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['shop-order:' + t.tid]);
+    const raw = await loadAll(c, t.tid); const r = KC.validateShopOrder(req.body, KC.shopCatalog(raw, KC.computeAll(raw)));
+    if (r.error) { bad = r.error; return; }
+    order = Object.assign({ no, status: 'new', source: 'shop', createdAt: d.toISOString(), updatedAt: d.toISOString() }, r.order);
     await c.query('INSERT INTO documents(tenant_id,collection,id,data) VALUES ($1,$2,$3,$4)', [t.tid, 'orders', id, JSON.stringify(order)]);
     // the audit row is what makes staff screens refresh (live stream) and shows in the activity log
     await c.query("INSERT INTO audit_log(tenant_id,user_name,location_id,action,collection,doc_id,after) VALUES ($1,'Online shop','main','create','orders',$2,$3)", [t.tid, id, JSON.stringify(order)]);
   });
+  if (bad) return err(res, 400, bad);
+  pageCache.delete('shop:' + t.tid); // the shop shows the held units as gone at once
   broadcast(t.tid, 'orders', id);
   const st = t.settings;
   if (st.emailOrders !== false) { // tell the owner and admins (each once per order)

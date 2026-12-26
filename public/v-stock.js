@@ -68,6 +68,7 @@ function stockRows(list) {
       multi && !stockCapped() ? { k: 'all', label: 'All branches', num: true, v: (p) => X(p).available } : null,
       stockCapped() ? null : { k: 'inc', label: 'Incoming', core: !isStore(), num: true, v: (p) => X(p).transit + X(p).us || '', total: (rows) => fmt(dtSum(rows, (p) => X(p).transit + X(p).us)) },
       stockCapped() ? null : { k: 'held', label: 'Held for clients', num: true, v: (p) => X(p).reserved || '' },
+      { k: 'online', label: 'Reserved online', num: true, v: (p) => X(p).held || '', html: (p) => X(p).held ? '<span class="badge warn" title="' + esc('Online orders not paid yet: ' + X(p).heldBy.map((h) => h.no + ' ×' + fmtQ(h.qty)).join(', ')) + '">' + fmtQ(X(p).held) + '</span>' : '' },
       barPrices() ? { k: 'price', label: 'Price', core: true, money: true, v: (p) => menuPricesOf(p.id).unit, html: (p) => { const mp = menuPricesOf(p.id); return mp.unit ? fmt(mp.unit) : '<span class="faint small">not on the menu</span>'; } } : null,
       barPrices() && K.raw.products.some((p) => menuPricesOf(p.id).crate) ? { k: 'pack', label: 'Pack', core: true, v: (p) => menuPricesOf(p.id).crate ? menuPricesOf(p.id).packName : '' } : null,
       barPrices() && K.raw.products.some((p) => menuPricesOf(p.id).crate) ? { k: 'crate', label: 'Pack price', money: true, core: true, v: (p) => menuPricesOf(p.id).crate || '' } : null,
@@ -223,7 +224,7 @@ function editProduct(id) {
   const p = byId('products', id); const x = K.C.prodX[id];
   const sh = openSheet({
     title: 'Edit item',
-    body: '<div class="col"><div class="row"><div class="photo-slot" data-a="pickPhoto">' + (imgSrc(p.image) ? '<img src="' + esc(imgSrc(p.image)) + '">' : ic('cam')) + '</div><div class="grow">' + field('Item name', inp('name', p.name)) + '</div></div><div class="grid2">' + field('Brand', inp('brand', p.brand || '', 'placeholder="e.g. Samsung"')) + field('Model', inp('model', p.model || '', 'placeholder="e.g. Galaxy A15"')) + '</div>' + unitFields(p) + uomFields(p) + packFields(p) + '<div class="grid2">' + field('Category', sel('category', !p.category || catOpts().includes(p.category) ? catOpts() : [p.category].concat(catOpts()), p.category, 'id="pCat"')) + field('Subcategory', sel('subcategory', subOpts(p.category), p.subcategory, 'id="pSub"')) + '</div>' +
+    body: '<div class="col"><div><div class="lbl gal-l">Photos <span class="hint">The first one is the cover: lists, the till and the online shop show it.</span></div><div class="gal" id="pGal"></div></div><div class="row"><div class="grow">' + field('Item name', inp('name', p.name)) + '</div></div><div class="grid2">' + field('Brand', inp('brand', p.brand || '', 'placeholder="e.g. Samsung"')) + field('Model', inp('model', p.model || '', 'placeholder="e.g. Galaxy A15"')) + '</div>' + unitFields(p) + uomFields(p) + packFields(p) + '<div class="grid2">' + field('Category', sel('category', !p.category || catOpts().includes(p.category) ? catOpts() : [p.category].concat(catOpts()), p.category, 'id="pCat"')) + field('Subcategory', sel('subcategory', subOpts(p.category), p.subcategory, 'id="pSub"')) + '</div>' +
       '<div class="grid2">' + field('Condition', sel('condition', KC.CONDITIONS, p.condition || 'New')) + field('Barcode', '<div class="row gap6">' + inp('barcode', p.barcode, 'id="pBar" placeholder="Scan or generate"') + '<button class="btn sm" type="button" data-a="genBar">Gen</button></div>') + '</div>' +
       (barPrices() ? (() => { const mp = menuPricesOf(p.id); return '<div class="card pad"><h3>Selling price</h3><div class="row wrap gap6 mt" style="align-items:baseline">' + (mp.unit ? '<span>Per ' + esc(mp.unitName) + ' <b class="money">' + F(mp.unit) + '</b></span>' + (mp.crate ? '<span class="faint">·</span><span>per ' + esc(mp.packName) + ' of ' + mp.size + ' <b class="money">' + F(mp.crate) + '</b></span>' : '') : '<span class="muted">Not on the menu yet</span>') + '</div><div class="hint mt">Prices are set on the menu, and are the same everywhere.</div><button type="button" class="btn sm mt" data-a="priceOnMenu" data-id="' + p.id + '">' + ic('tag', 'sm') + (mp.line ? 'Change on the menu' : 'Put it on the menu') + '</button></div>'; })() :
       '<div class="card pad"><h3>Pricing</h3><div class="tiny muted mb">Average ' + costWord() + ': <b class="money">' + F(x.avgCost) + '</b>. Leave the selling price empty to follow the markup.</div><div class="grid2">' +
@@ -239,6 +240,7 @@ function editProduct(id) {
     foot: '<button class="btn grow" data-a="sheetClose">Cancel</button><button class="btn pri grow" id="pSave">Save</button>',
   });
   uomWire(sh, p);
+  sh._imgs = KC.imagesOf(p).map((ref) => ({ ref, url: imgSrc(ref) })); galWire(sh);
   $('#pCat', sh).onchange = (e) => ($('#pSub', sh).innerHTML = subOpts(e.target.value).map((s) => '<option>' + esc(s) + '</option>').join(''));
   $('#pSave', sh).onclick = async () => {
     const v = formVals(sh);
@@ -250,7 +252,8 @@ function editProduct(id) {
     if ('kitchen' in v) { v.kitchen = !!v.kitchen; if (v.kitchen && rMenuUses(id).length) return toast(p.name + ' is on the menu as itself (' + rMenuUses(id).join(', ') + ') — take it off the menu first, or keep it for sale', true); }
     const uo = readUoms(sh); if (typeof uo === 'string') return toast(uo, true); Object.assign(v, uo);
     const packs = readPacks(sh, p); if (typeof packs === 'string') return toast(packs, true); v.packs = packs; ['pkName0', 'pkSize0', 'pkPrice0', 'pkName1', 'pkSize1', 'pkPrice1', 'pkName2', 'pkSize2', 'pkPrice2'].forEach((k) => delete v[k]);
-    if (sh._photo) { try { v.image = await storePhoto(sh._photo); } catch (e) { toast(e.message, true); } }
+    const before = KC.imagesOf(p); const refs = await galRefs(sh); if (refs === null) return;
+    if (refs.join('|') !== before.join('|')) { v.images = refs; v.image = refs[0] || ''; }
     if (await save('products', withPriceLog(p, Object.assign({}, p, v), 'Edit item'))) { closeSheet(); scheduleRender(); refreshSheets(); toast('Saved'); }
   };
 }
@@ -795,7 +798,7 @@ async function savePurchaseLines(h, lines, progress) {
     if (num(l.pack) > 1 && !KC.packsOf(r.p).some((k) => k.size === num(l.pack))) { r.p = Object.assign({}, r.p, { packs: ((r.p.packs || []).concat([{ name: l.packName || 'pack', size: Math.floor(num(l.pack)), price: null }])).slice(0, 3) }); r.changed = true; } // bought by the pack: sell by the pack too
     else if (!r.p.size && l.size) { r.p = Object.assign({}, r.p, { size: l.size, sizeUnit: l.sizeUnit, unit: r.p.unit || l.unit }); r.changed = true; }
     if (num(l.sellPrice) > 0 && num(r.p.priceMax) !== num(l.sellPrice)) { const was = r.isNew ? null : byId('products', r.p.id); r.p = Object.assign({}, r.p, { priceMax: num(l.sellPrice) }); if (was) r.p = withPriceLog(was, r.p, 'New purchase'); r.changed = true; } // the selling price typed on the purchase: the item's price everywhere, logged in its price changes
-    if (l.photo) { try { r.p = Object.assign({}, r.p, { image: await storePhoto(l.photo) }); r.changed = true; } catch (e) { toast('Photo not saved: ' + e.message, true); } }
+    if (l.photo) { try { const ref = await storePhoto(l.photo); r.p = Object.assign({}, r.p, { image: ref, images: [ref].concat(KC.imagesOf(r.p)).slice(0, KC.MAX_PHOTOS) }); r.changed = true; } catch (e) { toast('Photo not saved: ' + e.message, true); } }
     if (l.kitchen !== undefined && typeof isResto === 'function' && isResto() && KC.kitchenOnly(r.p) !== !!l.kitchen) { r.p = Object.assign({}, r.p, { kitchen: !!l.kitchen }); r.changed = true; } // Bar & Resto: for sale, or kept in the kitchen
     if (r.isNew || r.changed) { const pp = r.p; prodJobs.push(async () => { const ok = await save('products', pp); tick(); return ok; }); }
     made.set(mk, r.p.id); l._pid = r.p.id;
@@ -1046,6 +1049,40 @@ function unitFields(p) {
 document.addEventListener('input', (e) => { if (e.target.name === 'size' || e.target.name === 'sizeUnit') convHint(e.target); });
 document.addEventListener('change', (e) => { if (e.target.name === 'sizeUnit') convHint(e.target); });
 function convHint(el) { const root = el.closest('.card,.sb') || document; const sz = $('[name=size]', root), su = $('[name=sizeUnit]', root), out = $('[data-conv]', root); if (sz && su && out) { const c = KC.convertSize(sz.value, su.value); out.textContent = c ? '= ' + c : ''; } }
+/* ---------- an item's photos (up to 8): add several at once, choose the cover, put them in order, remove ---------- */
+function galWire(sh) {
+  const draw = () => {
+    const g = $('#pGal', sh); if (!g) return; const L = sh._imgs; const max = KC.MAX_PHOTOS;
+    g.innerHTML = L.map((x, i) => '<div class="gal-t' + (i ? '' : ' cover') + '"><button type="button" class="gal-im" data-gal="view" data-i="' + i + '" aria-label="See photo ' + (i + 1) + '"><img src="' + esc(x.url) + '" alt=""></button>' + (i ? '' : '<span class="gal-c">Cover</span>') +
+      '<div class="gal-a">' + (i ? '<button type="button" data-gal="cover" data-i="' + i + '" title="Make it the cover" aria-label="Make photo ' + (i + 1) + ' the cover">★</button><button type="button" data-gal="left" data-i="' + i + '" title="Move left" aria-label="Move photo ' + (i + 1) + ' left">‹</button>' : '') +
+      (i < L.length - 1 ? '<button type="button" data-gal="right" data-i="' + i + '" title="Move right" aria-label="Move photo ' + (i + 1) + ' right">›</button>' : '') + '<button type="button" data-gal="rm" data-i="' + i + '" title="Remove" aria-label="Remove photo ' + (i + 1) + '">✕</button></div></div>').join('') +
+      (L.length < max ? '<button type="button" class="gal-add" data-gal="add">' + ic('cam') + '<span>' + (L.length ? 'Add photos' : 'Add photos') + '</span><small>' + L.length + ' / ' + max + '</small></button>' : '');
+  };
+  sh.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-gal]'); if (!b || !sh.contains(b)) return; const L = sh._imgs; const i = +b.dataset.i;
+    if (b.dataset.gal === 'add') {
+      const got = await photoPicker({ multiple: true, title: 'Photos of the item' }); if (!got) return; const files = [].concat(got);
+      const room = KC.MAX_PHOTOS - L.length; files.slice(0, room).forEach((f) => L.push({ file: f, url: URL.createObjectURL(f) }));
+      if (files.length > room) toast('Up to ' + KC.MAX_PHOTOS + ' photos per item · ' + (files.length - room) + ' not added', true);
+    } else if (b.dataset.gal === 'view') return photoViewer(L.map((x) => x.ref || x.url), i);
+    else if (b.dataset.gal === 'cover') L.unshift(L.splice(i, 1)[0]);
+    else if (b.dataset.gal === 'left') [L[i - 1], L[i]] = [L[i], L[i - 1]];
+    else if (b.dataset.gal === 'right') [L[i + 1], L[i]] = [L[i], L[i + 1]];
+    else if (b.dataset.gal === 'rm') L.splice(i, 1);
+    draw();
+  });
+  draw();
+}
+/** the gallery as saved refs (new photos uploaded now); null when one could not be saved */
+async function galRefs(sh) {
+  const out = [];
+  for (const x of sh._imgs) {
+    if (x.ref) { out.push(x.ref); continue; }
+    try { x.ref = await storePhoto(x.file); out.push(x.ref); } catch (e) { toast('Photo not saved: ' + e.message, true); return null; }
+  }
+  return out;
+}
+A.photoView = (el) => { const p = byId('products', el.dataset.id); if (p) photoViewer(KC.imagesOf(p), +el.dataset.i || 0, p.name); };
 A.pickPhoto = async (el) => {
   const f = await photoPicker(); if (!f) return;
   const sh = el.closest('.scrim'); sh._photo = f;
@@ -1054,7 +1091,7 @@ A.pickPhoto = async (el) => {
 A.quickPhoto = async (el) => {
   const f = await photoPicker(); if (!f) return;
   const p = byId('products', el.dataset.id); toast('Saving photo…');
-  try { const ref = await storePhoto(f); const np = Object.assign({}, byId('products', p.id) || p, { image: ref }); await save('products', np); if (el.classList.contains('ph-btn') && el.isConnected) { const w = parseInt(el.style.width) || 36, r = parseInt(el.style.borderRadius) || 9; el.outerHTML = photoBtn(np, w, r); } scheduleRender(); refreshSheets(); toast('Photo saved'); } catch (e) { toast(e.message, true); }
+  try { const ref = await storePhoto(f); const cur = byId('products', p.id) || p; const np = Object.assign({}, cur, { image: ref, images: [ref].concat(KC.imagesOf(cur)).slice(0, KC.MAX_PHOTOS) }); /* the new photo is the cover; the others stay */ await save('products', np); if (el.classList.contains('ph-btn') && el.isConnected) { const w = parseInt(el.style.width) || 36, r = parseInt(el.style.borderRadius) || 9; el.outerHTML = photoBtn(np, w, r); } scheduleRender(); refreshSheets(); toast('Photo saved'); } catch (e) { toast(e.message, true); }
 };
 
 const custOpts = () => [['', '— For stock (anyone can buy) —']].concat(K.raw.customers.slice().sort((a, b) => a.name.localeCompare(b.name)).map((c) => [c.id, c.name + (c.phone ? ' · ' + c.phone : '')]));
@@ -1077,7 +1114,7 @@ A.itemHistory = (el) => {
   K._histRows = { Purchases: buys.map(({ l, lx }) => Object.assign({ Date: l.purchaseDate, Store: l.vendor, Source: l.sourceType, 'Order no': l.poNumber, Container: shipName(l.shipmentId), Qty: l.qty, 'For client': l.reservedFor ? custName(l.reservedFor) : '' }, c ? { ['Paid each (' + baseSym() + ')']: Math.round(lx.unitX), ['Landed each (' + baseSym() + ')']: Math.round(lx.landedUnit) } : {})), Sales: sales.map((r) => ({ Date: r.date, Receipt: r.s.no, Customer: r.customer, Qty: r.qty, ['Price (' + baseSym() + ')']: r.price })), Customers: Object.values(byCust).map((o) => ({ Customer: o.name, Times: o.times, Qty: o.qty, ['Total (' + baseSym() + ')']: Math.round(o.total), 'Last bought': o.last })) };
   K._histRows['Price changes'] = (p.priceHistory || []).slice().reverse().map((e) => Object.assign({ When: e.at, By: e.by, How: e.how, Reason: e.note || '', ['Selling before']: e.before.max, ['Selling after']: e.after.max, ['Lowest before']: e.before.min, ['Lowest after']: e.after.min, ['Wholesale before']: e.before.ws, ['Wholesale after']: e.after.ws }, c && e.cost != null ? { ['Landed cost then']: e.cost } : {}));
   const hs = openSheet({ title: p.name, wide: true, body:
-    '<div class="row mb">' + photoBtn(p, 64, 14) + '<div><div class="b">' + esc(p.name) + '</div><div class="tiny muted">' + esc([p.category, p.subcategory, KC.sizeLabel(p)].filter(Boolean).join(' · ')) + '</div>' + (can('export') ? '<button class="btn sm mt" data-a="histXlsx" data-n="' + esc(p.name.replace(/\W+/g, '-')) + '">' + ic('dl', 'sm') + 'Excel</button>' : '') + '</div></div>' +
+    '<div class="row mb">' + photoBtn(p, 64, 14) + '<div><div class="b">' + esc(p.name) + '</div>' + (KC.imagesOf(p).length > 1 ? '<div class="gal-strip mt">' + KC.imagesOf(p).map((r, i) => '<button type="button" data-a="photoView" data-id="' + p.id + '" data-i="' + i + '" aria-label="Photo ' + (i + 1) + '"><img src="' + esc(imgSrc(r)) + '" alt="" loading="lazy"></button>').join('') + '</div>' : '') + '<div class="tiny muted">' + esc([p.category, p.subcategory, KC.sizeLabel(p)].filter(Boolean).join(' · ')) + '</div>' + (can('export') ? '<button class="btn sm mt" data-a="histXlsx" data-n="' + esc(p.name.replace(/\W+/g, '-')) + '">' + ic('dl', 'sm') + 'Excel</button>' : '') + '</div></div>' +
     priceHistoryCard(p) + purchaseChangesCard(p) +
     '<div class="kpis mb">' + kpi('Times bought', fmt(lots.length), fmt(totalBought) + ' units total', true) + kpi('Times sold', fmt(sales.length), fmt(totalSoldQty) + ' units') + kpi('Customers', fmt(Object.keys(byCust).length)) + kpi('In stock', fmt(x.available), x.reserved ? x.reserved + ' held for clients' : '') + '</div>' +
     '<div class="card pad mb"><h3 class="mb">Selling prices</h3>' + (sp ? '<div class="grid4 small">' + sb('Lowest', F(sp.min)) + sb('Average', F(sp.avg)) + sb('Highest', F(sp.max)) + sb('Last', F(sp.last)) + '</div>' : '<div class="muted small">Not sold yet.</div>') +

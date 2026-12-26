@@ -43,6 +43,7 @@
     pin: '<path d="M12 22s7-7 7-12a7 7 0 1 0-14 0c0 5 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/>',
     info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
     check: '<path d="M5 12l5 5L20 7"/>',
+    cam: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
   };
   const ico = (k) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + SVG[k] + '</svg>';
 
@@ -193,12 +194,14 @@
   const empty = (big, t, m, wa, clear) => '<div class="sf-empty"><div class="big">' + big + '</div><h3>' + t + '</h3><p class="sf-muted">' + m + '</p>' +
     (clear ? '<button type="button" class="sf-btn" data-clearall>Clear all filters</button>' : '') + (wa && digits(S.biz.whatsapp) ? '<a class="sf-btn wa" target="_blank" rel="noopener" href="https://wa.me/' + digits(S.biz.whatsapp) + '">' + ico('wa') + 'WhatsApp</a>' : '') + '</div>';
 
+  /** an item's photos, the cover first */
+  const pics = (it) => (it.images && it.images.length ? it.images : it.image ? [it.image] : []);
   const thumb = (it, cls) => it.image ? '<img loading="lazy" alt="' + esc(it.name) + '" src="' + esc(img(it.image)) + '" onerror="this.replaceWith(Object.assign(document.createElement(\'span\'),{className:\'sf-ini\',textContent:\'' + esc(initials(it.name)) + '\'}))">' : '<span class="sf-ini ' + (cls || '') + '">' + esc(initials(it.name)) + '</span>';
   const qtyCtl = (id, q, sm) => '<div class="sf-qty' + (sm ? ' sm' : '') + '"><button type="button" data-dec="' + esc(id) + '" aria-label="One less">−</button><input inputmode="numeric" data-qset="' + esc(id) + '" value="' + q + '" aria-label="Quantity"><button type="button" data-inc="' + esc(id) + '" aria-label="One more">+</button></div>';
   const metaOf = (it) => [it.size, it.unit && it.unit !== 'piece' ? 'per ' + it.unit : '', it.model].filter(Boolean);
   function card(it) {
     const q = S.cart[it.id] || 0; const off = pct(it);
-    return '<article class="sf-card" data-open="' + esc(it.id) + '" tabindex="0" aria-label="' + esc(it.name) + '"><div class="sf-img">' + thumb(it) +
+    return '<article class="sf-card" data-open="' + esc(it.id) + '" tabindex="0" aria-label="' + esc(it.name) + '"><div class="sf-img">' + thumb(it) + (pics(it)[1] ? '<img class="sf-alt" loading="lazy" alt="" src="' + esc(img(pics(it)[1])) + '" onerror="this.remove()"><span class="sf-pc" aria-label="' + pics(it).length + ' photos">' + ico('cam') + pics(it).length + '</span>' : '') +
         '<div class="sf-tags">' + (off ? '<span class="sf-tag sale">−' + off + '%</span>' : '') + (fresh(it) ? '<span class="sf-tag new">New in</span>' : '') + (it.condition && it.condition !== 'New' ? '<span class="sf-tag used">' + esc(it.condition) + '</span>' : '') + '</div>' +
         (it.few ? '<span class="sf-few">Only ' + it.few + ' left</span>' : '') + '</div>' +
       '<div class="sf-cb">' + (it.brand ? '<div class="sf-brd" translate="no">' + esc(it.brand) + '</div>' : '') + '<div class="sf-nm" translate="no">' + esc(it.name) + '</div>' +
@@ -238,23 +241,39 @@
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && layers.length) { const L = layers[layers.length - 1]; if (L === prodL) closeProduct(); else L.close(); } });
 
   // one item: big photo, price, details, quantity, add / buy now, share; more from the same category
-  let openId = '', prodL = null, pushed = false;
+  let openId = '', prodL = null, pushed = false, gi = 0; // gi: the photo shown
   function openProduct(id, fromUrl) {
-    if (!byId(id)) return; openId = id;
+    if (!byId(id)) return; if (id !== openId) gi = 0; openId = id;
     if (!prodL) prodL = overlay('', 'sf-modal', () => { prodL = null; openId = ''; });
     if (!fromUrl) { try { history.pushState({ p: id }, '', urlFor(id)); pushed = true; } catch (e) { } }
     drawProduct(); prodL.ov.scrollTop = 0; const m = prodL.ov.firstChild; if (m) m.scrollTop = 0;
   }
   function closeProduct() { if (!prodL) return; if (pushed) { pushed = false; history.back(); return; } prodL.close(); keepUrl(); }
   window.addEventListener('popstate', () => { const p = readUrl(); if (p && byId(p)) { pushed = false; openProduct(p, true); } else if (prodL) { pushed = false; prodL.close(); } const i = $$('[data-q]'); i.forEach((x) => (x.value = S.f.q)); update(); });
+  /** the big photo of the item page: arrows and "2 / 5" when it has several */
+  function bigPhoto(it) {
+    const L = pics(it); if (gi >= L.length) gi = 0;
+    if (!L.length) return '<span class="sf-ini">' + esc(initials(it.name)) + '</span>';
+    return '<img alt="' + esc(it.name) + '" src="' + esc(img(L[gi])) + '">' + (L.length > 1 ? '<button type="button" class="sf-gnav l" data-gnav="-1" aria-label="Previous photo">' + ico('back') + '</button><button type="button" class="sf-gnav r" data-gnav="1" aria-label="Next photo">' + ico('back') + '</button><span class="sf-gn">' + (gi + 1) + ' / ' + L.length + '</span>' : '');
+  }
+  function showPhoto(k) {
+    const it = byId(openId); if (!it || !prodL) return; const L = pics(it); if (L.length < 2) return; gi = (k + L.length) % L.length;
+    const big = $('#sfBig', prodL.ov); if (big) { const tags = big.querySelector('.sf-tags'); big.innerHTML = bigPhoto(it); if (tags) big.appendChild(tags); }
+    $$('.sf-pd-th [data-gi]', prodL.ov).forEach((b) => { const on = +b.dataset.gi === gi; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); if (on && b.scrollIntoView) b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });
+  }
+  let sx = null; // swipe between photos on a phone
+  document.addEventListener('touchstart', (e) => { sx = e.target.closest && e.target.closest('#sfBig') ? e.touches[0].clientX : null; }, { passive: true });
+  document.addEventListener('touchend', (e) => { if (sx === null) return; const d = e.changedTouches[0].clientX - sx; sx = null; if (Math.abs(d) > 40) showPhoto(gi + (d < 0 ? 1 : -1)); });
+  document.addEventListener('keydown', (e) => { if (prodL && layers[layers.length - 1] === prodL && (e.key === 'ArrowRight' || e.key === 'ArrowLeft') && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) showPhoto(gi + (e.key === 'ArrowRight' ? 1 : -1)); });
   function drawProduct() {
     const it = byId(openId); if (!it || !prodL) return; const q = S.cart[it.id] || 0; const off = pct(it);
     const rel = S.items.filter((x) => x.id !== it.id && x.category === it.category).sort((a, b) => (a.subcategory === it.subcategory ? 0 : 1) - (b.subcategory === it.subcategory ? 0 : 1) || b.featured - a.featured).slice(0, 8);
     const link = location.origin + urlFor(it.id);
     const specs = [['Brand', it.brand], ['Model', it.model], ['Size', it.size], ['Condition', it.condition], ['Sold by', it.unit && it.unit !== 'piece' ? it.unit : '']].filter(([, v]) => v);
     prodL.ov.firstChild.innerHTML = '<button type="button" class="sf-ic sf-x" data-close aria-label="Close">' + ico('x') + '</button>' +
-      '<div class="sf-pd"><div class="sf-pd-img">' + (it.image ? '<img alt="' + esc(it.name) + '" src="' + esc(img(it.image)) + '">' : '<span class="sf-ini">' + esc(initials(it.name)) + '</span>') +
+      '<div class="sf-pd"><div class="sf-pd-media"><div class="sf-pd-img" id="sfBig">' + bigPhoto(it) +
         '<div class="sf-tags">' + (off ? '<span class="sf-tag sale">−' + off + '%</span>' : '') + (fresh(it) ? '<span class="sf-tag new">New in</span>' : '') + '</div></div>' +
+        (pics(it).length > 1 ? '<div class="sf-pd-th" role="tablist" aria-label="Photos">' + pics(it).map((r, k) => '<button type="button" role="tab" class="' + (k === gi ? 'on' : '') + '" aria-selected="' + (k === gi) + '" data-gi="' + k + '" aria-label="Photo ' + (k + 1) + '"><img loading="lazy" alt="" src="' + esc(img(r)) + '"></button>').join('') + '</div>' : '') + '</div>' +
       '<div class="sf-pd-info"><div class="sf-crumb"><a href="#" data-cat="' + esc(it.category) + '">' + esc(it.category) + '</a>' + (it.subcategory ? ' › <a href="#" data-cat="' + esc(it.category) + '" data-sub="' + esc(it.subcategory) + '">' + esc(it.subcategory) + '</a>' : '') + '</div>' +
         (it.brand ? '<div class="sf-brd" translate="no">' + esc(it.brand) + '</div>' : '') + '<h2 translate="no" data-focus tabindex="-1">' + esc(it.name) + '</h2>' +
         '<div class="sf-pd-pr"><b>' + money(it.price) + '</b>' + (off ? '<s>' + money(it.was) + '</s><span class="sf-save">You save ' + money(it.was - it.price) + '</span>' : '') + '</div>' +
@@ -364,10 +383,12 @@
   function clearAll() { S.f = { q: '', cat: '', sub: '', min: '', max: '', cond: [], brand: [], sale: false }; $$('[data-q]').forEach((x) => (x.value = '')); $$('[data-qclear]').forEach((x) => x.classList.add('sf-hide')); changed(); }
   const toTop = () => { const m = $('#sfMain'); if (m && m.getBoundingClientRect().top < 0) window.scrollTo({ top: Math.max(0, window.scrollY + m.getBoundingClientRect().top - 140), behavior: 'smooth' }); };
   document.addEventListener('click', (e) => {
-    const t = e.target.closest('[data-add],[data-addp],[data-buynow],[data-inc],[data-dec],[data-pinc],[data-pdec],[data-rm],[data-open],[data-cart],[data-close],[data-checkout],[data-step],[data-again],[data-cat],[data-unset],[data-clearall],[data-showmore],[data-filters],[data-home],[data-copy],[data-brandsall],[data-qclear]');
+    const t = e.target.closest('[data-add],[data-addp],[data-buynow],[data-inc],[data-dec],[data-pinc],[data-pdec],[data-rm],[data-open],[data-cart],[data-close],[data-checkout],[data-step],[data-again],[data-cat],[data-unset],[data-clearall],[data-showmore],[data-filters],[data-home],[data-copy],[data-brandsall],[data-qclear],[data-gi],[data-gnav]');
     if (!t) return;
     const d = t.dataset;
     if (d.open !== undefined && e.target.closest('.sf-add')) return; // the quantity box on a card: not "open the item"
+    if (d.gi !== undefined) return showPhoto(+d.gi);
+    if (d.gnav !== undefined) return showPhoto(gi + +d.gnav);
     if (d.add !== undefined) { e.stopPropagation(); return add(d.add); }
     if (d.addp !== undefined) { const n = Number(($('[data-qpend]', prodL && prodL.ov) || {}).value) || 1; return add(d.addp, n); }
     if (d.buynow !== undefined) { const n = Number(($('[data-qpend]', prodL && prodL.ov) || {}).value) || 1; setQty(d.buynow, Math.max(S.cart[d.buynow] || 0, n)); if (prodL) closeProduct(); refresh(); openBasket(); step = 'form'; return drawBasket(); }
