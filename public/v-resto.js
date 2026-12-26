@@ -130,8 +130,8 @@ function restoHome(hello) {
     (rMenu().length && can('settings') ? menuCard() : '') +
     (top.length ? '<section class="card sh-sec"><div class="sh-sh"><h2>Selling tonight</h2></div>' + top.map(([n, q]) => '<div class="sh-row"><div class="grow ellipsis">' + esc(n) + '</div><b>' + fmt(q) + '</b></div>').join('') + '</section>' : '') +
     (() => { // capital structure first, then the menu, the tables, the stock
-      const rows = [[!capitalSet() && can('capital') && navOk('capital'), 'capital', 'Set your capital structure: owners, money put in, loans'], [!rMenu().length && can('menu'), 'menu', 'Add your menu'], [!rMenu().length && can('tables'), 'floor', 'Add your tables and print their QR codes'], [!rMenu().length && can('purchases'), 'buy', 'Record the drinks and food you bought']].filter((x) => x[0]);
-      return rows.length ? '<section class="card sh-sec"><div class="sh-sh"><h2>Get started</h2></div>' + rows.map(([, r, t], k) => '<div class="sh-row" data-a="go" data-r="' + r + '" role="button"><div class="grow">' + (k + 1) + ' · ' + t + '</div>' + ic('chev', 'sm') + '</div>').join('') + '</section>' : ''; })();
+      const rows = [[!K.raw.accounts.some((x) => !x.deleted) && canAccounts() && navOk('finance'), 'accounts', 'Add your accounts: cash, mobile money and banks, each in its own currency'], [!capitalSet() && can('capital') && navOk('capital'), 'capital', 'Set your capital structure: owners, money put in, loans'], [!rMenu().length && can('menu'), 'menu', 'Add your menu'], [!rMenu().length && can('tables'), 'floor', 'Add your tables and print their QR codes'], [!rMenu().length && can('purchases'), 'buy', 'Record the drinks and food you bought']].filter((x) => x[0]);
+      return rows.length ? '<section class="card sh-sec"><div class="sh-sh"><h2>Get started</h2></div>' + rows.map(([, r, t], k) => '<div class="sh-row" ' + (r === 'accounts' ? 'data-a="goAccounts"' : 'data-a="go" data-r="' + r + '"') + ' role="button"><div class="grow">' + (k + 1) + ' · ' + t + '</div>' + ic('chev', 'sm') + '</div>').join('') + '</section>' : ''; })();
 }
 
 /* ================= TABLES (floor) ================= */

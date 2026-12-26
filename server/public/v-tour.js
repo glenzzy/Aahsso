@@ -1,9 +1,10 @@
-/* Aahsso — first-time tour: Capital Structure → Buy → Ship → Receive → Sell (every edition starts with the capital).
+/* Aahsso — first-time tour: Accounts → Capital Structure → Buy → Ship → Receive → Sell (every edition starts with the capital).
  * Shown once per device to someone who can record purchases and has no stock yet; "Take the tour" on Home
  * replays it. Each step opens the real page behind the card, highlights it in the menu and offers one action. */
 const TOUR_KEY = 'aahsso-tour-done';
 const TOUR = [
-  { r: null, title: 'Welcome to Aahsso', lead: 'Start with your capital, then your goods move in four steps. Aahsso follows each one, so you always know where your stock and your money are.', intro: true },
+  { r: null, title: 'Welcome to Aahsso', lead: 'Start with your accounts and your capital, then your goods move in four steps. Aahsso follows each one, so you always know where your stock and your money are.', intro: true },
+  { r: 'finance', tab: 'accounts', title: 'Accounts', lead: 'First, add where your money is kept.', points: ['Your till and the mobile money wallets the shop uses', 'Your bank accounts, at home or abroad', 'Each one in its own currency: FCFA, US dollars, naira…'], tip: 'Sales, purchases and expenses are then paid into and out of the right account, and the Daily report counts each one.', act: ['accNew', 'Add an account', 'settings'] },
   { r: 'capital', title: 'Capital Structure', lead: 'Start with the money behind your business.', points: ['Who owns the business and how much each one put in', 'Any loans: who lent, how much, the repayments', 'Your starting capital: what you had and owed on day one'], tip: 'Every profit, withdrawal and repayment is then tracked against it.', act: ['capOpening', 'Set my starting capital', 'capital'] },
   { r: 'buy', title: 'Buy', lead: 'Record what you bought, as soon as you buy it.', points: ['Who you bought from: a shop, the black market, a person…', 'Each item, how many and the price', 'Tax in % or as an amount — shared over the items for you', 'Paid, part paid or still owed'], tip: 'Bought in Cameroon? It goes straight to stock — no Ship or Receive.', act: ['newPurchase', 'Record a purchase', 'purchases'] },
   { r: 'ship', title: 'Ship', lead: 'Group what you bought abroad into a shipment.', points: ['Your purchases wait here until they are shipped', 'Add the container number and loading date', 'Add shipping costs: freight, BESC, tests…'], act: ['newShip', 'Start a shipment', 'containers'] },
@@ -12,7 +13,8 @@ const TOUR = [
 ];
 /* Aahsso Store: buy locally → keep stock right → sell */
 const STORE_TOUR = [
-  { r: null, title: 'Welcome to Aahsso', lead: 'Your shop step by step: your capital, then buy, keep your stock right, sell. Aahsso keeps the numbers, so you always know what you have and what you made.', intro: true },
+  { r: null, title: 'Welcome to Aahsso', lead: 'Your shop step by step: your accounts and capital, then buy, keep your stock right, sell. Aahsso keeps the numbers, so you always know what you have and what you made.', intro: true },
+  { r: 'finance', tab: 'accounts', title: 'Accounts', lead: 'First, add where your money is kept.', points: ['Your till and the mobile money wallets the shop uses', 'Your bank accounts, at home or abroad', 'Each one in its own currency: FCFA, US dollars, naira…'], tip: 'Sales, purchases and expenses are then paid into and out of the right account, and the Daily report counts each one.', act: ['accNew', 'Add an account', 'settings'] },
   { r: 'capital', title: 'Capital Structure', lead: 'Start with the money behind your business.', points: ['Who owns the business and how much each one put in', 'Any loans: who lent, how much, the repayments', 'Your starting capital: what you had and owed on day one'], tip: 'Every profit, withdrawal and repayment is then tracked against it.', act: ['capOpening', 'Set my starting capital', 'capital'] },
   { r: 'buy', title: 'Buy', lead: 'Record what you buy from your suppliers.', points: ['Who you bought from', 'Each item, how many and the price', 'Paid, part paid or still owed — Aahsso reminds you'], tip: 'It goes straight into your stock, ready to sell.', act: ['newPurchase', 'Record a purchase', 'purchases'] },
   { r: 'stock', title: 'Stock', lead: 'See what you have, at a glance.', points: ['What you have and what it is worth', 'What is running low — also on your Home', 'Selling prices worked out from what you paid'] },
@@ -20,7 +22,8 @@ const STORE_TOUR = [
 ];
 /* Aahsso Bar & Resto: tables & QR → orders → kitchen → bill */
 const RESTO_TOUR = [
-  { r: null, title: 'Welcome to Aahsso', lead: 'Your bar or restaurant step by step: your capital, then the menu, the tables, the orders, the bill. Aahsso keeps the stock and the money right.', intro: true },
+  { r: null, title: 'Welcome to Aahsso', lead: 'Your bar or restaurant step by step: your accounts and capital, then the menu, the tables, the orders, the bill. Aahsso keeps the stock and the money right.', intro: true },
+  { r: 'finance', tab: 'accounts', title: 'Accounts', lead: 'First, add where your money is kept.', points: ['Your till and the mobile money wallets the shop uses', 'Your bank accounts, at home or abroad', 'Each one in its own currency: FCFA, US dollars, naira…'], tip: 'Sales, purchases and expenses are then paid into and out of the right account, and the Daily report counts each one.', act: ['accNew', 'Add an account', 'settings'] },
   { r: 'capital', title: 'Capital Structure', lead: 'Start with the money behind your business.', points: ['Who owns the business and how much each one put in', 'Any loans: who lent, how much, the repayments', 'Your starting capital: what you had and owed on day one'], tip: 'Every profit, withdrawal and repayment is then tracked against it.', act: ['capOpening', 'Set my starting capital', 'capital'] },
   { r: 'menu', title: 'Menu', lead: 'Add what you serve.', points: ['Price, category and photo', 'From stock: a bottle of beer takes one bottle', 'Sold out with one switch — it leaves the QR menu'] },
   { r: 'floor', title: 'Tables', lead: 'Your tables, live.', points: ['Add areas and tables, print their QR codes', 'Colours show new orders, food ready, bill asked', 'Tap a table for its orders and its bill'] },
@@ -53,6 +56,7 @@ function tourDraw() {
       (canAct ? '<button class="btn" data-a="tourTry" data-v="' + st.act[0] + '">' + esc(st.act[1]) + '</button>' : '') +
       '<button class="btn pri" data-a="tourGo" data-d="1">' + (st.intro ? 'Show me' : last ? 'Done' : 'Next') + '</button></div>';
   if (st.r && K.route !== st.r) go(st.r);
+  if (st.tab && K.ui.finTab !== st.tab) { K.ui.finTab = st.tab; render(true); } // a tab of a page: Financials → Accounts
   setTimeout(tourMark, 80);
   const f = $('.tour-foot .btn.pri', el); if (f) f.focus({ preventScroll: true });
 }

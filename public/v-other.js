@@ -64,6 +64,7 @@ function homeTodos() {
 function homeWelcome(hello) {
   const named = S().businessName && S().businessName !== KC.DEFAULT_SETTINGS.businessName;
   const steps = [
+    ['accounts', 'Add your accounts', 'Cash, mobile money and banks, each in its own currency', K.raw.accounts.some((x) => !x.deleted), canAccounts() && navOk('finance')],
     ['capital', 'Set your capital structure', 'Owners, the money they put in, loans and your starting capital', capitalSet(), can('capital') && navOk('capital')],
     ['settings', 'Add your business details', 'Name, logo and MoMo numbers for receipts', named, can('settings')],
     ['buy', 'Record what you bought', (isStore() ? 'Supplier, items and price' : 'Seller, items and tax') + ' — from a receipt or an Excel list', K.raw.lots.length > 0, can('purchases')],
@@ -74,8 +75,10 @@ function homeWelcome(hello) {
   const next = steps.find((x) => !x[3]);
   return '<div class="welcome"><div class="hint">' + fmtDate(todayStr()) + '</div><h1>' + hello + (K.me.name ? ', ' + esc(K.me.name.split(' ')[0]) : '') + '</h1>' +
     '<p class="muted">' + (isStore() ? 'Aahsso keeps your shop in order: what you buy, what you sell, what you have left and who owes you.' : 'Aahsso follows your goods from the shop where you buy them to the customer who buys them from you.') + '</p><button class="btn tour-btn mb2" data-a="tourStart"><span class="tour-q" aria-hidden="true">?</span>Take the 1-minute tour</button>' +
-    '<ol class="wsteps card">' + steps.map(([r, t, d, done], i) => '<li class="' + (done ? 'done' : x_(next, r) ? 'now' : '') + '" data-a="go" data-r="' + r + '" role="button" tabindex="0"><span class="ws-n">' + (done ? ic('check', 'sm') : i + 1) + '</span><div class="grow"><div class="ws-t">' + t + '</div><div class="hint">' + d + '</div></div>' + (x_(next, r) ? '<span class="btn sm pri">Start</span>' : ic('chev', 'sm')) + '</li>').join('') + '</ol></div>';
+    '<ol class="wsteps card">' + steps.map(([r, t, d, done], i) => '<li class="' + (done ? 'done' : x_(next, r) ? 'now' : '') + '" ' + (r === 'accounts' ? 'data-a="goAccounts"' : 'data-a="go" data-r="' + r + '"') + ' role="button" tabindex="0"><span class="ws-n">' + (done ? ic('check', 'sm') : i + 1) + '</span><div class="grow"><div class="ws-t">' + t + '</div><div class="hint">' + d + '</div></div>' + (x_(next, r) ? '<span class="btn sm pri">Start</span>' : ic('chev', 'sm')) + '</li>').join('') + '</ol></div>';
 }
+/** Financials → Accounts, where money accounts and their currencies are set up */
+A.goAccounts = () => { go('finance'); K.ui.finTab = 'accounts'; render(true); };
 const x_ = (next, r) => !!next && next[0] === r;
 document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches && e.target.matches('.wsteps li')) e.target.click(); });
 VIEWS.home = {

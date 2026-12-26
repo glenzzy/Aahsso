@@ -71,6 +71,8 @@ function countryOpts(v) {
   return top.map(o).join('') + '<option disabled>──────</option>' + rest.map(o).join('');
 }
 const curOpts = (v) => KC.CURRENCIES.map((c) => '<option value="' + c[0] + '"' + (c[0] === v ? ' selected' : '') + '>' + c[0] + ' — ' + esc(c[2]) + '</option>').join('');
+/** what to call the name, for each kind of account: label and example */
+const ACC_NAME = { cash: ['Name of the cash box', 'e.g. Shop till, Dollar box'], bank: ['Name of the bank', 'e.g. Afriland, UBA, Chase'], mobile: ['Name of the mobile money', 'e.g. MTN MoMo, Orange Money, Wave'] };
 /** opts: {kind, since (date money starts going through it), locationId, country, currency, done(id)} */
 function accForm(id, opts) {
   opts = opts || {}; const a0 = id ? accGet(id) : null; const builtin = !!(a0 && a0.builtin); const home = KC.homeCountry(S());
@@ -82,11 +84,11 @@ function accForm(id, opts) {
   const sh = openSheet({ title: a0 ? a0.name : 'Add an account', body: '<div class="col acc-form">' +
     (builtin ? '<div class="acc-bi">' + ic(ACC_IC[a.kind] || 'wallet', 'sm') + '<span>Comes with Aahsso · ' + esc(curShortName(baseCode())) + '</span>' + infoTip('This account comes with Aahsso. It is always in ' + esc(baseCode()) + '. Add the number, move it to another place, or hide it.') + '</div>'
       : '<div class="seg acc-kinds" role="group" aria-label="Type of account">' + KC.ACC_KINDS.map(([k, l]) => '<button type="button" data-k="' + k + '" class="' + (a.kind === k ? 'on' : '') + '">' + ic(ACC_IC[k], 'sm') + l + '</button>').join('') + '</div><input type="hidden" name="kind" value="' + esc(a.kind) + '">') +
+    (builtin ? '' : '<div class="grid2">' + field('<span id="accNameL">' + ACC_NAME[a.kind][0] + '</span>', inp('name', a.name, 'maxlength="40" autocomplete="off" placeholder="' + esc(ACC_NAME[a.kind][1]) + '"')) +
+      field('Currency' + (used ? infoTip('Money has gone through this account, so its currency stays ' + esc(a.currency) + '. For another currency, add a new account.') : ''), '<select class="inp" name="currency"' + (used ? ' disabled' : '') + '>' + curOpts(a.currency) + '</select>') + '</div>') +
     (builtin && a.kind === 'bank' ? '' : '<div class="grid2">' + field('Belongs to' + infoTip('A shop’s own till and wallets: they show in its daily cash handover, and its sales are paid into them. A bank or money abroad usually belongs to the company.'), '<select class="inp" name="locationId">' + placeOpts(loc0) + '</select>') +
       (builtin ? '<div></div>' : '<div id="accCtry">' + field('Country', '<select class="inp" name="country">' + countryOpts(a.country) + '</select>') + '</div>') + '</div>') +
-    (builtin ? '' : '<div class="grid2">' + field('Currency' + (used ? infoTip('Money has gone through this account, so its currency stays ' + esc(a.currency) + '. For another currency, add a new account.') : ''), '<select class="inp" name="currency"' + (used ? ' disabled' : '') + '>' + curOpts(a.currency) + '</select>') +
-      field('Name', inp('name', a.name, 'maxlength="40" autocomplete="off" placeholder="e.g. US bank, Douala till, Dad’s MoMo"')) + '</div>') +
-    '<div id="accBank" class="grid2' + (a.kind === 'bank' ? '' : ' hide') + '">' + field('Bank (optional)', inp('bank', a.bank, 'placeholder="e.g. Chase, Afriland, UBA" autocomplete="off"')) + field('Last 4 digits (optional)', inp('last4', a.last4, 'inputmode="numeric" data-nofmt maxlength="4" placeholder="1234" autocomplete="off"')) + '</div>' +
+    '<div id="accBank" class="grid2' + (a.kind === 'bank' ? '' : ' hide') + '">' + (builtin ? field('Name of the bank', inp('bank', a.bank, 'placeholder="e.g. Afriland, UBA, Chase" autocomplete="off"')) : '') + field('Last 4 digits of the account (optional)', inp('last4', a.last4, 'inputmode="numeric" data-nofmt maxlength="4" placeholder="1234" autocomplete="off"')) + '</div>' +
     '<div id="accMob" class="grid2' + (a.kind === 'mobile' ? '' : ' hide') + '">' + (builtin ? '' : field('Service', '<select class="inp" name="provider"></select>')) + field('<span id="accPhL">Phone number (optional)</span>', inp('phone', a.phone || a.handle, 'autocomplete="off"')) + '</div>' +
     (builtin || a0 ? '<label class="toggle mt"><input type="checkbox" name="archived"' + (a.archived ? ' checked' : '') + '><b>Hide this account</b>' + infoTip(builtin ? 'Hidden accounts are not offered when you pay. Their history stays.' : 'For an account you closed. Its history stays in the reports.') + '</label>' : '') +
     '</div>', foot: '<button class="btn grow" data-a="sheetClose">Cancel</button><button class="btn pri grow" id="accSave">' + ic('check') + 'Save</button>' });
@@ -100,11 +102,13 @@ function accForm(id, opts) {
   };
   // a place decides the country (and so the usual currency and wallet services)
   const syncPlace = () => { const p = placeGet(val('locationId')); const box = $('#accCtry', sh); if (box) box.classList.toggle('hide', !!p); if (p && $('[name=country]', sh)) { $('[name=country]', sh).value = p.country; const c = $('[name=currency]', sh); if (c && !c.disabled && !a0) c.value = KC.currencyFor(p.country); } fillServices(); phoneHint(); };
-  syncPlace();
-  sh.addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (!b) return; $$('[data-k]', sh).forEach((x) => x.classList.toggle('on', x === b)); $('[name=kind]', sh).value = b.dataset.k; $('#accBank', sh).classList.toggle('hide', b.dataset.k !== 'bank'); $('#accMob', sh).classList.toggle('hide', b.dataset.k !== 'mobile'); if (!a0 && b.dataset.k === 'bank' && $('[name=locationId]', sh)) { $('[name=locationId]', sh).value = ''; syncPlace(); } });
+  // the name says what it is: the bank's name, the mobile money's name, the cash box's name
+  const nameHint = () => { const L = $('#accNameL', sh), n = $('[name=name]', sh); if (!L || !n) return; const k = val('kind') || a.kind; L.textContent = ACC_NAME[k][0]; n.placeholder = k === 'mobile' && val('provider') && val('provider') !== 'Other' ? val('provider') : ACC_NAME[k][1]; };
+  syncPlace(); nameHint();
+  sh.addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (!b) return; $$('[data-k]', sh).forEach((x) => x.classList.toggle('on', x === b)); $('[name=kind]', sh).value = b.dataset.k; $('#accBank', sh).classList.toggle('hide', b.dataset.k !== 'bank'); $('#accMob', sh).classList.toggle('hide', b.dataset.k !== 'mobile'); nameHint(); if (!a0 && $('[name=locationId]', sh)) { $('[name=locationId]', sh).value = b.dataset.k === 'bank' ? '' : placeGet(K.loc) ? K.loc : 'main'; syncPlace(); } /* a bank: the company's; a till or wallet: the shop's */ });
   sh.addEventListener('change', (e) => {
     if (e.target.name === 'locationId') return syncPlace();
-    if (e.target.name === 'provider') return phoneHint();
+    if (e.target.name === 'provider') { nameHint(); return phoneHint(); }
     if (e.target.name !== 'country') return; fillServices(); phoneHint();
     const c = $('[name=currency]', sh); if (c && !c.disabled) c.value = KC.currencyFor(e.target.value); // the usual currency of that country; it can still be changed
   });
@@ -116,8 +120,8 @@ function accForm(id, opts) {
     else {
       Object.assign(doc, { name: String(v.name || '').trim(), kind: v.kind, country: ctry, currency: used ? a.currency : v.currency, locationId: p ? p.id : '', archived: !!v.archived });
       const where = p ? p.name : countryName(ctry);
-      if (!doc.name) doc.name = v.kind === 'cash' ? 'Cash' + (isFx(doc.currency) ? ' (' + doc.currency + ')' : '') + ', ' + where : v.kind === 'bank' ? (v.bank || 'Bank') + ', ' + where : (v.provider && v.provider !== 'Other' ? v.provider : 'Wallet') + ', ' + where;
-      doc.bank = v.kind === 'bank' ? v.bank || '' : ''; doc.last4 = v.kind === 'bank' ? v.last4 || '' : '';
+      if (!doc.name) doc.name = v.kind === 'cash' ? 'Cash' + (isFx(doc.currency) ? ' (' + doc.currency + ')' : '') + ', ' + where : v.kind === 'bank' ? 'Bank, ' + where : (v.provider && v.provider !== 'Other' ? v.provider : 'Wallet') + ', ' + where;
+      doc.bank = v.kind === 'bank' ? doc.name : ''; doc.last4 = v.kind === 'bank' ? v.last4 || '' : '';
       doc.provider = v.kind === 'mobile' ? v.provider || '' : ''; doc.phone = v.kind === 'mobile' ? v.phone || '' : ''; doc.handle = '';
       if (!a0) { doc.createdAt = now; doc.since = opts.since || todayStr(); }
     }
