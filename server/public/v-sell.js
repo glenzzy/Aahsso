@@ -1002,8 +1002,7 @@ VIEWS.orders = {
     const list = tab === 'new' ? all.filter((o) => o.status === 'new') : tab === 'quoted' ? quoted : all;
     const link = S().shopEnabled && (S().shopSlug || S().shopId) ? shopLink() : '';
     return '<div class="kpis mb">' + kpi('To price', fmt(newOrders().length), 'new orders from the shop') + kpi('Waiting for customer', fmt(quoted.length), quoted.length ? F(quoted.reduce((a, o) => a + orderTotal(o), 0)) + ' to collect' : 'priced and sent') + kpi('Sold', fmt(all.filter((o) => o.status === 'done').length), 'turned into sales') + '</div>' +
-      (link ? '<div class="alert info mb row between wrap"><span>Your shop: <b>' + esc(link) + '</b></span><span class="row"><button class="btn sm" data-a="shopCopy">' + ic('copy', 'sm') + 'Copy link</button><a class="btn sm" target="_blank" rel="noopener" href="' + esc(link) + '">Open shop</a></span></div>'
-        : '<div class="alert mb">' + (can('settings') ? 'Your online shop is off. Turn it on in <a href="#settings">Settings → Online shop</a> and share the link with clients.' : 'The online shop is off. Ask the owner to turn it on in Settings.') + '</div>') +
+      shopLinkCard() + (!link && !can('settings') ? '<div class="alert mb">The online shop is off. Ask the owner to turn it on in Settings.</div>' : '') +
       '<div class="chips mb">' + [['new', 'To price'], ['quoted', 'Waiting for customer'], ['all', 'All orders']].map(([k, l]) => '<button class="chip' + (tab === k ? ' on' : '') + '" data-a="ordTab" data-v="' + k + '">' + l + '</button>').join('') + '</div>' + ordersTable(list);
   },
 };
@@ -1111,4 +1110,34 @@ A.orderReject = async (el) => {
   if (await save('orders', Object.assign({}, o, { status: 'rejected', rejectReason: why, handledBy: K.me.name || '', handledAt: new Date().toISOString() }))) { refreshSheets(); scheduleRender(); toast('Order rejected'); }
 };
 const shopLink = () => location.origin + '/s/' + (S().shopSlug || S().shopId);
+const shopOn = () => !!S().shopEnabled && !!(S().shopSlug || S().shopId);
+const shopLinkShort = () => location.host + '/s/' + (S().shopSlug || S().shopId);
+/** Store & Brocan: the customer shop link (like the bar's customer menu) — open, copy, share, QR poster; or open the shop in one tap */
+function shopLinkCard() {
+  if (!has('onlineShop') || (typeof isResto === 'function' && isResto()) || K.info.mode !== 'saas') return '';
+  if (!(can('sell') || can('payments') || can('settings'))) return '';
+  const n = KC.shopCatalog(K.raw, K.C).length;
+  if (!shopOn()) return can('settings') ? '<div class="shop-link mb"><div class="lbl">Customer shop</div><div class="row between wrap" style="gap:12px"><span>Put what you have in stock online. Customers search, filter by category and price, fill a basket and order from their phone. <b>' + fmt(n) + '</b> ' + (n === 1 ? 'item is' : 'items are') + ' ready to show.</span><button class="btn pri" data-a="shopQuickOn">' + ic('sell', 'sm') + 'Open my online shop</button></div></div>' : '';
+  const link = shopLink();
+  return '<div class="shop-link mb"><div class="lbl">Customer shop ' + infoTip('Customers open this link, search and filter what is in stock, add to their basket and order with their delivery details. Orders arrive in Online orders for you to confirm. Costs are never shown.', 'About the customer shop') + '</div><div class="shop-url">' + esc(shopLinkShort()) + '</div>' +
+    '<div class="hint mt">' + fmt(n) + ' ' + (n === 1 ? 'item' : 'items') + ' online: in stock with a price. Photos, prices and descriptions come from Stock.</div><div class="shop-acts">' +
+    '<a class="btn sm" target="_blank" rel="noopener" href="' + esc(link) + '">' + ic('sell', 'sm') + 'Open shop</a><button class="btn sm" data-a="shopCopy">' + ic('copy', 'sm') + 'Copy link</button>' +
+    '<a class="btn sm" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent('Shop online at ' + S().businessName + ': ' + link) + '">' + ic('wa', 'sm') + 'Share</a>' +
+    '<button class="btn sm" data-a="qrShopPrint">' + ic('dl', 'sm') + 'QR poster</button>' + (can('settings') ? '<button class="btn sm ghost" data-a="shopSettings">' + ic('edit', 'sm') + 'Address & message</button>' : '') + '</div></div>';
+}
 A.shopCopy = () => copyText(shopLink());
+/** open the shop with the business name as its address (the next free one if taken) */
+A.shopQuickOn = async () => {
+  const s = S(); let slug = KC.shopSlugify(s.shopSlug || s.businessName) || 'my-shop'; if (KC.shopSlugError(slug)) slug = KC.shopSlugify(slug + '-shop');
+  try { const r = await K.store.req('GET', '/api/shop-address?slug=' + encodeURIComponent(slug)); if (!r.available && slug !== s.shopSlug) slug = r.suggestion || slug; } catch (e) { /* the server checks again when it saves */ }
+  if (await saveSettings({ shopEnabled: true, shopId: s.shopId || newShopKey(), shopSlug: slug })) { toast('Your online shop is open — share the link'); render(true); }
+};
+A.shopSettings = () => { location.hash = '#settings'; setTimeout(() => { const el = document.getElementById('set-shop'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 400); };
+/* one big QR code for the shop — for the counter, the door, a flyer */
+A.qrShopPrint = async () => {
+  try { await loadScript('https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js'); } catch (e) { return toast(e.message, true); }
+  const q = qrcode(0, 'M'); q.addData(shopLink()); q.make();
+  const w = window.open('', '_blank'); if (!w) return toast('Allow pop-ups to print the QR code', true);
+  w.document.write('<!doctype html><meta charset="utf-8"><title>' + esc(tr('Shop QR')) + '</title><style>body{font-family:system-ui;margin:0;display:grid;place-items:center;min-height:100vh;text-align:center}.b{font-size:28px;font-weight:700}.s{font-size:18px;color:#444;margin-top:8px}img{width:320px;height:320px;margin-top:16px}.u{font-size:13px;color:#777;margin-top:8px}</style><div><div class="b">' + esc(S().businessName) + '</div><img src="' + q.createDataURL(8, 8) + '" alt=""><div class="s">' + esc(tr('Scan to shop online and order from your phone')) + '</div><div class="u">' + esc(shopLinkShort()) + '</div></div><script>setTimeout(()=>print(),300)<\/script>');
+  w.document.close();
+};

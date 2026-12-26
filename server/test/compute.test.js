@@ -351,6 +351,11 @@ test('online shop: catalogue hides costs, exact stock only when few; orders chec
   assert.ok(pub.every((i) => !('available' in i) && !('cost' in i) && !('unitCost' in i)));
   assert.equal(pub.find((i) => i.id === 'a').few, null);   // plenty: no exact number
   assert.equal(pub.find((i) => i.id === 'b').few, 2);      // few left: shown
+  { // shop details from the item: brand, its own description, featured, newest arrival — still no costs
+    const r2 = Object.assign({}, raw, { products: raw.products.map((p) => p.id === 'b' ? Object.assign({}, p, { brand: 'Sony', shopDesc: 'Full HD', shopFeatured: true }) : p), lots: raw.lots.map((l) => l.id === 'l2' ? Object.assign({}, l, { purchaseDate: '2026-12-01' }) : l) });
+    const tv = KC.shopCatalog(r2, KC.computeAll(r2)).map(KC.publicItem).find((i) => i.id === 'b');
+    assert.equal(tv.brand, 'Sony'); assert.equal(tv.desc, 'Full HD'); assert.equal(tv.featured, true); assert.equal(tv.added, '2026-12-01'); assert.ok(!('available' in tv));
+  }
   const ok = { customer: { name: 'Awa', phone: '+237 677 12 34 56' }, items: [{ productId: 'a', qty: 3, unitPrice: 1 }], delivery: { mode: 'agency', agency: 'General Express', destination: 'Bafoussam', fee: 99999, status: 'delivered' } };
   const r = KC.validateShopOrder(ok, cat);
   assert.equal(r.order.lines[0].unitPrice, 5000);           // client cannot set the price

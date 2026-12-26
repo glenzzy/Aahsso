@@ -441,15 +441,17 @@
    *  From the ingredients list, or marked by hand; `kitchen: false` makes an ingredient sellable again. */
   const kitchenOnly = (p) => !!p && (p.kitchen === false ? false : !!(p.kitchen || p.ingredient));
   function shopCatalog(raw, C) {
+    const added = {}; (raw.lots || []).forEach((l) => { const d = String(l.purchaseDate || ''); if (l.productId && d > (added[l.productId] || '')) added[l.productId] = d; }); // newest arrival first
     return (raw.products || []).filter((p) => !p.archived && !p.shopHidden && !kitchenOnly(p)).map((p) => {
       const x = C.prodX[p.id]; if (!x) return null;
       const available = Math.max(0, num(x.available) - num(x.reserved || 0));
       const price = x.promo ? num(x.promo.price) : num(x.priceMax);
       if (available <= 0 || price <= 0) return null;
-      return { id: p.id, name: p.name, category: p.category || 'Other', subcategory: p.subcategory || '', condition: p.condition || 'New', unit: p.unit || '', size: sizeLabel(p) || '', price: Math.round(price), was: x.promo ? Math.round(num(x.priceMax)) : null, image: p.image || '', available };
+      return { id: p.id, name: p.name, category: p.category || 'Other', subcategory: p.subcategory || '', condition: p.condition || 'New', unit: p.unit || '', size: sizeLabel(p) || '', price: Math.round(price), was: x.promo ? Math.round(num(x.priceMax)) : null, image: p.image || '', available, brand: p.brand || '', model: p.model || '', desc: String(p.shopDesc || '').slice(0, 1500), featured: !!p.shopFeatured, added: added[p.id] || '' };
     }).filter(Boolean).sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name));
   }
-  const publicItem = (i) => ({ id: i.id, name: i.name, category: i.category, subcategory: i.subcategory, condition: i.condition, unit: i.unit, size: i.size, price: i.price, was: i.was || null, image: i.image, few: i.available <= 5 ? i.available : null });
+  const publicItem = (i) => ({ id: i.id, name: i.name, category: i.category, subcategory: i.subcategory, condition: i.condition, unit: i.unit, size: i.size, price: i.price, was: i.was || null, image: i.image, few: i.available <= 5 ? i.available : null,
+    brand: i.brand || '', model: i.model || '', desc: i.desc || '', featured: !!i.featured, added: i.added || '' });
   /** Check an order sent from the public shop. Prices come from the catalogue, never from the client. */
   function validateShopOrder(body, catalog) {
     const b = body && typeof body === 'object' ? body : {};

@@ -1333,7 +1333,7 @@ app.get('/api/shop/:key', shopReadLimiter, wrap(async (req, res) => {
   const t = await shopTenant(req.params.key); if (!t) return err(res, 404, 'This shop is not available');
   const items = await cached('shop:' + t.tid, async () => { const raw = await loadAll(pool, t.tid); return KC.shopCatalog(raw, KC.computeAll(raw)).map(KC.publicItem); }); const st = t.settings;
   res.set('Cache-Control', 'no-store').json({
-    business: { name: st.businessName, tagline: st.tagline || '', phone: st.phone || '', whatsapp: st.whatsapp || st.phone || '', address: st.address || '', logo: st.logo || '', currency: st.currency || 'XAF', symbol: KC.currencySymbolOf(st), message: st.shopMessage || '' },
+    business: { name: st.businessName, tagline: st.tagline || '', phone: st.phone || '', whatsapp: st.whatsapp || st.phone || '', address: st.address || '', logo: st.logo || '', currency: st.currency || 'XAF', symbol: KC.currencySymbolOf(st), message: st.shopMessage || '', socials: KC.socialLinks(st).map((x) => ({ k: x.k, label: x.label, url: x.url })) },
     delivery: { modes: KC.DELIVERY_MODES, agencies: Array.isArray(st.shopAgencies) ? st.shopAgencies.slice(0, 30) : [] },
     items,
   });
@@ -1509,8 +1509,16 @@ app.get('/s/:key', wrap(async (req, res) => {
   const t = SHOP_KEY_RE.test(req.params.key) ? await shopTenant(req.params.key) : null;
   const slug = t && t.settings.shopSlug;
   if (slug && slug !== req.params.key) return res.redirect(301, '/s/' + encodeURIComponent(slug) + (req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : ''));
-  res.sendFile(path.join(__dirname, '..', 'public', 'shop.html'));
+  if (!t) return res.sendFile(path.join(__dirname, '..', 'public', 'shop.html'));
+  // the shop's name, words and logo in the page itself: a link shared on WhatsApp or Facebook shows a proper preview
+  const st = t.settings; const h = (v) => String(v || '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  const origin = req.protocol + '://' + req.get('host'); const logo = st.logo ? (/^https?:/.test(st.logo) ? st.logo : /^[0-9a-f-]{36}$/.test(st.logo) ? origin + '/api/images/' + st.logo : '') : '';
+  const title = (st.businessName || 'Shop') + ' — online shop'; const desc = String(st.tagline || st.shopMessage || 'Browse what is in stock and order online.').slice(0, 200);
+  const meta = '<title>' + h(title) + '</title>\n<meta name="description" content="' + h(desc) + '">\n<meta property="og:type" content="website"><meta property="og:title" content="' + h(title) + '"><meta property="og:description" content="' + h(desc) + '"><meta property="og:url" content="' + h(origin + '/s/' + (slug || req.params.key)) + '">' + (logo ? '<meta property="og:image" content="' + h(logo) + '">' : '') + '<meta name="twitter:card" content="summary">';
+  const page = shopPage || (shopPage = require('fs').readFileSync(path.join(__dirname, '..', 'public', 'shop.html'), 'utf8'));
+  res.set('Cache-Control', 'no-cache').type('html').send(page.replace(/<title>[^<]*<\/title>\s*<meta name="description"[^>]*>/, () => meta));
 }));
+let shopPage = null; // the shop page, read once
 
 /* ---------- frontend ---------- */
 app.get('/healthz', (req, res) => { res.set('Cache-Control', 'no-store'); res.json({ ok: true }); });

@@ -27,7 +27,7 @@ VIEWS.stock = {
     if (typeof isResto === 'function' && isResto() && !Drinks.ready()) Drinks.load().catch(() => {}); // the drinks' photos
     const tabs = '<div class="seg st-tabs mb" role="tablist" aria-label="Stock"><button type="button" role="tab" aria-selected="' + (K.ui.stockTab !== 'moves') + '"' + (K.ui.stockTab !== 'moves' ? ' class="on"' : '') + ' data-a="stTab" data-v="items">' + ic('stock', 'sm') + 'Items</button><button type="button" role="tab" aria-selected="' + (K.ui.stockTab === 'moves') + '"' + (K.ui.stockTab === 'moves' ? ' class="on"' : '') + ' data-a="stTab" data-v="moves">' + ic('chart', 'sm') + 'Movements</button></div>';
     if (K.ui.stockTab === 'moves') return tabs + movesView();
-    return tabs + VIEWS.stock.items();
+    return tabs + (typeof shopLinkCard === 'function' ? shopLinkCard() : '') + VIEWS.stock.items();
   },
   items() {
     const F_ = isStore() ? [['all', 'In stock'], ['low', 'Low stock'], ['out', 'Sold out'], ['every', 'All items']].concat(K.raw.products.some((p) => KC.kitchenOnly(p)) ? [['kitchen', 'Ingredients']] : []) : [['all', 'In stock'], ['transit', 'Incoming'], ['low', 'Low stock'], ['expiring', 'Expiring'], ['out', 'Sold out'], ['every', 'All items'], ['archived', 'Archived']].concat(K.raw.products.some((p) => (K.C.prodX[p.id] || {}).oversold > 0) ? [['problems', '⚠ Oversold']] : []);
@@ -231,6 +231,10 @@ function editProduct(id) {
       field('Selling price (' + baseSym() + ')', inp('priceMax', p.priceMax || '', 'inputmode="numeric" placeholder="Auto: ' + fmt(x.priceMax) + '"')) + field('Lowest allowed (' + baseSym() + ')', inp('priceMin', p.priceMin || '', 'inputmode="numeric" placeholder="Auto: ' + fmt(x.priceMin) + '"')) + '</div>' +
       '<h3 class="mt">Wholesale / bulk</h3><div class="tiny muted mb">Used automatically for Wholesale & Reseller customers, or when a line reaches the bulk quantity.</div><div class="grid3">' + field('Wholesale markup %', inp('wholesaleMarkup', p.wholesaleMarkup ?? '', 'inputmode="decimal" placeholder="Default ' + S().wholesaleMarkup + '"')) + field('Fixed wholesale price', inp('priceWholesale', p.priceWholesale || '', 'inputmode="numeric" placeholder="Auto: ' + fmt(x.priceWholesale) + '"')) + field('Bulk from qty', inp('bulkQty', p.bulkQty || '', 'inputmode="numeric" placeholder="' + (S().bulkQty ? 'Default ' + S().bulkQty : 'Off') + '"')) + '</div></div>') +
       field('Notes', '<textarea class="inp" name="notes">' + esc(p.notes || '') + '</textarea>') + (typeof isResto === 'function' && isResto() ? '<label class="toggle"><input type="checkbox" name="kitchen"' + (KC.kitchenOnly(p) ? ' checked' : '') + '>Kitchen ingredient — used in dishes, not sold</label>' : '') +
+      (has('onlineShop') && !(typeof isResto === 'function' && isResto()) ? '<div class="card pad"><h3>Online shop</h3><div class="tiny muted mb">Customers see the photo, name, brand, price and this description. Never the cost.</div>' +
+        '<label class="toggle"><input type="checkbox" name="shopShow"' + (p.shopHidden ? '' : ' checked') + '>Show in the online shop (when in stock)</label>' +
+        '<label class="toggle"><input type="checkbox" name="shopFeatured"' + (p.shopFeatured ? ' checked' : '') + '>Featured: show it first</label>' +
+        field('Description for customers', '<textarea class="inp" name="shopDesc" rows="3" maxlength="1500" placeholder="e.g. 128 GB, dual SIM, 1-year warranty. Colours: black, blue.">' + esc(p.shopDesc || '') + '</textarea>') + '</div>' : '') +
       '<label class="toggle"><input type="checkbox" name="archived" ' + (p.archived ? 'checked' : '') + '>Archive (hide from lists)</label></div>',
     foot: '<button class="btn grow" data-a="sheetClose">Cancel</button><button class="btn pri grow" id="pSave">Save</button>',
   });
@@ -242,6 +246,7 @@ function editProduct(id) {
     ['priceMax', 'priceMin', 'priceWholesale', 'bulkQty'].forEach((k) => { if (k in v) v[k] = v[k] === '' ? null : num(v[k]); });
     if (v.barcode && K.raw.products.some((o) => o.id !== id && o.barcode === v.barcode)) return toast('Another item already uses this barcode', true);
     v.size = v.size === '' ? null : num(v.size);
+    if ('shopShow' in v) { v.shopHidden = !v.shopShow; delete v.shopShow; v.shopDesc = String(v.shopDesc || '').slice(0, 1500); }
     if ('kitchen' in v) { v.kitchen = !!v.kitchen; if (v.kitchen && rMenuUses(id).length) return toast(p.name + ' is on the menu as itself (' + rMenuUses(id).join(', ') + ') — take it off the menu first, or keep it for sale', true); }
     const uo = readUoms(sh); if (typeof uo === 'string') return toast(uo, true); Object.assign(v, uo);
     const packs = readPacks(sh, p); if (typeof packs === 'string') return toast(packs, true); v.packs = packs; ['pkName0', 'pkSize0', 'pkPrice0', 'pkName1', 'pkSize1', 'pkPrice1', 'pkName2', 'pkSize2', 'pkPrice2'].forEach((k) => delete v[k]);
