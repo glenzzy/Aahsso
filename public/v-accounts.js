@@ -295,7 +295,7 @@ function plBetween(from, to) {
   const expT = K.raw.expenses.filter((e) => inR(e.date || '')).reduce((a, e) => a + num(e.amount), 0);
   const losses = K.raw.adjustments.filter((a) => !a.cookId && inR(a.date || '') && num(a.qty) < 0).reduce((a, j) => a + adjCost(j), 0);
   const at = KC.assetTotals(K.raw.assets, S(), from, to); const interest = KC.capitalInterest(K.raw, from, to);
-  return st.profit - expT - losses - at.depreciation + at.gain - interest;
+  return st.profit - expT - losses - at.depreciation + at.gain - interest + KC.overShort(K.raw, S(), from, to);
 }
 function finNetWorth() {
   const base = baseCode(); const op = byId('capital', 'opening');

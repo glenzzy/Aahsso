@@ -34,7 +34,7 @@ const PORT = process.env.PORT || 8080;
 const SECRET = process.env.JWT_SECRET;
 if (!SECRET || SECRET.length < 16) { console.error('Set JWT_SECRET (16+ chars) in .env'); process.exit(1); }
 
-const COLLECTIONS = ['settings', 'products', 'lots', 'shipments', 'customers', 'sales', 'adjustments', 'expenses', 'locations', 'transfers', 'handovers', 'suppliers', 'bills', 'reminders', 'audits', 'assets', 'funders', 'loans', 'capital', 'orders', 'promos', 'staff', 'attendance', 'rota', 'leaves', 'payroll', 'tills', 'losses', 'claims', 'menu', 'areas', 'tables', 'tabs', 'rorders', 'reservations', 'accounts', 'moves'];
+const COLLECTIONS = ['settings', 'products', 'lots', 'shipments', 'customers', 'sales', 'adjustments', 'expenses', 'locations', 'transfers', 'handovers', 'suppliers', 'bills', 'reminders', 'audits', 'assets', 'funders', 'loans', 'capital', 'orders', 'promos', 'staff', 'attendance', 'rota', 'leaves', 'payroll', 'tills', 'losses', 'claims', 'menu', 'areas', 'tables', 'tabs', 'rorders', 'reservations', 'accounts', 'moves', 'closings'];
 // Which permissions allow writing each collection (any one of them). Permission model lives in compute.js.
 const WRITE_PERMS = {
   settings: ['settings'], products: ['stockEdit', 'purchases'], lots: ['purchases', 'containers'], shipments: ['containers'],
@@ -52,6 +52,7 @@ const WRITE_PERMS = {
   menu: ['menu'], areas: ['tables'], tables: ['tables', 'serve', 'bills'], tabs: ['serve', 'bills'], rorders: ['serve', 'bills', 'kds'], reservations: ['reservations'],
   // money: where it is kept (banks, tills, wallets — at home or abroad) and money moved between them
   accounts: ['settings', 'capital'], moves: ['capital', 'handover'],
+  closings: ['payments', 'handover', 'capital'], // closing the day (counted, locked); only the owner reopens one
 };
 const DELETE_PERMS = { accounts: ['settings', 'capital'], moves: ['capital', 'handover'], rota: ['hr'], menu: ['menu'], areas: ['tables'], tables: ['tables'], reservations: ['reservations'], products: ['stockEdit'], lots: ['purchases'], shipments: ['containers'], adjustments: ['stockEdit'], expenses: ['expenses'], customers: ['customers'], bills: ['suppliers'], suppliers: ['suppliers'], assets: ['assets'], funders: ['capital'], loans: ['capital'], capital: ['capital'], orders: ['cancel'], promos: ['stockEdit'], staff: ['hr'], attendance: ['hr'], leaves: ['hr'], payroll: ['payroll'] };
 const grp = (n) => String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ','); // 25,000
@@ -722,6 +723,20 @@ async function cached(key, fn) {
   const v = await fn(); pageCache.set(key, { at: Date.now(), v }); if (pageCache.size > 500) pageCache.delete(pageCache.keys().next().value); return v;
 }
 const forgetTenant = (tid) => { roleCache.delete(tid); for (const k of pageCache.keys()) if (k.endsWith(':' + tid)) pageCache.delete(k); };
+/** the money side of a business (closing the day, locked days) */
+const MONEY_COLS = ['settings', 'accounts', 'locations', 'sales', 'bills', 'expenses', 'claims', 'assets', 'capital', 'moves', 'closings'];
+async function loadMoney(c, tid) {
+  const r = await c.query('SELECT collection, id, data FROM documents WHERE tenant_id=$1 AND collection = ANY($2)', [tid, MONEY_COLS]);
+  const raw = { settings: {} }; MONEY_COLS.forEach((k) => { if (k !== 'settings') raw[k] = []; });
+  r.rows.forEach((x) => { const d = Object.assign({}, x.data, { id: x.id }); if (x.collection === 'settings') { if (x.id === 'main') raw.settings = d; } else raw[x.collection].push(d); });
+  raw.settings = Object.assign({}, KC.DEFAULT_SETTINGS, raw.settings); return raw;
+}
+/** a change that would alter a closed day: the error, or null (cheap when the business never closed a day) */
+async function lockGate(c, tid, col, next, prev) {
+  if (!KC.LOCK_COLS.includes(col)) return null;
+  const n = (await c.query("SELECT 1 FROM documents WHERE tenant_id=$1 AND collection='closings' AND NOT (data ? 'reopened' AND data->>'reopened' = 'true') LIMIT 1", [tid])).rows.length; if (!n) return null;
+  const raw = await loadMoney(c, tid); return KC.lockCheck(col, next, prev, raw, raw.settings);
+}
 async function loadAll(c, tid) {
   const r = await c.query("SELECT collection, id, data FROM documents WHERE tenant_id=$1 AND collection IN ('settings','products','lots','shipments','sales','adjustments','transfers','promos')", [tid]);
   const raw = { settings: {}, products: [], lots: [], shipments: [], sales: [], adjustments: [], transfers: [], promos: [] };
@@ -755,6 +770,8 @@ app.put('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, res) 
     if (['sales', 'adjustments', 'lots', 'shipments', 'transfers'].includes(col)) await c.query('SELECT pg_advisory_xact_lock(hashtext($1))', [u.tenant_id]);
     const prev = (await c.query('SELECT data FROM documents WHERE tenant_id=$1 AND collection=$2 AND id=$3 FOR UPDATE', [u.tenant_id, col, id])).rows[0];
     if (col !== 'attendance' && col !== 'leaves') { const g = await clockGate(c, u); if (g) return { status: 403, error: g }; } // not clocked in: nothing but clocking in
+    // a closed day stays as it was counted: nothing dated on or before it changes until the owner reopens it
+    { const lk = await lockGate(c, u.tenant_id, col, Object.assign({}, body, { id }), prev ? Object.assign({}, prev.data, { id }) : null); if (lk) return { status: 409, error: lk, code: 'locked' }; }
 
     const P = perms(u);
     if (col === 'products' && !P.costs && prev) { body.priceMax = prev.data.priceMax ?? null; body.priceMin = prev.data.priceMin ?? null; body.markup = prev.data.markup ?? null; body.minMarkup = prev.data.minMarkup ?? null; body.priceHistory = prev.data.priceHistory || []; }
@@ -989,6 +1006,16 @@ app.put('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, res) 
       }
       if (!body.approvals.length) delete body.approvals;
     }
+    if (col === 'closings') { // closing the day: the server works out what each account should hold; only the owner reopens
+      await c.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['closings:' + u.tenant_id]);
+      const raw = await loadMoney(c, u.tenant_id); const today = KC.addDays(new Date().toISOString().slice(0, 10), 1);
+      const pd = prev ? Object.assign({}, prev.data, { id }) : null; const nb = Object.assign({}, body, { id });
+      const bad = KC.closingCheck(nb, pd, raw, raw.settings, { today, canReopen: anyU(u, ['capital']) }); if (bad) return { status: 400, error: bad };
+      Object.keys(body).forEach((k) => delete body[k]); Object.assign(body, nb); delete body.id;
+      if (!pd) { body.byId = u.id; body.by = u.name; body.at = new Date().toISOString(); body.countedBy = String(body.countedBy || '').slice(0, 80); }
+      else if (body.reopened && !pd.reopened) { body.reopenedById = u.id; body.reopenedBy = u.name; body.reopenedAt = new Date().toISOString(); }
+      if (!P.allLocations && body.place !== (u.location_id || 'main') && !anyU(u, ['capital'])) return { status: 403, error: 'You can only close the day at your own location' };
+    }
     await c.query(`INSERT INTO documents(tenant_id,collection,id,data,updated_by,updated_at) VALUES ($1,$2,$3,$4,$5,now())
                    ON CONFLICT (tenant_id,collection,id) DO UPDATE SET data=EXCLUDED.data, updated_by=EXCLUDED.updated_by, updated_at=now()`, [u.tenant_id, col, id, JSON.stringify(body), u.id]);
     await c.query('INSERT INTO audit_log(tenant_id,user_id,user_name,location_id,action,collection,doc_id,before,after) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)', [u.tenant_id, u.id, u.name, body.locationId || body.to || u.location_id || 'main', prev ? 'update' : 'create', col, id, prev ? JSON.stringify(prev.data) : null, JSON.stringify(body)]);
@@ -1013,6 +1040,8 @@ app.delete('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, re
       const used = raw.sales.some((s) => (s.lines || []).some((l) => (col === 'products' ? l.productId === id : (l.alloc || []).some((a) => a.lotId === id))));
       if (used) return { status: 409, error: 'This record has sales and cannot be deleted' };
     }
+    { const cur = (await c.query('SELECT data FROM documents WHERE tenant_id=$1 AND collection=$2 AND id=$3', [u.tenant_id, col, id])).rows[0];
+      const lk = cur && await lockGate(c, u.tenant_id, col, null, Object.assign({}, cur.data, { id })); if (lk) return { status: 409, error: lk }; }
     const prev = (await c.query('DELETE FROM documents WHERE tenant_id=$1 AND collection=$2 AND id=$3 RETURNING data', [u.tenant_id, col, id])).rows[0];
     if (col === 'moves') await c.query("DELETE FROM documents WHERE tenant_id=$1 AND collection='expenses' AND id=$2", [u.tenant_id, 'e_mv_' + id]);
     if (prev) await c.query("INSERT INTO audit_log(tenant_id,user_id,user_name,location_id,action,collection,doc_id,before) VALUES ($1,$2,$3,$4,'delete',$5,$6,$7)", [u.tenant_id, u.id, u.name, u.location_id || 'main', col, id, JSON.stringify(prev.data)]);

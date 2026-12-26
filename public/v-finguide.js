@@ -21,7 +21,7 @@ function finGuide() {
   ].filter(Boolean);
   // 2. routine
   const keep = [
-    tabs.includes('daycash') && ['Every day', 'Close the day', 'Count the cash in each till and check the mobile money. Aahsso shows at once if something is missing.', 'Cash handover', 'tab:daycash'],
+    tabs.includes('daycash') && ['Every day', 'Close the day', 'Count the money in each account and close the day. A gap is booked as cash over or short, and the day is locked so nobody changes it later.', 'Daily report', 'tab:daycash'],
     typeof canMove === 'function' && canMove() && ['When money moves', 'Move money between accounts', 'Cash taken to the bank, a MoMo withdrawal, dollars changed: record it as a move, not as a sale or an expense.', 'Move money', 'mvNew'],
     capOk && ['When owners or lenders are involved', 'Record a capital entry', 'An owner puts money in or takes some out, you receive a loan or pay one back: one entry, and the accounts and the capital stay right.', 'Record entry', 'capNew'],
     tabs.includes('pl') && ['Every month', 'Read your numbers', 'Profit & Loss says if you made money. Cash Flow says where the cash came from and went. Net worth says what the business is worth.', 'Profit & Loss', 'tab:pl'],

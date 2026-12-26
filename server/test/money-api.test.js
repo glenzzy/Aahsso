@@ -67,3 +67,32 @@ test('who may: a sales rep neither adds accounts nor moves money, nor sees the m
   assert.equal((await put(S.m, 'accounts', 'ac_m', { name: 'Mine', kind: 'cash', currency: 'XAF' })).status, 403, 'a manager does not add accounts');
   const mm = await put(S.m, 'moves', 'mv_m', { date: '2026-12-15', fromId: 'cash', toId: 'bank', sent: 1000 }); assert.equal(mm.status, 200, 'a manager banks the till: ' + JSON.stringify(mm.body));
 });
+
+test('closing the day: the server works out what was expected, locks the day, and only the owner reopens it', async () => {
+  const day = new Date(Date.now() - 3 * 864e5).toISOString().slice(0, 10), before = new Date(Date.now() - 4 * 864e5).toISOString().slice(0, 10), after = new Date(Date.now() - 2 * 864e5).toISOString().slice(0, 10);
+  assert.equal((await put(S.o, 'accounts', 'cash', { archived: false })).status, 200); // hidden in the first test
+  assert.equal((await put(S.o, 'expenses', 'e_cl1', { date: day, amount: 2000, method: 'Cash', category: 'Transport' })).status, 200);
+  const accs = docs(await list(S.o, 'accounts'));
+  const mine = [{ id: 'cash' }].concat(accs.filter((a) => !a.archived && a.locationId === 'main'));
+  const miss = await put(S.m, 'closings', 'cl_main_' + day, { place: 'main', date: day, counts: [] });
+  assert.equal(miss.status, 400); assert.match(miss.body.error, /Count every account/);
+  const counts = mine.map((a) => ({ accId: a.id, counted: a.id === 'cash' ? -2500 : 0, expected: 999999 }));
+  const wrongId = await put(S.m, 'closings', 'cl_main_x', { place: 'main', date: day, counts }); assert.equal(wrongId.status, 400);
+  const ok = await put(S.m, 'closings', 'cl_main_' + day, { place: 'main', date: day, counts, countedBy: 'Meg' }); assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  const cl = docs(await list(S.o, 'closings')).find((x) => x.id === 'cl_main_' + day);
+  const cash = cl.counts.find((n) => n.accId === 'cash'); assert.ok(cash && cash.expected !== 999999, 'the server sets what was expected');
+  assert.equal(cash.diff, -2500 - cash.expected); assert.equal(cl.by, 'Meg');
+  // locked: no expense on or before the day, nothing deleted; after it, fine
+  const lk = await put(S.o, 'expenses', 'e_cl2', { date: before, amount: 500, method: 'Cash', category: 'Transport' });
+  assert.equal(lk.status, 409); assert.match(lk.body.error, /is closed at/);
+  assert.equal((await api('DELETE', '/api/data/expenses/e_cl1', S.o)).status, 409);
+  assert.equal((await put(S.o, 'expenses', 'e_cl3', { date: after, amount: 500, method: 'Cash', category: 'Transport' })).status, 200);
+  assert.equal((await put(S.m, 'closings', 'cl_main_' + before, { place: 'main', date: before, counts })).status, 400, 'an earlier day is already locked');
+  assert.equal((await put(S.m, 'closings', 'cl_main_' + day, Object.assign({}, cl, { counts: [] }))).status, 400, 'a closing never changes');
+  // only the owner reopens
+  assert.equal((await put(S.m, 'closings', 'cl_main_' + day, Object.assign({}, cl, { reopened: true }))).status, 400);
+  const rs = await put(S.s, 'closings', 'cl_main_' + day, Object.assign({}, cl, { reopened: true })); assert.equal(rs.status, 400); assert.match(rs.body.error, /Only the owner/);
+  const ro = await put(S.o, 'closings', 'cl_main_' + day, Object.assign({}, cl, { reopened: true })); assert.equal(ro.status, 200, JSON.stringify(ro.body));
+  assert.equal((await put(S.o, 'expenses', 'e_cl2', { date: before, amount: 500, method: 'Cash', category: 'Transport' })).status, 200, 'reopened: free again');
+  assert.equal((await api('DELETE', '/api/data/closings/cl_main_' + day, S.o)).status, 403, 'a closing is never deleted');
+});

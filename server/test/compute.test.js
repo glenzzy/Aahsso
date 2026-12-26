@@ -899,3 +899,41 @@ test('money: wallet emails and tags; the Gambian dalasi', () => {
   assert.equal(KC.readHandle('Ama@Mail.com', 'Zelle'), 'Ama@Mail.com'); assert.equal(KC.readHandle('$ama', 'Cash App'), '$ama'); assert.equal(KC.readHandle('no way', 'Zelle'), null);
   assert.equal(KC.currencyFor('GM'), 'GMD'); assert.ok(KC.walletServices('GM').includes('Wave'));
 });
+
+test('closing the day: the count gap is booked, the day and the days before it are locked, the owner reopens', () => {
+  const S = { currency: 'XAF' };
+  const raw = { settings: S, accounts: [{ id: 'ac_usd', name: 'Dollar box', kind: 'cash', currency: 'USD', locationId: 'main' }], locations: [], sales: [], closings: [],
+    expenses: [{ id: 'e1', date: '2026-12-20', amount: 1000, method: 'Cash', category: 'Rent' }],
+    capital: [{ id: 'opening', type: 'opening', date: '2026-12-01', accounts: [{ id: 'cash', amount: 50000 }, { id: 'ac_usd', amount: 100 }] }] };
+  assert.deepEqual(KC.placeAccounts(raw, S, 'main').map((a) => a.id).sort(), ['ac_usd', 'cash'], 'the till and the dollar box; not the bank, not unused wallets');
+  const cl = { id: 'cl_main_2026-12-20', place: 'main', date: '2026-12-20', counts: [{ accId: 'cash', counted: 48500 }] };
+  assert.match(KC.closingCheck(cl, null, raw, S, { today: '2026-12-26' }), /Count every account: Dollar box/);
+  cl.counts.push({ accId: 'ac_usd', counted: 100, expected: 5 }); // the expected amount is the system's, never the phone's
+  assert.equal(KC.closingCheck(cl, null, raw, S, { today: '2026-12-26' }), null);
+  assert.deepEqual(cl.counts.map((n) => [n.accId, n.expected, n.diff]), [['cash', 49000, -500], ['ac_usd', 100, 0]]);
+  assert.match(KC.closingCheck(Object.assign({}, cl, { date: '2026-12-27', id: 'cl_main_2026-12-27' }), null, raw, S, { today: '2026-12-26' }), /once it has started/);
+  raw.closings.push(cl);
+  assert.equal(KC.accountBalances(raw, S).rows.find((r) => r.id === 'cash').bal, 48500, 'the shortage leaves the till');
+  near(KC.overShort(raw, S, '2026-12-01', '2026-12-31'), -500);
+  assert.equal(KC.lockedThrough(raw, 'main'), '2026-12-20');
+  // locked: nothing dated on or before it changes; after it, all is free
+  assert.match(KC.lockCheck('expenses', { id: 'e2', date: '2026-12-19', amount: 500, method: 'Cash' }, null, raw, S), /2026-12-19 is closed/);
+  assert.equal(KC.lockCheck('expenses', { id: 'e2', date: '2026-12-21', amount: 500, method: 'Cash' }, null, raw, S), null);
+  assert.match(KC.lockCheck('expenses', null, raw.expenses[0], raw, S), /closed/, 'not deleted either');
+  assert.equal(KC.lockCheck('expenses', Object.assign({}, raw.expenses[0], { description: 'Shop rent' }), raw.expenses[0], raw, S), null, 'a note that moves no money is fine');
+  const sale = { id: 's1', date: '2026-12-18', locationId: 'main', lines: [{ productId: 'p', qty: 1, unitPrice: 100 }], payments: [] };
+  assert.equal(KC.lockCheck('sales', Object.assign({}, sale, { payments: [{ id: 'p1', amount: 100, method: 'Cash', date: '2026-12-26' }] }), sale, raw, S), null, 'a debt paid today on an old sale');
+  assert.match(KC.lockCheck('sales', Object.assign({}, sale, { status: 'cancelled' }), sale, raw, S), /closed/, 'what was sold on a closed day stays');
+  assert.equal(KC.lockCheck('sales', Object.assign({}, sale, { locationId: 'b1' }), Object.assign({}, sale, { locationId: 'b1' }), raw, S), null);
+  // a closing never changes; only the owner reopens, from the most recent day
+  assert.match(KC.closingCheck(Object.assign({}, cl), cl, raw, S, {}), /already closed/);
+  assert.match(KC.closingCheck(Object.assign({}, cl, { reopened: true }), cl, raw, S, { canReopen: false }), /Only the owner/);
+  raw.closings.push({ id: 'cl_main_2026-12-22', place: 'main', date: '2026-12-22', counts: [] });
+  assert.match(KC.closingCheck(Object.assign({}, cl, { reopened: true }), cl, raw, S, { canReopen: true }), /Reopen 2026-12-22 first/);
+  raw.closings.pop();
+  const re = Object.assign({}, cl, { reopened: true, counts: [] });
+  assert.equal(KC.closingCheck(re, cl, raw, S, { canReopen: true }), null); assert.equal(re.counts.length, 2, 'what was counted is kept');
+  raw.closings[0] = re;
+  assert.equal(KC.lockCheck('expenses', { id: 'e2', date: '2026-12-19', amount: 500, method: 'Cash' }, null, raw, S), null, 'reopened: free again');
+  assert.equal(KC.accountBalances(raw, S).rows.find((r) => r.id === 'cash').bal, 49000, 'and the gap is taken off');
+});

@@ -217,7 +217,7 @@ const IP = {
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 010 18M12 3a14 14 0 000 18"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0116 0"/>', help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.2a2.6 2.6 0 015 .8c0 1.7-2.5 2.2-2.5 3.8M12 17.2h.01"/>',
   card: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h3"/>', logout: '<path d="M14 4h5v16h-5M10 8l-4 4 4 4M6 12h10"/>',
-  check: '<path d="M5 12l5 5 9-11"/>', clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', back: '<path d="M15 6l-6 6 6 6"/>',
+  check: '<path d="M5 12l5 5 9-11"/>', lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>', clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', back: '<path d="M15 6l-6 6 6 6"/>',
   key: '<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M15 8l2 2"/>', cam: '<path d="M3 8h4l2-3h6l2 3h4v12H3z"/><circle cx="12" cy="13" r="3.5"/>',
   tag: '<path d="M3 12V3h9l9 9-9 9-9-9z"/><circle cx="8" cy="8" r="1.5"/>', undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 010 10h-3"/>',
 };
@@ -330,6 +330,7 @@ async function save(col, obj) {
   if (planGate()) { if (K.store && K.store._refresh) K.store._refresh(col); return false; } // the app is closed until a plan is chosen: background setup waits
   const prev = col === 'settings' ? JSON.parse(JSON.stringify(K.raw.settings || {})) : (K.raw[col] || []).find((x) => x.id === obj.id);
   const prevCopy = prev ? JSON.parse(JSON.stringify(prev)) : null;
+  if (prev !== obj && KC.LOCK_COLS.includes(col)) { const lk = KC.lockCheck(col, obj, prevCopy, K.raw, S()); if (lk) { toast(lk, true); return false; } } // a closed day stays as counted
   obj.updatedAt = new Date().toISOString();
   if (!obj.createdAt) obj.createdAt = obj.updatedAt;
   const logIt = (off) => logActivity(col, prevCopy, JSON.parse(JSON.stringify(obj)), off);
@@ -391,7 +392,9 @@ async function askApproval(d) {
 }
 async function remove(col, id) {
   if (planGate()) return false;
-  const prev = (K.raw[col] || []).find((x) => x.id === id); if (prev) logActivity(col, JSON.parse(JSON.stringify(prev)), null);
+  const prev = (K.raw[col] || []).find((x) => x.id === id);
+  if (prev && KC.LOCK_COLS.includes(col)) { const lk = KC.lockCheck(col, null, prev, K.raw, S()); if (lk) { toast(lk, true); return false; } }
+  if (prev) logActivity(col, JSON.parse(JSON.stringify(prev)), null);
   K.raw[col] = K.raw[col].filter((x) => x.id !== id); recompute();
   if (K.outbox.length || navigator.onLine === false) { enqueue(col, id, null); flushOutbox(); return true; }
   const done = inflight(col, id, null);

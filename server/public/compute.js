@@ -1653,6 +1653,7 @@
     assetBuy: ['inv', 'Equipment bought'], assetSell: ['inv', 'Equipment sold'],
     injection: ['fin', 'Capital injections'], loan: ['fin', 'Loan proceeds'], drawing: ['fin', 'Withdrawals by owners'], principal: ['fin', 'Loan principal repaid'],
     moveIn: ['mv', 'Money moved in'], moveOut: ['mv', 'Money moved out'],
+    overshort: ['out', 'Cash over or short'],
   };
   const cfRow = (key) => CF_ROWS[key] || (String(key).startsWith('exp:') ? ['out', String(key).slice(4) || 'Other expenses'] : ['out', key]);
   /** which account the money went through: Cash, MTN MoMo, Orange Money or Bank */
@@ -1730,10 +1731,86 @@
       push(m.date, 'moveOut', -1, home, Object.assign({}, x, { acc: from, camt: sent, label: 'Moved to ' + to.name + (m.note ? ' — ' + m.note : '') }));
       push(m.date, 'moveIn', 1, home, Object.assign({}, x, { acc: to, camt: got, label: 'Moved from ' + from.name + (m.note ? ' — ' + m.note : '') }));
     });
+    // closing the day: what was counted against what the records said — the gap is cash over (in) or short (out)
+    closingsOf(raw).forEach((cl) => (cl.counts || []).forEach((n) => {
+      const ac = AP.byId[n.accId]; const d = r2(num(n.counted) - num(n.expected)); if (!ac || !d) return;
+      const home = ac.currency === base ? d : d * (rateOf(S, ac.currency, null, cl.date) || 1);
+      push(cl.date, 'overshort', d > 0 ? 1 : -1, Math.abs(home), { acc: ac, camt: Math.abs(d), method: '', ref: '', who: cl.by || '', label: d > 0 ? 'Cash over at closing' : 'Cash short at closing', src: 'closings', id: cl.id, locationId: cl.place });
+    }));
     out.sort((a, b) => a.date.localeCompare(b.date)); realized.sort((a, b) => a.date.localeCompare(b.date));
     return { lines: out, realized, AP };
   }
   function cashLedger(raw, S) { return moneyLedger(raw, S).lines; }
+  /** days closed (counted and locked), per place; a reopened day no longer counts */
+  function closingsOf(raw) { return (raw.closings || []).filter((c) => c && c.date && c.place && !c.reopened && !c.deleted); }
+  /** the last day closed at a place ('' if none): that day and every day before it are locked */
+  function lockedThrough(raw, place) { let m = ''; closingsOf(raw).forEach((c) => { if (c.place === place && c.date > m) m = c.date; }); return m; }
+  /** cash over (+) or short (−) found when closing days between two dates, in the home currency */
+  function overShort(raw, S, from, to, place) {
+    if (!closingsOf(raw).length) return 0; S = S || raw.settings || {};
+    return moneyLedger({ accounts: raw.accounts || [], locations: raw.locations || [], settings: raw.settings || {}, closings: raw.closings }, S).lines
+      .filter((x) => x.key === 'overshort' && (!from || x.date >= from) && (!to || x.date <= to) && (!place || x.locationId === place)).reduce((a, x) => a + x.dir * x.amount, 0);
+  }
+  /** the accounts counted when closing a day at a place: the till and wallets kept there (a bank only when it is set
+   *  to that place), that are in use and not hidden */
+  function placeAccounts(raw, S, place, AB) {
+    AB = AB || accountBalances(raw, S);
+    return AB.rows.filter((a) => a.used && !a.archived && accLoc(a) === place && (a.kind !== 'bank' || (a.locationId !== undefined && a.locationId !== null && a.locationId !== '')));
+  }
+  const LOCK_COLS = ['sales', 'expenses', 'bills', 'capital', 'moves', 'assets', 'claims'];
+  const saleDay = (s) => String((s && (s.date || s.createdAt)) || '').slice(0, 10);
+  /** a change that would alter a closed (locked) day: the error to show, or null. next = the record after the change
+   *  (null when deleted), prev = before it (null when new). Money lines on or before the place's last closed day must
+   *  stay exactly the same; for a sale, also what was sold that day. */
+  function lockCheck(col, next, prev, raw, S) {
+    if (!LOCK_COLS.includes(col)) return null; const cls = closingsOf(raw); if (!cls.length) return null;
+    S = S || raw.settings || {}; const lock = {}; cls.forEach((c) => { if (!lock[c.place] || c.date > lock[c.place]) lock[c.place] = c.date; });
+    const AP = accountPicker(raw, S);
+    const sig = (doc) => {
+      if (!doc) return []; const mini = { accounts: raw.accounts || [], locations: raw.locations || [], settings: raw.settings || {}, bills: col === 'assets' ? raw.bills || [] : [] }; mini[col] = [doc];
+      const out = moneyLedger(mini, S).lines.map((x) => ({ place: x.locationId || accLoc(AP.byId[x.accId]) || 'main', date: x.date, s: [x.date, x.key, x.dir, x.amount, x.accId, x.camt, x.pay || ''].join('|') }));
+      if (col === 'sales') out.push({ place: doc.locationId || 'main', date: saleDay(doc), s: 'sale|' + JSON.stringify([doc.status === 'cancelled', (doc.lines || []).map((l) => [l.productId, num(l.qty), num(l.unitPrice)]), num(doc.discount), doc.customerId || ''] ) });
+      return out.filter((x) => lock[x.place] && x.date && x.date <= lock[x.place]);
+    };
+    const a = sig(prev), b = sig(next); const k = (x) => x.place + '#' + x.s; const n = {};
+    a.forEach((x) => (n[k(x)] = (n[k(x)] || 0) + 1)); b.forEach((x) => (n[k(x)] = (n[k(x)] || 0) - 1));
+    const bad = a.concat(b).find((x) => n[k(x)]); if (!bad) return null;
+    const pl = (placesOf(raw, S).find((p) => p.id === bad.place) || {}).name || 'this place';
+    return 'The day ' + bad.date + ' is closed at ' + pl + ' · Ask the owner to reopen it to change it';
+  }
+  /** checks a day's closing and fixes what the system knows better (expected amounts). Returns an error or null.
+   *  opts: { today, canReopen }. A closing never changes once saved, except to be reopened (by the owner). */
+  function closingCheck(next, prev, raw, S, opts) {
+    opts = opts || {}; S = S || raw.settings || {}; const place = String(next.place || ''), date = String(next.date || '').slice(0, 10);
+    if (!place || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return 'Choose the place and the day to close';
+    if (next.id && next.id !== 'cl_' + place + '_' + date) return 'This closing does not match its place and day';
+    const others = { closings: (raw.closings || []).filter((c) => c.id !== next.id) };
+    if (prev && !prev.reopened) {
+      if (!next.reopened) return 'This day is already closed';
+      if (!opts.canReopen) return 'Only the owner can reopen a closed day';
+      const later = closingsOf(others).find((c) => c.place === prev.place && c.date > prev.date);
+      if (later) return 'Reopen ' + later.date + ' first: days are reopened from the most recent';
+      Object.keys(next).forEach((key) => { if (!['reopened', 'reopenedBy', 'reopenedById', 'reopenedAt'].includes(key)) next[key] = prev[key]; });
+      return null;
+    }
+    if (next.reopened) return 'This day is not closed';
+    if (!placesOf(raw, S).some((p) => p.id === place)) return 'Unknown place';
+    if (opts.today && date > opts.today) return 'A day can only be closed once it has started';
+    const lt = lockedThrough(others, place); if (lt && date <= lt) return 'Days up to ' + lt + ' are already closed here';
+    const AB = accountBalances(Object.assign({}, raw, others), S, date);
+    const accs = placeAccounts(raw, S, place, AB); const counts = Array.isArray(next.counts) ? next.counts : [];
+    if (!accs.length) return 'This place has no money account to count';
+    const out = [];
+    for (const a of accs) {
+      const n = counts.find((x) => x && x.accId === a.id); const v = n ? Number(n.counted) : NaN;
+      if (!n || n.counted === '' || n.counted === null || !isFinite(v)) return 'Count every account: ' + a.name + ' is missing';
+      const r = AB.rows.find((x) => x.id === a.id) || { bal: 0 };
+      out.push({ accId: a.id, name: a.name, currency: a.currency, expected: Math.round(num(r.bal) * 100) / 100, counted: Math.round(v * 100) / 100 });
+    }
+    out.forEach((x) => (x.diff = Math.round((x.counted - x.expected) * 100) / 100));
+    next.counts = out; next.place = place; next.date = date; delete next.reopened;
+    return null;
+  }
   /** the starting money: { date, rates, own: {accountId: amount in its currency}, home: {accountId: home value} } */
   function openingMoney(raw, S) {
     S = S || raw.settings || {}; const base = S.currency || 'XAF';
@@ -2223,7 +2300,7 @@
   function creditLimitOf(S, c) { if (!c) return null; const v = c.creditLimit; if (v !== undefined && v !== null && v !== '') return num(v); const d = S.defaultCreditLimit; return d !== undefined && d !== null && d !== '' ? num(d) : null; }
 
   return { ASSET_CATS, ASSET_LIFE, ASSET_STATUSES, ASSET_GONE, DEP_METHODS, assetCost, assetStart, assetLife, assetMethod, assetBookOn, assetValue, assetDepreciation, assetTotals, assetSchedule, assetGone, assetCheck,
-    PACK_NAMES, packsOf, packText, lineQtyText, STD_UOM, DEFAULT_UNITS, unitsOf, isStdUnit, uomKey, uomBase, uomFactor, uomDecimal, uomPlural, uomsOf, sellUnitsOf, uomAutoPrice, LOSS_CAUSES, lossCause, lossCauseOf, lossCheck, ACT_TYPES, describeChange, rolesWith, rateOf, histRate, fxHistWith, ACC_KINDS, COUNTRY_INFO, COUNTRY_CODES, BUILTIN_IDS, homeCountry, currencyFor, walletServices, normPhone, moneyAccounts, accountPicker, methodOfAccount, accountCheck, moveCheck, moveHome, moneyLedger, openingMoney, accountBalances, netWorth, replacementCost, accLoc, placesOf, whereIs, HANDLE_SERVICES, readHandle, RETURN_REASONS, TRANSFER_REASONS, CURRENCIES, validateTransfer, isWholesale, autoPrice, priceFloor, collectedBy, billTotals, dueDateOf, lotCap, customerBalance, creditLimitOf, num, roundTo, DEFAULT_SETTINGS, DEFAULT_MOMO_FEE_TABLES, CATEGORIES, SOURCE_TYPES, EXPENSE_STAGES, EXPENSE_PHASES, expenseStage, allocTax, sellingPrices, PROMO_TYPES, promoStatus, promoActive, promoCovers, promoPriceOf, localDay, currencySymbolOf, shipPhase, CONDITIONS, WORKING, DELIVERY_MODES, OUR_DELIVERY, DELIVERY_PAY_WHEN, deliveryRule, handOverBlock, DELIVERY_PAYERS, DELIVERY_STATUSES, deliveryModeLabel, isDelivery, deliveryFeeDue, cleanDelivery, shopCatalog, FEATURES, FEATURE_KEYS, EDITIONS, EDITION_KEYS, editionOf, editionLabel, editionShort, BAR_CATEGORIES, locWord, limitLabel, editionHas, featuresOf, featureOn, anyOn, PERM_FEATURE, permFeatureOn, ROUTE_FEATURE, routeFeatureOn, COLLECTION_FEATURE, HIDDEN_WHEN_OFF, permsWithFeatures, staffIdOf, PAY_TYPES, isWeekKey, weekOf, inPeriod, payEvery, periodOf, LEAVE_TYPES, LEAVE_STATUS, CLOCK, STAFF_DEFAULTS, DEFAULT_SHIFTS, dowOf, shiftsOf, isOvernight, shiftMins, shiftTimes, rotaId, planOf, plannedShift, clockDayFor, staffRules, dayState, clockNext, leaveDates, leavePaid, leaveBalance, leaveOverlaps, staffMonth, payslipDraft, tillMoves, monthDays, datesBetween, shopSlugify, shopSlugError, SHOP_SLUG_RE, publicItem, validateShopOrder, PAY_METHODS, SALE_PAY_METHODS, PURCHASE_PAY_METHODS, newTxnId, EQUITY_ROLES, LENDER_ROLES, CAPITAL_TYPES, CAPITAL_METHODS, loanSchedule, capitalSummary, openingTotals, capitalInterest, capitalCheck, geoDistance, GEO_MIN_RADIUS, clockPlace, clockWhere, mustClock, isClockedIn, stockCapOf, stockShown, orderOuts, serveBlocked, kitchenOnly, CF_SECTIONS, CF_ROWS, cfRow, accountOf, cashLedger, openingCash, cfPeriods, cashFlow, cashPosition, isMobileMoney, momoNetwork, MOMO_USES, momoAccountsFor, calcMomoFee, validatePayment, saleTxnId, billTxnId, paymentFees, SHIP_STATUSES, COST_CATEGORIES, ADJ_REASONS, EXPENSE_CATS, saleTotals, saleTip, SOCIALS, socialLinks, computeAll, allocate, validateSale, lotCostAt, lotCostChanged, stampSaleCosts,
+    PACK_NAMES, packsOf, packText, lineQtyText, STD_UOM, DEFAULT_UNITS, unitsOf, isStdUnit, uomKey, uomBase, uomFactor, uomDecimal, uomPlural, uomsOf, sellUnitsOf, uomAutoPrice, LOSS_CAUSES, lossCause, lossCauseOf, lossCheck, ACT_TYPES, describeChange, rolesWith, rateOf, histRate, fxHistWith, ACC_KINDS, COUNTRY_INFO, COUNTRY_CODES, BUILTIN_IDS, homeCountry, currencyFor, walletServices, normPhone, moneyAccounts, accountPicker, methodOfAccount, accountCheck, moveCheck, moveHome, moneyLedger, openingMoney, accountBalances, closingsOf, lockedThrough, overShort, placeAccounts, LOCK_COLS, lockCheck, closingCheck, netWorth, replacementCost, accLoc, placesOf, whereIs, HANDLE_SERVICES, readHandle, RETURN_REASONS, TRANSFER_REASONS, CURRENCIES, validateTransfer, isWholesale, autoPrice, priceFloor, collectedBy, billTotals, dueDateOf, lotCap, customerBalance, creditLimitOf, num, roundTo, DEFAULT_SETTINGS, DEFAULT_MOMO_FEE_TABLES, CATEGORIES, SOURCE_TYPES, EXPENSE_STAGES, EXPENSE_PHASES, expenseStage, allocTax, sellingPrices, PROMO_TYPES, promoStatus, promoActive, promoCovers, promoPriceOf, localDay, currencySymbolOf, shipPhase, CONDITIONS, WORKING, DELIVERY_MODES, OUR_DELIVERY, DELIVERY_PAY_WHEN, deliveryRule, handOverBlock, DELIVERY_PAYERS, DELIVERY_STATUSES, deliveryModeLabel, isDelivery, deliveryFeeDue, cleanDelivery, shopCatalog, FEATURES, FEATURE_KEYS, EDITIONS, EDITION_KEYS, editionOf, editionLabel, editionShort, BAR_CATEGORIES, locWord, limitLabel, editionHas, featuresOf, featureOn, anyOn, PERM_FEATURE, permFeatureOn, ROUTE_FEATURE, routeFeatureOn, COLLECTION_FEATURE, HIDDEN_WHEN_OFF, permsWithFeatures, staffIdOf, PAY_TYPES, isWeekKey, weekOf, inPeriod, payEvery, periodOf, LEAVE_TYPES, LEAVE_STATUS, CLOCK, STAFF_DEFAULTS, DEFAULT_SHIFTS, dowOf, shiftsOf, isOvernight, shiftMins, shiftTimes, rotaId, planOf, plannedShift, clockDayFor, staffRules, dayState, clockNext, leaveDates, leavePaid, leaveBalance, leaveOverlaps, staffMonth, payslipDraft, tillMoves, monthDays, datesBetween, shopSlugify, shopSlugError, SHOP_SLUG_RE, publicItem, validateShopOrder, PAY_METHODS, SALE_PAY_METHODS, PURCHASE_PAY_METHODS, newTxnId, EQUITY_ROLES, LENDER_ROLES, CAPITAL_TYPES, CAPITAL_METHODS, loanSchedule, capitalSummary, openingTotals, capitalInterest, capitalCheck, geoDistance, GEO_MIN_RADIUS, clockPlace, clockWhere, mustClock, isClockedIn, stockCapOf, stockShown, orderOuts, serveBlocked, kitchenOnly, CF_SECTIONS, CF_ROWS, cfRow, accountOf, cashLedger, openingCash, cfPeriods, cashFlow, cashPosition, isMobileMoney, momoNetwork, MOMO_USES, momoAccountsFor, calcMomoFee, validatePayment, saleTxnId, billTxnId, paymentFees, SHIP_STATUSES, COST_CATEGORIES, ADJ_REASONS, EXPENSE_CATS, saleTotals, saleTip, SOCIALS, socialLinks, computeAll, allocate, validateSale, lotCostAt, lotCostChanged, stampSaleCosts,
     servedUnpaid, tabReturned, stockMovements, MOVE_TYPES, orderNoText, venueClock, recipeShort, isBatch, saleUses, takeawayOf, validateTakeaway, takeawayStage, RESTO_FEATURES, VENUE_TYPES, venueLabel, VENUE_PLANS, venueStations, stationOf, MENU_CATS, DRINK_CATS, hhActive, menuPrice, menuUnits, allocUpTo, allocMenu, tabLines, validateMenuOrder, orderState, loyaltyPoints, RESV_STATUSES, menuKind,
     PERMS, ROLES, permsFor, SELL_UNITS, SIZE_UNITS, convertSize, sizeLabel, saleFacts, groupBy, summarize, inventoryHealth, projections, addDays, daysBetween };
 });

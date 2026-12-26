@@ -3755,3 +3755,29 @@ div.bs-g{margin-top:12px}
   .bs-eq>div:not(.bs-net){flex:1 1 40%}
   .bs-net{flex:1 1 100%;flex-direction:row!important;justify-content:space-between;align-items:center!important}
 }
+/* Daily report: status, closing the day */
+.dc-tag{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap;border:1px solid var(--line);background:var(--card);color:var(--ink2)}
+.dc-tag .i{width:13px;height:13px}
+.dc-tag.dc-closed{background:var(--okSoft,#e7f6ee);border-color:transparent;color:var(--ok)}
+.dc-tag.dc-locked{background:var(--warnSoft,#fff4e0);border-color:transparent;color:var(--warn)}
+.dc-lockhint{display:flex;gap:8px;align-items:flex-start}
+.dc-cur{font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--ink2)}
+.dc-card .dc-credit{margin-top:8px;padding-top:8px;border-top:1px dashed var(--line);color:var(--ink2)}
+.dc-owe{color:var(--warn);font-weight:600}
+tr.dc-on td{background:var(--accentSoft)}
+.dc-close .dc-cnt-h,.dc-close .dc-cnt-r{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr);gap:10px;align-items:center}
+.dc-close .dc-cnt-h{padding:0 0 6px;border-bottom:1px solid var(--line2)}
+.dc-close .dc-cnt-h span:not(:first-child),.dc-close .dc-cnt-r>:not(:first-child){text-align:right}
+.dc-close .dc-cnt-r{padding:8px 0;border-bottom:1px solid var(--line2);font-size:13px}
+.dc-close .dc-in{height:36px;text-align:right}
+.dc-df{font-weight:600;font-size:12.5px}.dc-df.ok{color:var(--ok)}.dc-df.bad{color:var(--bad)}.dc-df.warn{color:var(--warn)}
+.dc-close-f{align-items:flex-end}.dc-close-f .f{margin:0;min-width:200px}
+.dc-done .i{vertical-align:-2px}
+@media (max-width:560px){
+  .dc-close .dc-cnt-h{display:none}
+  .dc-close .dc-cnt-r{grid-template-columns:1fr 1fr;row-gap:6px}
+  .dc-close .dc-cnt-r>:first-child{grid-column:1/-1}
+  .dc-close .dc-cnt-r>:nth-child(2){text-align:left}
+  .dc-close .dc-cnt-r>:nth-child(4){grid-column:1/-1;text-align:right}
+  .dc-close-f .btn{width:100%}
+}
