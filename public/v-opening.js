@@ -31,6 +31,8 @@ A.capOpening = () => {
 
 function openingWizard(mode) {
   const op = byId('capital', 'opening') || {}; const S0 = S(); const base0 = baseCode();
+  /** the country goods bought abroad wait in: their own, else the one of their money; it joins "Where you buy" so it stays listed */
+  const abroadOf = (l) => { const c = [l.buyCountry, KC.countryOfCurrency(l.currency), KC.buyCountriesOf(S0)[0], 'US'].find((x) => x && KC.COUNTRY_INFO[x] && x !== KC.homeCountry(S0)) || 'US'; if (!W.buyCountries.includes(c)) W.buyCountries.push(c); return c; };
   const W = { mode, step: 0, open: '', date: op.date || todayStr(), rates: Object.assign({}, op.rates || {}), home: S0.currency || 'XAF', second: S0.currency2 || '', buyCountries: KC.buyCountriesOf(S0),
     places: [], accs: [], goods: [], equip: [], owners: [], loans: [], sups: [], custs: [], del: { goods: [], equip: [], sups: [], custs: [] } };
   const base = () => W.home;
@@ -46,7 +48,7 @@ function openingWizard(mode) {
   // goods and equipment already set as starting stock (editable), and what Aahsso held before the date (counted as it is)
   const PK = (p) => (p && p.packs && p.packs[0]) || null;
   K.raw.lots.filter((l) => l.opening).forEach((l) => { const p = byId('products', l.productId) || {}; const size = num(l.packSize) > 1 ? num(l.packSize) : 1;
-    W.goods.push({ lotId: l.id, name: p.name || '', place: l.inWarehouse ? l.locationId || 'main' : 'abroad:' + (l.buyCountry && W.buyCountries.includes(l.buyCountry) ? l.buyCountry : W.buyCountries[0]), pack: size > 1 ? l.packName || (PK(p) || {}).name || 'Carton' : '', size: size > 1 ? size : '', qty: num(l.qty) / size, price: Math.round(num(l.unitCost) * size * 100) / 100, cur: l.currency || base0, locked: !!(K.C.lotX[l.id] && (K.C.lotX[l.id].out || K.C.lotX[l.id].adj)) }); });
+    W.goods.push({ lotId: l.id, name: p.name || '', place: l.inWarehouse ? l.locationId || 'main' : 'abroad:' + abroadOf(l), pack: size > 1 ? l.packName || (PK(p) || {}).name || 'Carton' : '', size: size > 1 ? size : '', qty: num(l.qty) / size, price: Math.round(num(l.unitCost) * size * 100) / 100, cur: l.currency || base0, locked: !!(K.C.lotX[l.id] && (K.C.lotX[l.id].out || K.C.lotX[l.id].adj)) }); });
   K.raw.assets.filter((a) => a.opening).forEach((a) => W.equip.push({ assetId: a.id, name: a.name || '', qty: num(a.qty) || 1, price: Math.round(num(a.price) / (num(a.qty) || 1) * 100) / 100, cur: a.currency || base0 }));
   K.raw.bills.filter((b) => b.opening && b.status !== 'cancelled').forEach((b) => W.sups.push({ billId: b.id, name: supName(b.supplierId), amount: num(b.amount), cur: b.currency || base0, locked: (b.payments || []).length > 0 }));
   K.raw.sales.filter((s) => s.opening && s.status !== 'cancelled').forEach((s) => W.custs.push({ saleId: s.id, name: s.customerName || '', amount: KC.saleTotals(s).total, locked: (s.payments || []).length > 0 }));
@@ -66,7 +68,7 @@ function openingWizard(mode) {
   const ownerHome = (r) => num(r.amount) * (ownerCur(r) === base() ? 1 : num(r.rate) || rateOf(ownerCur(r)));
   const placeOf = (id) => W.places.find((p) => p.id === id) || null;
   const isAbroad = (id) => String(id || '').startsWith('abroad');
-  const abroadC = (id) => String(id || '').slice(7) || W.buyCountries[0];
+  const abroadC = (id) => String(id || '').slice(7) || W.buyCountries[0] || '';
   const pname = (id) => (isAbroad(id) ? 'Bought abroad, not shipped' : ((placeOf(id) || {}).name || (id === 'main' ? locW().main : 'Place')));
   const pcountry = (id) => (isAbroad(id) ? abroadC(id) : (placeOf(id) || {}).country || KC.homeCountry(S()));
   const gTotal = (g) => num(g.qty) * num(g.price);
@@ -152,7 +154,7 @@ function openingWizard(mode) {
       return H('Business location', 'Every shop, warehouse or branch. Goods and money are kept apart for each one, under the person in charge.') + list('places') +
         '<div class="wz-adds">' + (canBranches() ? addBtn('places', 'Shop', ' data-type="Shop"') + addBtn('places', 'Warehouse', ' data-type="Warehouse"') : '<span class="tiny muted">One place on your plan' + infoTip(has('branches') ? 'Your plan allows ' + planMax('maxLocations') + ' places. Upgrade for more.' : 'Branches are not on your plan. Upgrade to add more shops or warehouses.') + '</span>') + '</div>' +
         (importer() && mode !== 'new' ? H('Where you buy', 'Every country you buy from. Goods you buy abroad wait there until they are shipped. They show as “bought, not shipped” in that country.') +
-          '<div class="wz-buy">' + W.buyCountries.map((c, i) => '<div class="wz-buyr"><select class="inp" data-bc="' + i + '" aria-label="Country ' + (i + 1) + '">' + countryOpts(c) + '</select>' + (W.buyCountries.length > 1 ? '<button type="button" class="icon-btn" data-bcrm="' + i + '" aria-label="Remove ' + esc(countryName(c)) + '" title="Remove">' + ic('x', 'sm') + '</button>' : '') + '</div>').join('') + '</div>' +
+          '<div class="wz-buy">' + W.buyCountries.map((c, i) => '<div class="wz-buyr"><select class="inp" data-bc="' + i + '" aria-label="Country ' + (i + 1) + '">' + countryOpts(c) + '</select>' + ('<button type="button" class="icon-btn" data-bcrm="' + i + '" aria-label="Remove ' + esc(countryName(c)) + '" title="Remove">' + ic('x', 'sm') + '</button>') + '</div>').join('') + '</div>' +
           '<div class="wz-adds"><button type="button" class="wz-add" data-bcadd="1">' + ic('plus', 'sm') + 'Add a country</button></div>' : '') +
         H('Currencies', 'Totals are in the main currency and also shown in the second one. The main currency locks once something is recorded, because every amount is saved in it.') +
         '<div class="wzg">' + F_('c6', 'Main currency' + (locked ? infoTip('Locked: records are already saved in ' + esc(W.home) + '.') : ''), selW('home', curs, W.home, locked ? 'disabled' : '')) + F_('c6', 'Also show in', selW('second', [['', 'Nothing else']].concat(curs.filter(([c]) => c !== W.home)), W.second)) + '</div>';
@@ -275,7 +277,7 @@ function openingWizard(mode) {
     if (main) { const m = { mainLocationName: String(main.name || '').trim(), mainLocationType: main.type, mainLocationCountry: main.country, mainLocationManager: String(main.manager || '').trim() }; Object.keys(m).forEach((k) => { if ((S1[k] || '') !== m[k]) patch[k] = m[k]; }); }
     if (!homeLocked() && W.home !== (S1.currency || 'XAF')) Object.assign(patch, { currency: W.home, fxRates: {}, fxHist: {} }); // a new business choosing its currency: rates start fresh
     if ((S1.currency2 || '') !== W.second) patch.currency2 = W.second;
-    if (importer() && JSON.stringify(KC.buyCountriesOf(S1)) !== JSON.stringify(W.buyCountries)) Object.assign(patch, { buyCountry: W.buyCountries[0], buyCountries: W.buyCountries.slice() }); // the first is the main one
+    if (importer() && JSON.stringify(KC.buyCountriesOf(S1)) !== JSON.stringify(W.buyCountries)) Object.assign(patch, { buyCountry: W.buyCountries[0] || '', buyCountries: W.buyCountries.slice() }); // the first is the main one
     if (Object.keys(patch).length && !(await saveSettings(patch))) return false;
     for (const p of W.places.filter((x) => !x.main)) {
       const old = p.id && byId('locations', p.id); const doc = Object.assign({}, old || {}, { id: p.id && old ? p.id : p.id || uid('loc_'), name: String(p.name).trim(), type: p.type, country: p.country, manager: String(p.manager || '').trim() });
@@ -309,7 +311,7 @@ function openingWizard(mode) {
     const op = t.closest('[data-open]'); if (op) { W.open = W.open === op.dataset.open ? '' : op.dataset.open; const k = W.open.split('.')[0]; show(W.open ? W.open + '.' + FIRST[k] : ''); return; }
     // where you buy: add, remove a country (goods waiting in a removed country move to the first one)
     if (t.closest('[data-bcadd]')) { const pick = ['CN', 'US', 'AE', 'TR', 'IN', 'FR', 'NG', 'GB', 'DE'].concat(KC.COUNTRY_CODES).find((c) => c !== KC.homeCountry(S()) && !W.buyCountries.includes(c)); if (pick) W.buyCountries.push(pick); show(); return; }
-    const bcr = t.closest('[data-bcrm]'); if (bcr) { const c = W.buyCountries[+bcr.dataset.bcrm]; W.buyCountries.splice(+bcr.dataset.bcrm, 1); W.goods.forEach((g) => { if (g.place === 'abroad:' + c) g.place = 'abroad:' + W.buyCountries[0]; }); show(); return; }
+    const bcr = t.closest('[data-bcrm]'); if (bcr) { const c = W.buyCountries[+bcr.dataset.bcrm]; if (W.goods.some((g) => g.place === 'abroad:' + c)) { toast('Some goods are still waiting in ' + countryName(c) + ' · Change where they are first (Goods step)', true); return; } W.buyCountries.splice(+bcr.dataset.bcrm, 1); show(); return; }
     const ad = t.closest('[data-add]'); if (ad) { const k = ad.dataset.add; W[k].push(NEW[k](ad)); W.open = k + '.' + (W[k].length - 1); show(W.open + '.' + FIRST[k]); return; }
     const rm = t.closest('[data-rm]'); if (rm) { const [k, i] = rm.dataset.rm.split('.'); const x = W[k][+i]; if (x.locked) return; const key = { goods: 'lotId', equip: 'assetId', sups: 'billId', custs: 'saleId' }[k]; if (key && x[key]) W.del[k].push(x[key]); W[k].splice(+i, 1); W.open = ''; show(); return; }
     if (t.closest('[data-live]')) { sh.classList.toggle('wz-live-on'); }

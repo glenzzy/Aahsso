@@ -3089,6 +3089,9 @@ body.lp-lock{overflow:hidden}
 .pu-wc b{font-size:12px;font-weight:500}
 .pu-flag{font-size:15px}
 .pu-rate{margin:0}
+.pu-ab{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pu-ab .inp{width:auto;min-width:0;padding-top:5px;padding-bottom:5px;font-size:12.5px}
+.pu-ab #puCtry{max-width:190px}
 .pu-rate.hide+.pu-seller{margin-top:0}
 .pu-seller{display:grid;grid-template-columns:minmax(0,2fr) repeat(3,minmax(0,1fr));gap:10px}
 .pu-seller.pu-st{grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr)}

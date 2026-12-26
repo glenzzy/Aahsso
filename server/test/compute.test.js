@@ -942,7 +942,8 @@ test('closing the day: the count gap is booked, the day and the days before it a
 });
 
 test('where a business buys: several countries, the first is the main one', () => {
-  assert.deepEqual(KC.buyCountriesOf({}), ['US'], 'the USA by default');
+  assert.deepEqual(KC.buyCountriesOf({}), [], 'no country assumed');
+  assert.equal(KC.countryOfCurrency('CNY'), 'CN'); assert.equal(KC.countryOfCurrency('ZZZ'), '');
   assert.deepEqual(KC.buyCountriesOf({ buyCountry: 'CN' }), ['CN'], 'older businesses: their one country');
   assert.deepEqual(KC.buyCountriesOf({ buyCountry: 'CN', buyCountries: ['CN', 'TR', 'XX', 'TR', 'AE'] }), ['CN', 'TR', 'AE'], 'no unknown or repeated countries');
 });

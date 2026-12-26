@@ -17,6 +17,15 @@ const canAccounts = () => can('settings') || can('capital');
 const canMove = () => can('capital') || can('handover');
 const SHORT_COUNTRY = { US: 'USA', GB: 'UK', AE: 'UAE', HK: 'Hong Kong' };
 function countryName(code) { if (!code) return ''; if (window.LANG !== 'fr' && SHORT_COUNTRY[code]) return SHORT_COUNTRY[code]; try { return new Intl.DisplayNames([window.LANG === 'fr' ? 'fr' : 'en'], { type: 'region' }).of(code) || code; } catch (e) { return code; } }
+/** a country's flag (🌍 when there is none) */
+const flagOf = (code) => (/^[A-Z]{2}$/.test(code || '') ? String.fromCodePoint(...[...code].map((ch) => 0x1f1e6 + ch.charCodeAt(0) - 65)) : '🌍');
+/** the countries to buy from: the business's own first, then every other one (not home) */
+function buyCountryOpts(v) {
+  const mine = KC.buyCountriesOf(S()); const home = KC.homeCountry(S());
+  const rest = KC.COUNTRY_CODES.filter((c) => c !== home && !mine.includes(c)).sort((x, y) => countryName(x).localeCompare(countryName(y)));
+  const o = (c) => '<option value="' + c + '"' + (c === v ? ' selected' : '') + '>' + esc(countryName(c)) + '</option>';
+  return (v ? '' : '<option value="" selected disabled>Choose the country</option>') + mine.map(o).join('') + (mine.length ? '<option disabled>──────</option>' : '') + rest.map(o).join('');
+}
 /** a heading with its help behind an (i) */
 const tipHead = (title, tip, tag) => '<' + (tag || 'h3') + ' class="tip-h">' + title + (tip ? infoTip(tip, 'About ' + title) : '') + '</' + (tag || 'h3') + '>';
 /* ---------- places: the main location and the branches, each in a country ---------- */

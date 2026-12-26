@@ -168,11 +168,28 @@ A.puBy = (el) => {
   else { r.packOf = '1'; r.qty = q ? String(q * pc) : r.qty; if (c !== '') r.unitCost = String(Math.round(c / pc * 100) / 100); }
   const d = catItem(r.dk); if (d) puDrink(r, d, true); sh._draw();
 };
-/* Where it was bought decides the money: abroad = US dollars, in Cameroon = local currency (FCFA). */
+/* Where it was bought decides the money: abroad = that country's money (or the one chosen), at home = the main currency. */
 const PU_WHERE = {
-  abroad: { cur: () => 'USD', methods: ['Cash', 'Credit card', 'Bank transfer', 'Zelle / US bank', 'Other'] },
-  local: { cur: () => baseCode(), methods: ['Cash', 'MTN MoMo', 'Orange Money', 'Credit card', 'Bank transfer'] },
+  abroad: { methods: (c) => ['Cash', 'Credit card', 'Bank transfer'].concat(c === 'US' ? ['Zelle / US bank'] : []).concat(['Other']) },
+  local: { methods: () => ['Cash', 'MTN MoMo', 'Orange Money', 'Credit card', 'Bank transfer'] },
 };
+/** the money of a country you buy in (US dollars when the app does not know it) */
+const puCurOf = (c) => { const k = KC.currencyFor(c); return KC.CURRENCIES.some((x) => x[0] === k) ? k : 'USD'; };
+/** the country to suggest: the business's first, else the one of the last purchase abroad ('' = the person chooses) */
+function puCountry0() {
+  const mine = KC.buyCountriesOf(S()); if (mine.length) return mine[0];
+  const l = K.raw.lots.filter((x) => !x.inWarehouse && x.currency && x.currency !== baseCode()).sort((a, b) => (b.purchaseDate || '').localeCompare(a.purchaseDate || ''))[0];
+  const c = l ? l.buyCountry || KC.countryOfCurrency(l.currency) : '';
+  return c && c !== KC.homeCountry(S()) && KC.COUNTRY_INFO[c] ? c : '';
+}
+/** the rate of a money in the main currency, 0 when nobody set it (the app would otherwise count 1 for 1) */
+const puRateSet = (c) => { const S0 = S(); return c === baseCode() ? 1 : num((S0.fxRates || {})[c]) || (c === 'USD' && num(S0.fxRate)) || (c === 'EUR' && ['XAF', 'XOF'].includes(baseCode()) && 655.957) || 0; };
+/** "1 ¥ = 85 FCFA · change", or how to set a rate the app does not have */
+function puRateText(c) {
+  if (!c || c === baseCode()) return '';
+  const known = puRateSet(c);
+  return known ? '1 ' + esc(curSym(c)) + ' = ' + fmt(known) + ' ' + esc(baseSym()) + ' · <a href="#settings">change</a>' : '<a href="#settings">Set the exchange rate</a> to see totals in ' + esc(baseSym());
+}
 /** Sellers you bought from before (newest first), plus the usual US stores; the ones that fit "where" come first. */
 function puSellers(where) {
   const m = new Map();
@@ -191,7 +208,8 @@ function purchaseForm(pre) {
   const names = [...new Set(K.raw.products.map((p) => p.name))];
   // Bar & Resto: drinks from the catalog are suggested too (added to the list once it has loaded)
   if (typeof isResto === 'function' && isResto()) Drinks.load().catch(() => {}); // the drinks list, for the item suggestions
-  const usd = num((S().fxRates || {}).USD) || num(S().fxRate) || 0;
+  const c0 = puCountry0(); const home = KC.homeCountry(S());
+  const curChoice = (v) => KC.CURRENCIES.map((c) => '<option value="' + c[0] + '"' + (c[0] === v ? ' selected' : '') + '>' + c[0] + (c[1] && c[1] !== c[0] ? ' · ' + esc(c[1]) : '') + '</option>').join('');
   const whereCard = (w, flag, title, sub) => '<button type="button" class="pu-wc' + (w === 'abroad' ? ' on' : '') + '" data-a="puWhere" data-v="' + w + '" aria-pressed="' + (w === 'abroad') + '" title="' + esc(sub) + '"><span class="pu-flag" aria-hidden="true">' + flag + '</span><b>' + title + '</b></button>';
   const st = isStore(); const who = st ? 'supplier' : 'seller'; const Who = st ? 'Supplier' : 'Seller'; // Aahsso Store: bought locally, in your money, straight to stock
   const sh = openSheet({
@@ -200,9 +218,9 @@ function purchaseForm(pre) {
       // where & seller
       '<section class="pu-sec" id="puHead">' +
         // where it was bought: a small switch (it decides the money: $ abroad, local money at home), the dollar rate beside it
-        (st ? '' : '<div class="pu-top"><div class="pu-where2" role="group" aria-label="Where did you buy?">' + whereCard('abroad', '🇺🇸', 'Abroad · $', 'Prices in US dollars') + whereCard('local', '🇨🇲', 'Cameroon · ' + esc(baseSym()), 'Prices in ' + esc(baseSym()) + ', goes straight to stock') + '</div>' +
-          '<div class="pu-rate hint" id="puRate">' + (usd ? '1 $ = ' + fmt(usd) + ' ' + esc(baseSym()) + ' · <a href="#settings">change</a>' : '<a href="#settings">Set the dollar rate</a> to see totals in ' + esc(baseSym())) + '</div></div>') +
-        '<input type="hidden" name="where" value="abroad"><input type="hidden" name="currency" id="puCur" value="USD">' + (st ? '<div class="hide" id="puRate"></div>' : '') +
+        (st ? '' : '<div class="pu-top"><div class="pu-where2" role="group" aria-label="Where did you buy?">' + whereCard('abroad', flagOf(c0), 'Abroad', 'Bought in another country: it waits there until it is shipped') + whereCard('local', flagOf(home), esc(countryName(home) || 'Here') + ' · ' + esc(baseSym()), 'Prices in ' + esc(baseSym()) + ', goes straight to stock') + '</div>' +
+          '<div class="pu-ab" id="puAb"><select class="inp" name="buyCountry" id="puCtry" aria-label="Country you bought in">' + buyCountryOpts(c0) + '</select><select class="inp" name="currency" id="puCur" aria-label="Prices in">' + curChoice(puCurOf(c0)) + '</select><span class="pu-rate hint" id="puRate">' + puRateText(puCurOf(c0)) + '</span></div></div>') +
+        '<input type="hidden" name="where" value="abroad">' + (st ? '<input type="hidden" name="currency" id="puCur" value="' + esc(baseCode()) + '"><div class="hide" id="puRate"></div>' : '') +
         '<div class="pu-seller' + (st ? ' pu-st' : '') + '">' + field(Who, '<select class="inp" name="vendorPick" id="puSeller"></select>') + (st ? '<input type="hidden" name="sourceType" id="puSrc" value="Local (Cameroon)">' : field('Bought from', sel('sourceType', KC.SOURCE_TYPES, 'Store', 'id="puSrc"'))) + field('Date', inp('purchaseDate', todayStr(), 'type="date"')) + field('Receipt no.', inp('poNumber', '', 'placeholder="Optional"')) + '</div>' +
         '<div class="pu-step hide" id="puStep" aria-live="polite"></div><div class="hint pu-mix hide" id="puMix"></div>' +
         '<div class="pu-newsel hide" id="puNewSel"><div class="grid2">' + field('New ' + who + ' name', inp('vendor', '', 'placeholder="' + (st ? 'e.g. Mama Ngono, Santa Lucia Akwa' : 'e.g. Mama Ngono, Costco Houston') + '" autocomplete="off"')) + field(Who + ' phone', inp('vendorPhone', '', 'inputmode="tel" placeholder="Optional"')) + '</div></div>' +
@@ -250,7 +268,7 @@ function purchaseForm(pre) {
     const rate = s.sub ? s.tax / s.sub * 100 : 0;
     $('#puSub', sh).textContent = m(s.sub); $('#puTaxV', sh).textContent = m(s.tax); $('#puGrand', sh).textContent = m(s.total);
     const fx = cur() === baseCode() ? 1 : KC.rateOf(S(), cur());
-    $('#puLocal', sh).textContent = cur() !== baseCode() && s.total && fx ? '≈ ' + F(s.total * fx) : '';
+    $('#puLocal', sh).textContent = cur() !== baseCode() && s.total && fx && puRateSet(cur()) ? '≈ ' + F(s.total * fx) : '';
     const lt = lineTax(); $('#puTax', sh).classList.toggle('hide', lt); $('#puTaxMode', sh).classList.toggle('hide', lt);
     $('#puTaxHint', sh).textContent = lt ? 'Tax set on each line (from the file) · change it under ⋯' : s.tax && s.sub ? (sh._taxMode === 'pct' ? '' : (Math.round(rate * 100) / 100) + '% · ') + 'shared over the items by value' : '';
     $('#puPriceH', sh).textContent = 'Price each (' + curSym(cur()) + ')'; $$('#puRows td.pu-p', sh).forEach((td) => (td.dataset.l = td.dataset.l.replace(/ \([^()]*\)$/, '') + ' (' + curSym(cur()) + ')')); $('#puTaxCur', sh).textContent = curSym(cur()); // the phone label follows the money too
@@ -320,11 +338,23 @@ function purchaseForm(pre) {
     if (st) w = 'local'; // a store only buys locally
     if (!PU_WHERE[w]) return; sh._where = w;
     $('[name=where]', sh).value = w; $$('.pu-wc', sh).forEach((b) => { b.classList.toggle('on', b.dataset.v === w); b.setAttribute('aria-pressed', String(b.dataset.v === w)); });
-    $('#puCur', sh).value = PU_WHERE[w].cur(); $('#puRate', sh).classList.toggle('hide', w === 'local');
+    if (w === 'local') $('#puCur', sh).value = baseCode(); else sh._setCountry($('#puCtry', sh).value, true);
+    const ab = $('#puAb', sh); if (ab) ab.classList.toggle('hide', w === 'local');
     if (w === 'local' && ['Store', 'Online', 'Auction'].includes($('#puSrc', sh).value) && !$('#puSeller', sh).value) $('#puSrc', sh).value = 'Local (Cameroon)';
     if (w === 'abroad' && $('#puSrc', sh).value === 'Local (Cameroon)') $('#puSrc', sh).value = 'Store';
     drawSellers(); drawPay(); totals();
   };
+  // the country it was bought in: its flag, its money (the person can still choose another) and the rate
+  sh._setCountry = (c, quiet) => {
+    const f = $('.pu-wc[data-v=abroad] .pu-flag', sh); if (f) f.textContent = flagOf(c);
+    if (c) $('#puCur', sh).value = puCurOf(c);
+    $('#puRate', sh).innerHTML = puRateText($('#puCur', sh).value);
+    if (!quiet) totals();
+  };
+  if (!st) {
+    $('#puCtry', sh).addEventListener('change', (e) => sh._setCountry(e.target.value));
+    $('#puCur', sh).addEventListener('change', (e) => { $('#puRate', sh).innerHTML = puRateText(e.target.value); totals(); });
+  }
   sh._draw();
   const onField = (e) => {
     const f = e.target.dataset && e.target.dataset.f; if (!f) return; const tr = e.target.closest('tr[data-r],tr[data-m]'); if (!tr) return;
@@ -360,6 +390,8 @@ function purchaseForm(pre) {
     const h = formVals($('#puHead', sh));
     h.vendor = h.vendorPick && h.vendorPick !== '__new' ? h.vendorPick : (h.vendor || '').trim(); delete h.vendorPick;
     if (!h.vendor) { toast('Choose the ' + who + ' (or add a new one)', true); $('#puSeller', sh).focus(); return; }
+    if (h.where === 'abroad' && !h.buyCountry) { toast('Choose the country you bought in', true); $('#puCtry', sh).focus(); return; }
+    if (h.where === 'local') h.buyCountry = '';
     const rows = sh._rows.filter((r) => r.name.trim() || num(r.unitCost));
     if (!rows.length) { toast('Add at least one item', true); const n = $('[data-f=name]', sh); if (n) n.focus(); return; }
     const bad = rows.findIndex((r) => !r.name.trim() || !(num(r.qty) > 0) || r.unitCost === '');
@@ -408,7 +440,7 @@ function purchaseForm(pre) {
     return true;
     } finally { sh._saving = false; }
     };
-    puPreview({ h, lines, s, methods: PU_WHERE[sh._where].methods, sellerType: h.sourceType }, go);
+    puPreview({ h, lines, s, methods: PU_WHERE[sh._where].methods(h.buyCountry), sellerType: h.sourceType }, go);
   };
   setTimeout(() => { const v = $('#puSeller', sh); if (v && matchMedia('(min-width: 900px)').matches) v.focus(); }, 60);
   return sh;
@@ -968,7 +1000,7 @@ function puFill(sh, lines, intro, opts) {
   const f0 = mixed ? Object.assign({}, lines[0], { vendor: oneSeller ? lines[0].vendor : '', purchaseDate: lines.reduce((a, l) => (l.purchaseDate > a ? l.purchaseDate : a), ''), poNumber: '' }) : lines[0];
   const mx = $('#puMix', sh); if (mx && fresh) { mx.classList.toggle('hide', !mixed); mx.textContent = mixed ? opts.mixed + ' receipts in one purchase: each item keeps its own receipt\'s seller, date and tax.' + (oneSeller ? '' : ' Choose above who this purchase is paid to (or a name for it, e.g. the container).') : ''; }
   if (fresh) { const pk = $('#puSeller', sh); if (pk) pk.value = ''; $('#puNewSel', sh).classList.add('hide'); ['vendor', 'poNumber'].forEach((n) => { const i = $('[name=' + n + ']', head); if (i) i.value = ''; }); }
-  if (f0.currency && sh._setWhere && !sh._rows.some((r) => r.name.trim())) { if (f0.currency === baseCode() && sh._where !== 'local') sh._setWhere('local'); else if (f0.currency === 'USD' && sh._where !== 'abroad') sh._setWhere('abroad'); } // the receipt's currency: bought in Cameroon / abroad (first, as it redraws the seller list)
+  if (f0.currency && sh._setWhere && !sh._rows.some((r) => r.name.trim())) { if (f0.currency === baseCode() && sh._where !== 'local') sh._setWhere('local'); else if (f0.currency !== baseCode() && KC.CURRENCIES.some((c) => c[0] === f0.currency)) { if (sh._where !== 'abroad') sh._setWhere('abroad'); const cs = $('#puCtry', sh), fc = KC.countryOfCurrency(f0.currency); if (cs && fc && fc !== KC.homeCountry(S()) && puCurOf(cs.value) !== f0.currency) { cs.value = fc; sh._setCountry(fc, true); } const pc = $('#puCur', sh); if (pc && pc.value !== f0.currency) { pc.value = f0.currency; $('#puRate', sh).innerHTML = puRateText(f0.currency); } } } // the receipt's currency: bought at home / abroad, in that money (first, as it redraws the seller list)
   const pick = $('#puSeller', sh);
   if (f0.vendor && !pick.value) { // the file names the seller: pick them, or open "New seller" with the name filled in
     const known = [...pick.options].find((o) => o.value.toLowerCase() === f0.vendor.toLowerCase() && o.value !== '__new');
@@ -1092,13 +1124,13 @@ function puCostHTML(r, share, cur, fx) {
 }
 /** Review everything before it is saved; `go` saves it. */
 function puPreview(d, go) {
-  const { h, lines, s } = d; const cur = h.currency || 'USD'; const foreign = cur !== baseCode(); const fx = foreign ? KC.rateOf(S(), cur) : 1;
-  const m = (v) => money(v, cur); const loc = (v) => foreign ? '<span class="pv-loc">' + F(v * fx) + '</span>' : '';
+  const { h, lines, s } = d; const cur = h.currency || 'USD'; const foreign = cur !== baseCode(); const fx = foreign ? (puRateSet(cur) ? KC.rateOf(S(), cur) : 0) : 1;
+  const m = (v) => money(v, cur); const loc = (v) => foreign && fx ? '<span class="pv-loc">' + F(v * fx) + '</span>' : '';
   const wt = lines.reduce((a, l) => a + num(l.weightEach) * num(l.boughtQty), 0); const st = isStore();
   const kv = (k, v) => v ? '<div class="pv-kv"><span>' + k + '</span><b>' + v + '</b></div>' : '';
   const qf = K.sheets.find((x) => x._queued && x._step); // saving a file receipt by receipt: say which one this is
   const body = '<div class="pv">' + (qf ? '<div class="pu-step">' + puqStepHTML(qf._step) + '</div>' : '') +
-    '<div class="pv-head">' + (st ? '' : kv('Bought', h.where === 'local' ? '🇨🇲 In Cameroon' : '🇺🇸 Abroad')) + kv(st ? 'Supplier' : 'Seller', esc(h.vendor) + (h.sourceType && !st ? ' <span class="hint">' + esc(h.sourceType) + '</span>' : '')) + kv('Phone', esc(h.vendorPhone || '')) + kv('Date', fmtDate(h.purchaseDate)) + kv('Receipt no.', esc(h.poNumber || '')) + kv('Currency', foreign ? curSym(cur) + ' · 1 ' + curSym(cur) + ' = ' + fmt(fx) + ' ' + esc(baseSym()) : esc(baseSym())) + kv('Collected', h.puCollected === 'no' ? 'No — pick up later' : 'Yes') + '</div>' +
+    '<div class="pv-head">' + (st ? '' : kv('Bought', h.where === 'local' ? flagOf(KC.homeCountry(S())) + ' ' + esc(countryName(KC.homeCountry(S())) || 'Here') : flagOf(h.buyCountry) + ' ' + esc(countryName(h.buyCountry) || 'Abroad'))) + kv(st ? 'Supplier' : 'Seller', esc(h.vendor) + (h.sourceType && !st ? ' <span class="hint">' + esc(h.sourceType) + '</span>' : '')) + kv('Phone', esc(h.vendorPhone || '')) + kv('Date', fmtDate(h.purchaseDate)) + kv('Receipt no.', esc(h.poNumber || '')) + kv('Currency', foreign ? esc(curSym(cur)) + (fx ? ' · 1 ' + esc(curSym(cur)) + ' = ' + fmt(fx) + ' ' + esc(baseSym()) : ' · <span class="hint">rate not set</span>') : esc(baseSym())) + kv('Collected', h.puCollected === 'no' ? 'No — pick up later' : 'Yes') + '</div>' +
     '<div class="pv-tw"><table class="pv-t"><thead><tr><th class="w-it">Item</th><th class="r">Qty</th>' + (st ? '' : '<th class="r">Weight</th>') + '<th class="r">Each</th><th class="r">Total</th><th class="r">Tax</th><th class="r">Total with tax</th></tr></thead><tbody>' +
       lines.map((l) => { const pk = num(l.pack) || 1; const bq = num(l.boughtQty); const each = num(l.unitCost) * pk, tx = num(l.unitTax) * pk; return '<tr><td><span class="pv-n">' + esc(l.name) + '</span><span class="pv-s">' + esc([l.srcLabel, l.category, l.condition !== 'New' ? l.condition : '', pk > 1 ? (l.packName ? l.packName + ' of ' + pk + ' = ' + fmt(bq * pk) + ' ' + plural3(l.unitName || 'piece', bq * pk) : 'pack of ' + pk) : ''].filter(Boolean).join(' · ')) + '</span></td>' +
         '<td class="r" data-l="Qty">' + fmt(bq) + (l.packName && pk > 1 ? ' <span class="pv-s">' + plural3(l.packName, bq) + '</span>' : '') + '</td>' + (st ? '' : '<td class="r" data-l="Weight">' + (num(l.weightEach) ? fmtKg(num(l.weightEach) * bq) : '<span class="faint">—</span>') + '</td>') +
@@ -1107,7 +1139,7 @@ function puPreview(d, go) {
     // how it was paid: chosen here, with the purchase in front of you
     '<div class="pv-foot"><div class="pv-pay" id="pvPay"><div class="pu-payh"><div class="pv-l">Payment</div><div class="seg" id="puPaidSeg"><button type="button" class="on" data-a="puPaid" data-v="paid">Paid in full</button><button type="button" data-a="puPaid" data-v="part">Part paid</button>' + (can('suppliers') ? '<button type="button" data-a="puPaid" data-v="credit">Not paid yet</button>' : '') + '</div></div>' +
       '<div id="puPayBy" class="hide pv-payby">' + field('Pay the rest by', inp('payBy', KC.addDays(todayStr(), 14), 'type="date"')) + '</div>' +
-      '<div id="puPay">' + payFields('', { kind: 'purchase', currency: cur, methods: d.methods || PU_WHERE.local.methods }) + '</div>' +
+      '<div id="puPay">' + payFields('', { kind: 'purchase', currency: cur, methods: d.methods || PU_WHERE.local.methods() }) + '</div>' +
       '<div id="pvMsg"></div><div class="pv-next hint">' + (h.where === 'local' ? 'Then it goes straight to stock, ready to sell.' : 'Then it waits in <b>Ship</b> until you put it in a shipment.') + '</div></div>' +
       '<div class="pv-tot">' + '<div class="row between"><span>Items</span><span>' + m(s.sub) + '</span></div><div class="row between"><span>Tax</span><span>' + m(s.tax) + '</span></div>' + (wt ? '<div class="row between"><span>Total weight</span><span>' + fmtKg(wt) + '</span></div>' : '') +
         '<div class="row between pv-grand"><b>Total</b><b>' + m(s.total) + '</b></div>' + (foreign ? '<div class="pv-loc r">≈ ' + F(s.total * fx) + '</div>' : '') + '</div></div></div>';

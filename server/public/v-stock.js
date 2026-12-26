@@ -720,7 +720,7 @@ function pmMove(ids, one, psh) {
     let sid = val('pmSid'); const step = val('pmStep') || 'planning'; const loc = val('pmLoc') || K.loc; let newShip = null;
     if (to === 'ship' && sid === '__new') {
       const fxRates = Object.assign({}, S().fxRates || { USD: S().fxRate });
-      newShip = { id: uid('sh_'), name: val('pmName').trim() || 'Shipment #' + (K.raw.shipments.length + 1), status: step, origin: 'Houston, TX', destination: 'Douala, Cameroon', size: "40' HC", fxRates, fxRate: fxRates.USD || num(S().fxRate) || 600, costs: [] };
+      newShip = { id: uid('sh_'), name: val('pmName').trim() || 'Shipment #' + (K.raw.shipments.length + 1), status: step, origin: shipOrigin(lots), destination: shipDest(), size: "40' HC", fxRates, fxRate: fxRates.USD || num(S().fxRate) || 600, costs: [] };
       if (PM_DK[step]) newShip[PM_DK[step]] = todayStr(); sid = newShip.id;
     }
     const recv = new Set(); const jobs = []; let moved = 0, mu = 0; const skip = { sold: 0, done: 0 };
@@ -797,7 +797,7 @@ async function savePurchaseLines(h, lines, progress) {
   }
   for (const l of todo) {
     const local = h.shipmentId === '__local' || h.sourceType === 'Local (Cameroon)';
-    const lot = { id: l._lotId || (l._lotId = uid('l_')), by: K.me.name || K.info.userLabel || '', productId: l._pid, purchaseDate: l.purchaseDate || h.purchaseDate || todayStr(), sourceType: l.sourceType || h.sourceType, vendor: l.vendor || h.vendor || '', vendorPhone: h.vendorPhone || '', weightKg: num(l.weightKg) || null, poNumber: l.poNumber || h.poNumber || '', lotNumber: l.lotNumber || h.lotNumber || '', currency: h.currency || 'USD', regularPrice: l.regularPrice, unitCost: l.unitCost, unitTax: num(l.unitTax) || 0, qty: l.qty, expiry: l.expiry || '', condition: l.condition || 'New', working: l.working || 'Working', collected: h.puCollected !== 'no', shipmentId: local ? '' : (l.shipmentId || h.shipmentId || ''), inWarehouse: local, locationId: local ? K.loc : '', reservedFor: l.reservedFor || '', notes: l.notes || '', purchaseTxnId: h.purchaseTxnId || '' };
+    const lot = { id: l._lotId || (l._lotId = uid('l_')), by: K.me.name || K.info.userLabel || '', productId: l._pid, purchaseDate: l.purchaseDate || h.purchaseDate || todayStr(), sourceType: l.sourceType || h.sourceType, vendor: l.vendor || h.vendor || '', vendorPhone: h.vendorPhone || '', weightKg: num(l.weightKg) || null, poNumber: l.poNumber || h.poNumber || '', lotNumber: l.lotNumber || h.lotNumber || '', currency: h.currency || 'USD', buyCountry: local ? '' : h.buyCountry || '', regularPrice: l.regularPrice, unitCost: l.unitCost, unitTax: num(l.unitTax) || 0, qty: l.qty, expiry: l.expiry || '', condition: l.condition || 'New', working: l.working || 'Working', collected: h.puCollected !== 'no', shipmentId: local ? '' : (l.shipmentId || h.shipmentId || ''), inWarehouse: local, locationId: local ? K.loc : '', reservedFor: l.reservedFor || '', notes: l.notes || '', purchaseTxnId: h.purchaseTxnId || '' };
     lotJobs.push(async () => { const ok = await save('lots', lot); if (ok) l._done = true; tick(ok); return ok; });
   }
   total = prodJobs.length + lotJobs.length; if (progress) progress(0, total, linesDone, lines.length);
@@ -851,10 +851,18 @@ function pickCol(row, names, avoid) { const keys = Object.keys(row); for (const 
 function xlDate(v) { if (!v) return ''; if (typeof v === 'number') { const d = new Date(Math.round((v - 25569) * 864e5)); return d.toISOString().slice(0, 10); } const d = new Date(v); return isNaN(d) ? String(v) : todayStr(d); }
 async function readSheet(file) { const buf = await file.arrayBuffer(); const wb = XLSX.read(buf, { type: 'array' }); return wb; }
 /* ---------- containers ---------- */
+/** where a new shipment leaves from: the country its goods were bought in (or the business's first), and where it arrives: the main place at home */
+function shipOrigin(lots) {
+  const cs = [...new Set((lots || []).map((l) => l.buyCountry || (l.currency && l.currency !== baseCode() ? KC.countryOfCurrency(l.currency) : '')).filter(Boolean))];
+  if (!lots) { const wait = K.raw.lots.filter((l) => !l.shipmentId && !l.inWarehouse && num(l.qty) > 0); if (wait.length) return shipOrigin(wait); } // a new shipment: from where the goods wait
+  const c = cs.length === 1 ? cs[0] : lots && lots.length ? '' : KC.buyCountriesOf(S())[0] || '';
+  return c ? countryName(c) : '';
+}
+const shipDest = () => [KC.mainPlaceName(S()), countryName(KC.homeCountry(S()))].filter(Boolean).join(', ');
 const stIdx = (st) => KC.SHIP_STATUSES.findIndex((s) => s[0] === st);
 A.newShip = () => shipForm(null);
 function shipForm(id) {
-  const s = id ? byId('shipments', id) : { status: 'planning', origin: 'Houston, TX', destination: 'Douala, Cameroon', size: "40' HC", fxRates: Object.assign({}, S().fxRates || { USD: S().fxRate }) };
+  const s = id ? byId('shipments', id) : { status: 'planning', origin: shipOrigin(), destination: shipDest(), size: "40' HC", fxRates: Object.assign({}, S().fxRates || { USD: S().fxRate }) };
   const n = K.raw.shipments.length + 1;
   const sh = openSheet({
     title: id ? 'Edit shipment' : 'New shipment',
