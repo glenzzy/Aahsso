@@ -68,7 +68,7 @@ function homeWelcome(hello) {
     ['settings', 'Add your business details', 'Name, logo and MoMo numbers for receipts', named, can('settings')],
     ['buy', 'Record what you bought', (isStore() ? 'Supplier, items and price' : 'Seller, items and tax') + ' — from a receipt or an Excel list', K.raw.lots.length > 0, can('purchases')],
     ['ship', 'Put it in a shipment', 'Container, loading and shipping costs', K.raw.shipments.length > 0, can('containers')],
-    ['receive', 'Receive it in Cameroon', 'Customs, unloading and prices', K.raw.shipments.some((s) => stIdx(s.status) >= 5), can('containers')],
+    ['receive', 'Receive it locally', 'Customs, unloading and prices', K.raw.shipments.some((s) => stIdx(s.status) >= 5), can('containers')],
     ['sell', 'Start selling', 'At the shop, by phone or online', visibleSales().length > 0, can('sell')],
   ].filter((x) => x[4]);
   const next = steps.find((x) => !x[3]);

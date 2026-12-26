@@ -8979,4 +8979,5 @@ i18nStart({"% / year":"% / an",
 "{0} moves are dated before your starting position ({1}) and not counted in the balances. Open each one and change the date":"{0} transferts sont datés d’avant votre situation de départ ({1}) et ne sont pas comptés dans les soldes. Ouvrez chacun et changez la date",
 "move the starting position earlier":"avancez la date de la situation de départ",
 ", or":", ou",
+"Receive it locally":"Réceptionnez-le sur place",
 });
