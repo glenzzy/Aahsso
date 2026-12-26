@@ -3788,10 +3788,10 @@ tr.dc-on td{background:var(--accentSoft)}
 .right.mv-off .money{text-decoration:line-through;color:var(--ink3,#9aa)}
 /* Next step: the setup guide at the top of every screen */
 .nx-bar{position:relative;display:flex;align-items:center;gap:14px;padding:14px 44px 14px 16px;border-radius:14px;border:1px dashed var(--brand);background:color-mix(in srgb,var(--brand) 5%,var(--card));margin-bottom:14px}
-.nx-i{width:40px;height:40px;border-radius:12px;background:var(--brand);color:#fff;display:grid;place-items:center;flex:none;font-weight:700;font-size:16px}
+.nx-ring{position:relative;width:46px;height:46px;flex:none}.nx-ring svg{width:46px;height:46px;transform:rotate(-90deg)}.nx-ring circle{fill:none;stroke-width:3.5}.nx-r0{stroke:var(--line)}.nx-r1{stroke:var(--brand);stroke-linecap:round;transition:stroke-dasharray .4s}.nx-ring span{position:absolute;inset:0;display:grid;place-items:center;font-size:11.5px;font-weight:700;color:var(--brand)}
+.nx-here{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;color:var(--brand);padding:6px 0}
 .nx-t{min-width:0}.nx-t b{display:block;font-size:14.5px;margin:1px 0}
-.nx-k{display:flex;align-items:center;gap:8px;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--brand)}
-.nx-dots{display:inline-flex;gap:4px}.nx-dots i{width:6px;height:6px;border-radius:50%;background:var(--line)}.nx-dots i.d{background:var(--brand)}.nx-dots i.on{background:var(--accent);width:14px;border-radius:3px}
+.nx-k{font-size:12px;font-weight:600;color:var(--brand)}
 .nx-a{display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex:none}
 .nx-skip{background:none;border:0;padding:2px 0;font-size:12px;color:var(--ink2);cursor:pointer;text-decoration:underline}
 .nx-x{position:absolute;top:8px;right:8px}

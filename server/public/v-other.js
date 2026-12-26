@@ -101,10 +101,13 @@ function nextBanner() {
   const x = nextStep(); if (!x || planGate()) return '';
   if (K.route === 'home' && !K.raw.products.length && can('purchases')) return '';
   const here = x.route && x.route === K.route && (!x.tab || K.ui.finTab === x.tab);
-  return '<div class="nx-bar" role="region" aria-label="Next step"><div class="nx-i">' + x.n + '</div><div class="grow nx-t"><div class="nx-k">Next step · ' + x.n + ' of ' + x.of +
-    '<span class="nx-dots" aria-hidden="true">' + x.steps.map((s, k) => '<i class="' + (s.done || s.skipped ? 'd' : k === x.n - 1 ? 'on' : '') + '"></i>').join('') + '</span></div><b>' + esc(x.title) + '</b><div class="tiny muted">' + esc(x.desc) + '</div></div>' +
-    '<div class="nx-a">' + (here ? '<span class="tiny muted">On this page</span>' : '<button class="btn pri" ' + x.act + '>Start this step</button>') +
-    '<button class="nx-skip" data-a="stepSkip" data-k="' + x.k + '">Skip this step</button></div>' +
+  const done = x.steps.filter((s) => s.done || s.skipped).length; const pct = Math.round(done / x.of * 100);
+  // how far along, not which number this step is: a ring and "4 of 8 done" (steps done out of order still read right)
+  const ring = '<svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15.5" class="nx-r0"/><circle cx="18" cy="18" r="15.5" class="nx-r1" stroke-dasharray="' + (pct * 0.974).toFixed(1) + ' 100"/></svg>';
+  return '<div class="nx-bar" role="region" aria-label="Getting started"><div class="nx-ring" title="' + done + ' / ' + x.of + '">' + ring + '<span>' + done + '/' + x.of + '</span></div>' +
+    '<div class="grow nx-t"><div class="nx-k">' + (done ? '<span>Getting started</span> · <span>' + done + ' of ' + x.of + ' done</span>' : 'Getting started') + '</div><b>' + (here ? 'You’re here: ' : 'Up next: ') + esc(x.title) + '</b><div class="tiny muted">' + esc(x.desc) + '</div></div>' +
+    '<div class="nx-a">' + (here ? '<span class="nx-here">' + ic('check', 'sm') + 'Do it on this page</span>' : '<button class="btn pri" ' + x.act + '>Let’s do it</button>') +
+    '<button class="nx-skip" data-a="stepSkip" data-k="' + x.k + '">Skip for now</button></div>' +
     '<button class="icon-btn nx-x" data-a="stepsOff" aria-label="Hide the guide" title="Hide the guide">' + ic('x', 'sm') + '</button></div>';
 }
 A.stepSkip = (el) => { const s = stepSkipped(); if (!s.includes(el.dataset.k)) s.push(el.dataset.k); try { localStorage.setItem(STEP_SKIP(), JSON.stringify(s)); } catch (e) { } render(true); };
