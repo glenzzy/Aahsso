@@ -24,7 +24,7 @@ function capitalPage(embedded) {
   {
     const c = capS(); const tab = K.ui.capTab || 'equity'; const owners = equityFunders(); const loans = Object.values(c.loans);
     let html = embedded ? '' : '<div class="cap-head"><div><h2>Capital structure</h2><div class="hint">The owners, investors and loans that fund the business</div></div>' +
-      '<div class="row"><button class="btn" data-a="capFunder">' + ic('users', 'sm') + 'Add provider</button><button class="btn pri" data-a="capNew">' + ic('plus', 'sm') + 'Record entry</button></div></div>';
+      '<div class="row"><button class="btn tour-btn" data-a="finGuide"><span class="tour-q" aria-hidden="true">?</span>How it works</button><button class="btn" data-a="capFunder">' + ic('users', 'sm') + 'Add provider</button><button class="btn pri" data-a="capNew">' + ic('plus', 'sm') + 'Record entry</button></div></div>';
     // starting capital
     if (!embedded) html += c.opening
       ? '<div class="cap-start">' + ic('check', 'sm') + '<span>Starting capital set on <b>' + fmtDate(c.opening.date) + '</b>' + (c.start ? ' · ' + (c.start.earlier >= 0 ? 'profit before: ' : 'loss before: ') + F(Math.abs(c.start.earlier)) : '') + '</span><button class="btn sm ghost" data-a="capOpening">Edit</button></div>'

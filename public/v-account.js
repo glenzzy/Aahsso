@@ -51,7 +51,6 @@ function openPMenu() {
     (bizCan() ? '<div class="pm-list pm-biz"><div class="pm-sec">Your businesses</div>' + bizRows('pm-item', 'menuitem') + '</div>' : '') +
     '<div class="pm-list">' + item('#profile', 'user', 'Profile') +
       (saas && canBilling() ? item('#billing', 'card', 'Billing & subscription') : '') +
-      (K.member && navOk('setup') ? item('#setup', 'check', 'Setup guide', typeof setupState === 'function' && !setupState().complete ? '<span class="pm-badge">' + setupState().done + '/' + setupState().total + '</span>' : '') : '') +
       item('#help', 'help', 'Help & support') + '</div>' +
     '<div class="pm-list pm-lang"><div class="pm-item pm-lang-row">' + ic('globe') + '<span class="grow">Language</span>' + langSwitch() + '</div></div>' +
     (saas ? '<div class="pm-list pm-foot"><button type="button" role="menuitem" tabindex="-1" class="pm-item pm-out" data-a="logoutAsk">' + ic('logout') + '<span class="grow">Log out</span></button></div>' : '');
@@ -578,7 +577,7 @@ async function refreshEntitlements() {
   try {
     const was = planGate(); const me = await K.store.req('GET', '/api/me');
     Object.assign(K.info, { features: me.features || {}, subscription: me.subscription || null, limits: me.limits || {}, tenant: me.tenant, needsPlan: !!me.needsPlan }); resolveAccess();
-    if (was && !planGate()) { if (typeof seedMarket === 'function') setTimeout(seedMarket, 600); flushOutbox(); K._bill = null; toast('Your plan has started — welcome to Aahsso!'); go(navOk('setup') ? 'setup' : 'home'); render(true); } // the plan started: into the app
+    if (was && !planGate()) { if (typeof seedMarket === 'function') setTimeout(seedMarket, 600); flushOutbox(); K._bill = null; toast('Your plan has started — welcome to Aahsso!'); go('home'); render(true); } // the plan started: into the app
   } catch (e) { }
 }
 A.billCopy = (el) => copyText(el.dataset.v);
@@ -628,8 +627,6 @@ function supportBanner(sv) {
 /* ================= HELP & SUPPORT ================= */
 const FAQ = [
   ['Getting started', [
-    ['What do I need to set up, and in what order?', 'Open the <a href="#setup">Setup guide</a>: every step in one place — your business details, your starting capital, how customers pay you, your team, your goods and your first sale. Each step says what you need and ticks itself when it is done.'],
-    ['What is the starting capital, and why does it come first?', 'It is where your business stands on the day it starts with Aahsso: your places, the money in each account, your stock and equipment, the owners and your debts. Profit, cash counts and net worth are all worked out from that day. A new business only enters what the owners put in.'],
     ['How does Aahsso work, step by step?', 'Aahsso follows your goods: <b>Buy</b> (record what you bought abroad or locally) → <b>Ship</b> (put items in a shipment and move it through Consolidating, Loading, On the way) → <b>Receive</b> (Arrived in Cameroon, Customs cleared, In warehouse) → <b>Sell</b>. Tap “How Aahsso works” below for a guided tour.'],
     ['How do I add a team member?', 'Settings → Team → <b>Add team member</b>. Choose their role (manager, sales…). If they have an email address, they receive their login and password by email.'],
     ['Does Aahsso work without internet?', 'Yes. What you record is saved on the phone and uploads by itself when the network is back — the top bar shows “to sync” until then. Avoid logging out while changes are waiting.'],
@@ -663,7 +660,7 @@ VIEWS.help = {
   render() {
     const q = (K.ui.helpQ || '').toLowerCase().trim(); const sp = K.info.support || {}; const saas = K.info.mode === 'saas';
     const groups = FAQ.map(([g, items]) => [g, items.filter(([qq, a]) => !q || (qq + ' ' + a.replace(/<[^>]+>/g, '')).toLowerCase().includes(q))]).filter(([, it]) => it.length);
-    let html = '<div class="help-top card pad2 mb"><div class="grow"><h2>How can we help?</h2><p class="small muted" style="margin:4px 0 0">Answers to common questions, a guided tour, and how to reach us.</p></div><div class="row wrap gap6">' + (navOk('setup') ? '<a class="btn" href="#setup">' + ic('check', 'sm') + 'Setup guide</a>' : '') + '<button class="btn tour-btn" data-a="tourStart"><span class="tour-q" aria-hidden="true">?</span>How Aahsso works</button></div></div>' +
+    let html = '<div class="help-top card pad2 mb"><div class="grow"><h2>How can we help?</h2><p class="small muted" style="margin:4px 0 0">Answers to common questions, a guided tour, and how to reach us.</p></div><button class="btn tour-btn" data-a="tourStart"><span class="tour-q" aria-hidden="true">?</span>How Aahsso works</button></div>' +
       '<div class="help-search mb"><span class="help-ic">' + ic('search') + '</span><input class="inp" type="search" id="helpQ" placeholder="Search help, e.g. close my day, leave, shop" value="' + esc(K.ui.helpQ || '') + '" aria-label="Search help"></div>' +
       '<div id="helpFaq">' + (groups.length ? groups.map(([g, items]) => '<h3 class="help-g">' + esc(g) + '</h3><div class="card help-list">' + items.map(([qq, a]) => '<details class="help-q"' + (q ? ' open' : '') + '><summary>' + esc(qq) + ic('down', 'sm') + '</summary><div class="help-a">' + a + '</div></details>').join('') + '</div>').join('')
         : '<div class="card pad2 muted small">Nothing found for “' + esc(K.ui.helpQ) + '”. Send us your question below.</div>') + '</div>';

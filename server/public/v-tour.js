@@ -64,7 +64,7 @@ A.tourStart = () => startTour();
 A.tourEnd = () => endTour();
 A.tourGo = (el) => {
   const n = K.tour.i + num(el.dataset.d);
-  if (n >= tourSteps().length) { endTour(); const guide = typeof setupLeft === 'function' && setupLeft(); go(guide ? 'setup' : 'home'); toast(guide ? 'You are ready — the setup guide takes you through each step' : 'You are ready'); return; }
+  if (n >= tourSteps().length) { endTour(); if (K.route !== 'home') go('home'); toast(capitalSet() ? 'You are ready' : 'You are ready — start with your capital structure'); if (!capitalSet() && navOk('capital')) { go('capital'); return; } return; }
   K.tour.i = Math.max(0, n); tourDraw();
 };
 A.tourTry = (el) => { const v = el.dataset.v; endTour(); A[v](); };
@@ -72,5 +72,5 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && K.tour &
 /** First visit: start the tour once, for people who set things up (not for sales-only staff). */
 function maybeTour() {
   if (K.info.supportView || K.tour || tourDone() || !K.member || !can('purchases') || K.raw.products.length || K.sheets.length || K.sync === 'loading') return;
-  setTimeout(() => { if (!K.tour && !tourDone() && ['home', 'setup'].includes(K.route) && !K.sheets.length && !K.raw.products.length) startTour(); }, 500);
+  setTimeout(() => { if (!K.tour && !tourDone() && K.route === 'home' && !K.sheets.length && !K.raw.products.length) startTour(); }, 500);
 }

@@ -15,6 +15,7 @@ VIEWS.finance = {
     let tab = K.ui.finTab; if (!tabs.some((t) => t[0] === tab)) tab = tabs[0][0];
     const op = byId('capital', 'opening');
     let html = '<div class="cap-head"><div><h2>Financials</h2><div class="hint">Income, expenses, cash flow and capital — for the whole business</div></div><div class="row">' +
+      '<button class="btn tour-btn" data-a="finGuide"><span class="tour-q" aria-hidden="true">?</span>How it works</button>' +
       (can('capital') && tab === 'capital' ? (op ? '' : '<button class="btn desk-only" data-a="capOpening">' + ic('wallet', 'sm') + 'Starting capital</button>') + '<button class="btn pri" data-a="capNew">' + ic('plus', 'sm') + 'Record entry</button>' : '') + '</div></div>';
     if (!op && can('capital')) html += '<div class="cap-cta"><div class="cap-cta-i">' + ic('wallet') + '</div><div class="grow"><b>Set your starting position</b><div class="tiny muted">The money you had in each account — cash, bank, mobile money, at home or abroad, in any currency — when you started with Aahsso. The cash flow and your net worth start from it.</div></div><button class="btn pri" data-a="capOpening">Set up</button></div>';
     html += '<div class="cap-tabs fin-tabs mb">' + tabs.map(([k, l]) => '<button class="' + (tab === k ? 'on' : '') + '" data-a="finTab" data-v="' + k + '">' + l + '</button>').join('') + '</div>';
@@ -29,7 +30,7 @@ VIEWS.finance = {
     return html;
   },
 };
-VIEWS.finance.after = () => { const s = $('#cfScroll'); if (s && K._cfKey !== s.dataset.key) { K._cfKey = s.dataset.key; finScroll(); } };
+VIEWS.finance.after = () => { if (typeof finGuideOnce === 'function') finGuideOnce(); const s = $('#cfScroll'); if (s && K._cfKey !== s.dataset.key) { K._cfKey = s.dataset.key; finScroll(); } };
 A.finTab = (el) => { K.ui.finTab = el.dataset.v; render(true); setTimeout(finScroll, 30); };
 
 /* ---------- a period: month / year / all, with ‹ › ---------- */
