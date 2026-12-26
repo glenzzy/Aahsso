@@ -1,0 +1,321 @@
+/* Aahsso — money in more than one currency.
+   Accounts: every place the business keeps money — a till, a bank, a mobile money wallet, at home or abroad — each in
+   its own currency. Move money: between your own accounts, with the rate you really got; the charges are a cost.
+   Exchange rates: today's rate, and the rates of the past (a purchase keeps the rate of its day).
+   Net worth: what the business has minus what it owes, at today's rate, and why it changed since the start.
+   The money logic lives in compute.js (moneyAccounts, moneyLedger, accountBalances, netWorth). */
+if (!IP.swap) IP.swap = '<path d="M7 7h13l-4-4M17 17H4l4 4"/>';
+if (!IP.bank) IP.bank = '<path d="M3 10l9-6 9 6M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 20h18"/>';
+if (!IP.phone) IP.phone = '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>';
+
+const accAll = () => KC.moneyAccounts(K.raw, S());
+const accGet = (id) => accAll().find((a) => a.id === id) || null;
+const isFx = (c) => !!c && c !== baseCode();
+const rateNow = (c, date) => KC.rateOf(S(), c, null, date || '');
+const ACC_IC = { cash: 'wallet', bank: 'bank', mobile: 'phone' };
+const canAccounts = () => can('settings') || can('capital');
+const canMove = () => can('capital') || can('handover');
+function countryName(code) { if (!code) return ''; try { return new Intl.DisplayNames([window.LANG === 'fr' ? 'fr' : 'en'], { type: 'region' }).of(code) || code; } catch (e) { return code; } }
+const accKind = (k) => (KC.ACC_KINDS.find((x) => x[0] === k) || ['', 'Account'])[1];
+/** "Bank account · Chase · United States · ••1234" */
+function accSub(a) {
+  return [accKind(a.kind), a.bank && a.bank !== a.name ? a.bank : '', a.kind === 'mobile' && a.provider && a.provider !== a.name ? a.provider : '',
+    a.country && a.country !== KC.homeCountry(S()) ? countryName(a.country) : '', a.phone || '', a.last4 ? '••' + a.last4 : ''].filter(Boolean).join(' · ');
+}
+/** an amount in its own currency, with its value at home when it is another currency: "$2,000.00 ≈ 1,240,000 FCFA" */
+const ownAndHome = (v, cur, home) => money(v, cur) + (isFx(cur) ? ' <span class="muted">≈ ' + F(home) + '</span>' : '');
+/** what money has gone through each account: used for the lists (cached until the data changes) */
+function accBalances() {
+  const key = (K._dataRev || 0) + '|' + JSON.stringify(S().fxRates || {}) + '|' + K.raw.moves.length + '|' + K.raw.accounts.length;
+  if (K._accBal && K._accBal.key === key) return K._accBal.v;
+  const v = KC.accountBalances(K.raw, S()); K._accBal = { key, v }; return v;
+}
+const accRow = (id) => accBalances().rows.find((r) => r.id === id);
+/** the accounts to choose from: the ones in use and the business's own (hidden ones left out, the chosen one kept) */
+function accChoices(keep) {
+  const rows = accBalances().rows;
+  return rows.filter((r) => r.id === keep || (!r.archived && (!r.builtin || r.id === 'cash' || r.id === 'bank' || r.n > 0 || r.opening || ((r.id === 'mtn' || r.id === 'om') && KC.homeCountry(S()) === 'CM'))));
+}
+/** <option>s of accounts (grouped by country when there are several); value = account id, data-cur = its currency */
+function accOpts(selId, opts) {
+  opts = opts || {}; const list = accChoices(selId).filter((a) => !opts.only || opts.only(a));
+  const one = (a) => '<option value="' + esc(a.id) + '" data-cur="' + esc(a.currency) + '"' + (a.id === selId ? ' selected' : '') + '>' + esc(a.name + (isFx(a.currency) ? ' · ' + a.currency : '')) + '</option>';
+  const by = {}; list.forEach((a) => (by[a.country || ''] = by[a.country || ''] || []).push(a));
+  const keys = Object.keys(by); if (keys.length < 2) return list.map(one).join('');
+  return keys.map((c) => '<optgroup label="' + esc(countryName(c) || 'Other') + '">' + by[c].map(one).join('') + '</optgroup>').join('');
+}
+/** the account money paid "by <method>" in <cur> goes through when nobody chose one (same rule as the ledger) */
+const accFor = (method, cur, date) => KC.accountPicker(K.raw, S()).pick('', method, cur, date);
+const someFx = () => accAll().some((a) => !a.archived && isFx(a.currency));
+
+/* ---------- an account: add, change, hide ---------- */
+A.accNew = (el) => accForm(null, { kind: (el && el.dataset && el.dataset.k) || 'bank' });
+A.accEdit = (el) => accForm(el.dataset.id);
+function countryOpts(v) {
+  const top = ['CM', 'US', 'CN', 'AE', 'NG', 'FR'];
+  const rest = KC.COUNTRY_CODES.filter((c) => !top.includes(c)).sort((x, y) => countryName(x).localeCompare(countryName(y)));
+  const o = (c) => '<option value="' + c + '"' + (c === v ? ' selected' : '') + '>' + esc(countryName(c)) + '</option>';
+  return top.map(o).join('') + '<option disabled>──────</option>' + rest.map(o).join('');
+}
+const curOpts = (v) => KC.CURRENCIES.map((c) => '<option value="' + c[0] + '"' + (c[0] === v ? ' selected' : '') + '>' + c[0] + ' — ' + esc(c[2]) + '</option>').join('');
+/** opts: {kind, since (date money starts going through it), done(id)} */
+function accForm(id, opts) {
+  opts = opts || {}; const a0 = id ? accGet(id) : null; const builtin = !!(a0 && a0.builtin); const home = KC.homeCountry(S());
+  const r0 = id ? accRow(id) : null; const used = !!(r0 && (r0.n > 0 || r0.opening));
+  const a = Object.assign({ kind: opts.kind || 'bank', country: opts.country || home || 'CM', currency: opts.currency || (opts.country ? KC.currencyFor(opts.country) : baseCode()), name: '', provider: '', phone: '', bank: '', last4: '' }, a0 || {});
+  if (!a0 && opts.kind) { a.kind = opts.kind; }
+  const sh = openSheet({ title: a0 ? a0.name : 'Add an account', body: '<div class="col acc-form">' +
+    (builtin ? '<p class="hint">This account comes with Aahsso. It is always in ' + esc(baseCode()) + '. Add the number or hide it.</p>'
+      : '<div class="seg acc-kinds" role="group" aria-label="Type of account">' + KC.ACC_KINDS.map(([k, l]) => '<button type="button" data-k="' + k + '" class="' + (a.kind === k ? 'on' : '') + '">' + ic(ACC_IC[k], 'sm') + l + '</button>').join('') + '</div><input type="hidden" name="kind" value="' + esc(a.kind) + '">' +
+        '<div class="grid2">' + field('Country', '<select class="inp" name="country">' + countryOpts(a.country) + '</select>') + field('Currency', '<select class="inp" name="currency"' + (used ? ' disabled' : '') + '>' + curOpts(a.currency) + '</select>') + '</div>' +
+        (used ? '<p class="hint">Money has gone through this account, so its currency stays ' + esc(a.currency) + '. For another currency, add a new account.</p>' : '') +
+        field('Name', inp('name', a.name, 'maxlength="40" autocomplete="off" placeholder="e.g. US bank, Douala till, Dad’s MoMo"'))) +
+    '<div id="accBank" class="grid2' + (a.kind === 'bank' ? '' : ' hide') + '">' + field('Bank (optional)', inp('bank', a.bank, 'placeholder="e.g. Chase, Afriland, UBA" autocomplete="off"')) + field('Last 4 digits (optional)', inp('last4', a.last4, 'inputmode="numeric" data-nofmt maxlength="4" placeholder="1234" autocomplete="off"')) + '</div>' +
+    '<div id="accMob" class="grid2' + (a.kind === 'mobile' ? '' : ' hide') + '">' + (builtin ? '' : field('Service', '<select class="inp" name="provider"></select>')) + field('Phone number of the wallet (optional)', inp('phone', a.phone, 'inputmode="tel" autocomplete="off"')) + '</div>' +
+    (builtin ? '<label class="toggle"><input type="checkbox" name="archived"' + (a.archived ? ' checked' : '') + '><b>Hide this account</b></label><p class="hint">Hidden accounts are not offered when you pay. Their history stays.</p>'
+      : a0 ? '<label class="toggle mt"><input type="checkbox" name="archived"' + (a.archived ? ' checked' : '') + '><b>Hide this account</b></label><p class="hint">For an account you closed. Its history stays in the reports.</p>' : '') +
+    '</div>', foot: '<button class="btn grow" data-a="sheetClose">Cancel</button><button class="btn pri grow" id="accSave">' + ic('check') + 'Save</button>' });
+  const val = (n) => ($('[name=' + n + ']', sh) || {}).value || '';
+  const fillServices = () => { const p = $('[name=provider]', sh); if (!p) return; const list = KC.walletServices(val('country') || home); const cur = a.provider && !list.includes(a.provider) ? [a.provider].concat(list) : list; p.innerHTML = cur.map((x) => '<option' + (x === a.provider ? ' selected' : '') + '>' + esc(x) + '</option>').join(''); };
+  const phoneHint = () => { const ph = $('[name=phone]', sh); if (!ph) return; const dial = (KC.COUNTRY_INFO[val('country') || home] || [])[1]; ph.placeholder = (val('country') || home) === 'CM' ? '6XX XX XX XX' : dial ? '+' + dial + ' …' : '+ and the full number'; };
+  fillServices(); phoneHint();
+  sh.addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (!b) return; $$('[data-k]', sh).forEach((x) => x.classList.toggle('on', x === b)); $('[name=kind]', sh).value = b.dataset.k; $('#accBank', sh).classList.toggle('hide', b.dataset.k !== 'bank'); $('#accMob', sh).classList.toggle('hide', b.dataset.k !== 'mobile'); });
+  sh.addEventListener('change', (e) => {
+    if (e.target.name !== 'country') return; fillServices(); phoneHint();
+    const c = $('[name=currency]', sh); if (c && !c.disabled) c.value = KC.currencyFor(e.target.value); // the usual currency of that country; it can still be changed
+  });
+  $('#accSave', sh).onclick = async () => {
+    const v = formVals(sh); const now = new Date().toISOString();
+    const doc = Object.assign({}, a0 && !a0.builtin ? (byId('accounts', id) || {}) : (byId('accounts', id || '') || {}), { id: id || uid('ac_') });
+    if (builtin) Object.assign(doc, { phone: v.phone || '', bank: v.bank || '', last4: v.last4 || '', archived: !!v.archived });
+    else {
+      Object.assign(doc, { name: String(v.name || '').trim(), kind: v.kind, country: v.country, currency: used ? a.currency : v.currency, archived: !!v.archived });
+      if (!doc.name) doc.name = v.kind === 'cash' ? 'Cash' + (isFx(doc.currency) ? ' (' + doc.currency + ')' : ' · ' + countryName(doc.country)) : v.kind === 'bank' ? (v.bank || 'Bank') + ' · ' + countryName(doc.country) : (v.provider && v.provider !== 'Other' ? v.provider : 'Wallet') + ' · ' + countryName(doc.country);
+      doc.bank = v.kind === 'bank' ? v.bank || '' : ''; doc.last4 = v.kind === 'bank' ? v.last4 || '' : '';
+      doc.provider = v.kind === 'mobile' ? v.provider || '' : ''; doc.phone = v.kind === 'mobile' ? v.phone || '' : '';
+      if (!a0) { doc.createdAt = now; doc.since = opts.since || todayStr(); }
+    }
+    if (doc.phone) { const p = KC.normPhone(doc.phone, doc.country || home); if (p === null) return toast('Check the phone number', true); doc.phone = p; }
+    const bad = KC.accountCheck(doc, K.raw.accounts, S()); if (bad) return toast(bad, true);
+    if (!(await save('accounts', doc))) return;
+    closeSheet(); toast(a0 ? 'Account saved' : doc.name + ' added'); if (opts.done) opts.done(doc.id); else render(true);
+  };
+}
+
+/* ---------- one account: balance, details, what went in and out ---------- */
+A.accOpen = (el) => {
+  const id = el.dataset.id; const r = accRow(id); if (!r) return;
+  const lines = KC.cashLedger(K.raw, S()).filter((x) => x.accId === id).slice(-60).reverse();
+  const sh = openSheet({ title: r.name, body: '<div class="small muted mb">' + esc(accSub(r)) + '</div>' +
+    '<div class="acc-big"><span>Balance</span><b class="money">' + money(r.bal, r.currency) + '</b>' + (isFx(r.currency) ? '<small>≈ ' + F(r.value) + ' at ' + fmt(r.rate) + ' · ' + (Math.round(r.fx) ? (r.fx > 0 ? '+' : '−') + fmt(Math.abs(r.fx)) + ' from the rate' : 'no change from the rate') + '</small>' : '') + '</div>' +
+    '<h3 class="mb mt">Money in and out</h3><div class="card list">' + (lines.length ? lines.map((x) => '<div class="li" style="cursor:default"><div class="grow"><div class="t">' + esc(x.label || KC.cfRow(x.key)[1]) + '</div><div class="tiny muted">' + fmtDate(x.date) + (x.who ? ' · ' + esc(x.who) : '') + '</div></div><div class="right money ' + (x.dir > 0 ? 'f-pos' : 'f-neg') + '">' + (x.dir > 0 ? '+' : '−') + money(x.camt, x.cur) + '</div></div>').join('') : '<div class="empty small">Nothing yet.</div>') + '</div>' +
+    (lines.length >= 60 ? '<p class="tiny muted mt">The last 60 movements. All of them are in Financials → Transactions.</p>' : ''),
+    foot: (canAccounts() ? '<button class="btn" data-a="accEdit" data-id="' + esc(id) + '">' + ic('edit', 'sm') + 'Edit</button>' : '') + (canMove() ? '<button class="btn pri grow" data-a="mvNew" data-from="' + esc(id) + '">' + ic('swap', 'sm') + 'Move money from here</button>' : '<button class="btn grow" data-a="sheetClose">Close</button>') });
+  sh.classList.add('acc-sheet');
+};
+
+/* ---------- Financials → Accounts: where the money is, in each currency ---------- */
+function finAccounts() {
+  const ab = accBalances(); const base = baseCode(); const rows = ab.rows.filter((r) => r.used); const hidden = ab.rows.filter((r) => r.archived && (r.n || Math.abs(r.bal) > 0.005));
+  const byCur = {}; rows.forEach((r) => { byCur[r.currency] = (byCur[r.currency] || 0) + r.bal; });
+  const fxCurs = [...new Set(rows.map((r) => r.currency).filter(isFx))];
+  const total = rows.reduce((s, r) => s + r.value, 0); const fxGain = rows.reduce((s, r) => s + r.fx, 0);
+  let h = '<div class="fin-bar"><div class="acc-rates">' + (fxCurs.length ? fxCurs.map((c) => '<button class="acc-rate" ' + (can('settings') ? 'data-a="fxQuick" data-c="' + c + '"' : 'disabled') + ' title="Today\'s rate"><span>1 ' + c + ' =</span><b>' + fmt(rateNow(c)) + ' ' + esc(baseSym()) + '</b>' + (can('settings') ? ic('edit', 'sm') : '') + '</button>').join('') : '<span class="hint">All your accounts are in ' + esc(baseSym()) + '. Add one in another currency for money kept abroad.</span>') + '</div><span class="grow"></span>' +
+    (canAccounts() ? '<button class="btn" data-a="accNew">' + ic('plus', 'sm') + 'Add account</button>' : '') + (canMove() ? '<button class="btn pri" data-a="mvNew">' + ic('swap', 'sm') + 'Move money</button>' : '') + '</div>';
+  h += '<div class="fin-kpis acc-kpis">' + Object.entries(byCur).sort((x, y) => (x[0] === base ? -1 : y[0] === base ? 1 : x[0].localeCompare(y[0]))).map(([c, v]) => finCard(c === base ? 'In ' + baseSym() : 'In ' + (CUR_NAME[c] || c), money(v, c), c === base ? 'cash, mobile money and banks at home' : '≈ ' + F(v * rateNow(c)) + ' at today\'s rate', c === base ? 'emerald' : 'sky', 'wallet')).join('') +
+    finCard('All your money', F(total), fxCurs.length ? 'at today\'s rate' + (Math.round(fxGain) ? ' · ' + (fxGain > 0 ? '+' : '−') + fmt(Math.abs(fxGain)) + ' from the rate' : '') : (ab.since ? 'since ' + fmtDate(ab.since) : 'set the starting position'), 'slate', 'chart') + '</div>';
+  const groups = {}; rows.forEach((r) => (groups[r.country || ''] = groups[r.country || ''] || []).push(r));
+  h += Object.entries(groups).sort((x, y) => (x[0] === KC.homeCountry(S()) ? -1 : y[0] === KC.homeCountry(S()) ? 1 : 0)).map(([c, list]) => {
+    const sub = {}; list.forEach((r) => (sub[r.currency] = (sub[r.currency] || 0) + r.bal));
+    return '<div class="acc-grp"><div class="acc-gh"><b>' + esc(countryName(c) || 'Other') + '</b><span class="money">' + Object.entries(sub).map(([k, v]) => money(v, k)).join(' + ') + '</span></div><div class="card list">' +
+      list.map((r) => '<div class="li" data-a="accOpen" data-id="' + esc(r.id) + '"><div class="av acc-av k-' + esc(r.kind) + '">' + ic(ACC_IC[r.kind] || 'wallet', 'sm') + '</div><div class="grow" style="min-width:0"><div class="t ellipsis">' + esc(r.name) + (isFx(r.currency) ? ' <span class="badge info">' + esc(r.currency) + '</span>' : '') + '</div><div class="tiny muted ellipsis">' + esc(accSub(r)) + '</div></div>' +
+        '<div class="right"><div class="b money' + (r.bal < -0.005 ? ' f-neg' : '') + '">' + money(r.bal, r.currency) + '</div>' + (isFx(r.currency) ? '<div class="tiny muted">≈ ' + F(r.value) + (Math.round(r.fx) ? ' · <span class="' + (r.fx > 0 ? 'f-pos' : 'f-neg') + '">' + (r.fx > 0 ? '+' : '−') + fmt(Math.abs(r.fx)) + '</span>' : '') + '</div>' : '') + '</div></div>').join('') + '</div></div>';
+  }).join('');
+  if (rows.some((r) => r.bal < -0.005)) h += '<div class="alert warn mt">' + ic('alert', 'sm') + '<div>An account below zero usually means its starting balance is missing, or a payment was recorded from the wrong account.' + (can('capital') ? ' <a href="#" data-a="capOpening">Check the starting position</a>' : '') + '</div></div>';
+  if (hidden.length) h += '<p class="tiny muted mt">Hidden: ' + hidden.map((r) => '<a href="#" data-a="accOpen" data-id="' + esc(r.id) + '">' + esc(r.name) + '</a>').join(', ') + '</p>';
+  // money moved between accounts
+  const mv = K.raw.moves.filter((m) => !m.deleted).sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.at || '').localeCompare(String(a.at || ''))).slice(0, 40);
+  h += '<div class="row between mt2 mb"><h3>Money moved between accounts</h3>' + (mv.length ? '<span class="hint">not income, not a cost</span>' : '') + '</div>' +
+    '<div class="card list">' + (mv.length ? mv.map(moveRow).join('') : '<div class="empty small">Sending money abroad, buying dollars, banking the till: record it with <b>Move money</b>. The rate you got and the charges are kept.</div>') + '</div>';
+  return h;
+}
+function moveRow(m) {
+  const from = accGet(m.fromId) || { name: '?', currency: baseCode() }, to = accGet(m.toId) || { name: '?', currency: baseCode() };
+  const got = from.currency === to.currency ? num(m.sent) : num(m.received); const rt = moveRate(from.currency, num(m.sent), to.currency, got);
+  return '<div class="li"' + (canMove() ? ' data-a="mvEdit" data-id="' + esc(m.id) + '"' : ' style="cursor:default"') + '><div class="av ink">' + ic('swap', 'sm') + '</div><div class="grow" style="min-width:0"><div class="t ellipsis">' + esc(from.name) + ' → ' + esc(to.name) + '</div><div class="tiny muted">' + fmtDate(m.date) + (rt ? ' · ' + rt.text : '') + (num(m.fee) ? ' · charges ' + money(num(m.fee), from.currency) : '') + (m.note ? ' · ' + esc(m.note) : '') + (m.ref ? ' · ' + esc(m.ref) : '') + '</div></div>' +
+    '<div class="right"><div class="b money">−' + money(num(m.sent), from.currency) + '</div>' + (from.currency !== to.currency ? '<div class="tiny muted money">+' + money(got, to.currency) + '</div>' : '') + '</div></div>';
+}
+/** the rate a move got, as "1 USD = 620 FCFA" (the home currency, or the bigger number, on the right) */
+function moveRate(cf, sent, ct, got) {
+  if (cf === ct || !(sent > 0) || !(got > 0)) return null; const base = baseCode();
+  if (ct === base || (cf !== base && got / sent >= 1)) { const r = got / sent; return { per: cf, r, text: '1 ' + cf + ' = ' + fmtRate(r) + ' ' + curShortName(ct) }; }
+  const r = sent / got; return { per: ct, r, text: '1 ' + ct + ' = ' + fmtRate(r) + ' ' + curShortName(cf) };
+}
+const curShortName = (c) => (c === baseCode() ? baseSym() : c);
+const fmtRate = (r) => (r >= 100 ? fmt(Math.round(r * 100) / 100) : String(Math.round(r * 10000) / 10000));
+
+/* ---------- move money between two of your accounts ---------- */
+A.mvNew = (el) => { while (K.sheets && K.sheets.length) closeSheet(); moveForm(null, el && el.dataset ? el.dataset.from : ''); };
+A.mvEdit = (el) => moveForm(el.dataset.id);
+function moveForm(id, fromId) {
+  const m0 = id ? byId('moves', id) : null; const list = accChoices(); const base = baseCode();
+  const from0 = (m0 && m0.fromId) || fromId || 'cash'; const fromA = accGet(from0) || list[0];
+  const to0 = (m0 && m0.toId) || ((list.find((a) => a.id !== fromA.id && a.currency !== fromA.currency) || list.find((a) => a.id !== fromA.id) || {}).id || '');
+  const m = Object.assign({ date: todayStr(), sent: '', received: '', fee: '', ref: '', note: '' }, m0 || {}, { fromId: fromA.id, toId: to0 });
+  const sh = openSheet({ title: m0 ? 'Money moved' : 'Move money', body: '<div class="col">' +
+    '<p class="hint">Between your own accounts: sending money to buy abroad, changing francs for dollars, putting the till in the bank. It is not income or a cost; the charges are.</p>' +
+    '<div class="grid2 mv-ft">' + field('From', '<select class="inp" name="fromId">' + accOpts(m.fromId) + '</select>') + field('To', '<select class="inp" name="toId">' + accOpts(m.toId) + '</select>') + '</div>' +
+    '<div class="grid2">' + field('<span id="mvSentL">Amount sent</span>', inp('sent', m.sent, 'inputmode="decimal" placeholder="0" autocomplete="off"')) + '<div id="mvGotBox">' + field('<span id="mvGotL">Amount that arrived</span>', inp('received', m.received, 'inputmode="decimal" placeholder="0" autocomplete="off"')) + '</div></div>' +
+    '<div class="cap-note mv-note" id="mvNote"></div>' +
+    '<div class="grid2">' + field('<span id="mvFeeL">Charges (optional)</span>', inp('fee', m.fee, 'inputmode="decimal" placeholder="0" autocomplete="off"')) + field('Date', inp('date', m.date, 'type="date"')) + '</div>' +
+    '<div class="grid2">' + field('Reference (optional)', inp('ref', m.ref, 'placeholder="e.g. transfer no." autocomplete="off"')) + field('Note (optional)', inp('note', m.note, 'placeholder="e.g. through Ali, money agent" autocomplete="off"')) + '</div></div>',
+    foot: (m0 ? '<button class="btn danger" id="mvDel">' + ic('trash', 'sm') + '</button>' : '') + '<button class="btn grow" data-a="sheetClose">Cancel</button><button class="btn pri grow" id="mvSave">' + ic('check') + 'Save</button>' });
+  const upd = () => {
+    const v = formVals(sh); const a = accGet(v.fromId), b = accGet(v.toId); if (!a || !b) return; const same = a.currency === b.currency;
+    $('#mvSentL', sh).textContent = 'Amount sent (' + curShortName(a.currency) + ')'; $('#mvGotL', sh).textContent = 'Amount that arrived (' + curShortName(b.currency) + ')'; $('#mvFeeL', sh).textContent = 'Charges (' + curShortName(a.currency) + ', optional)';
+    $('#mvGotBox', sh).classList.toggle('hide', same);
+    const sent = num(v.sent), got = same ? sent : num(v.received); const parts = [];
+    const ra = accRow(a.id); if (ra) { const left = ra.bal + (m0 && m0.fromId === a.id ? num(m0.sent) + num(m0.fee) : 0); parts.push('<span>' + 'Balance of ' + esc(a.name) + ': ' + money(left, a.currency) + (sent + num(v.fee) > left + 0.005 ? ' · <span class="bad-t">not enough</span>' : '') + '</span>'); }
+    if (!same && sent > 0 && got > 0) {
+      const rt = moveRate(a.currency, sent, b.currency, got); const mk = rateNow(rt.per, v.date);
+      const home = a.currency === base ? sent : b.currency === base ? got : sent * rateNow(a.currency, v.date);
+      const atMarket = a.currency === base ? got * rateNow(b.currency, v.date) : b.currency === base ? sent * rateNow(a.currency, v.date) : 0;
+      parts.unshift('<span>Rate you got</span><b>' + esc(rt.text) + '</b>');
+      if (atMarket && (a.currency === base || b.currency === base)) { const gap = a.currency === base ? home - atMarket : atMarket - home; parts.push('<span>' + (Math.abs(gap) < 1 ? 'The same as your rate of the day' : 'Your rate of the day is ' + fmtRate(mk) + ': this cost you ' + (gap > 0 ? '<b class="bad-t">' + F(gap) + ' more</b>' : '<b class="f-pos">' + F(-gap) + ' less</b>') + ' than at that rate') + '</span>'); }
+    } else if (!same) parts.unshift('<span>Type both amounts: the rate you really got is worked out from them.</span>');
+    $('#mvNote', sh).innerHTML = parts.join('');
+  };
+  sh.addEventListener('input', upd); sh.addEventListener('change', upd); upd();
+  if (m0) $('#mvDel', sh).onclick = async () => { if (!(await confirmBox('Delete this move? The money goes back to ' + ((accGet(m0.fromId) || {}).name || 'the account') + (num(m0.fee) ? ' and its charges are removed from the expenses' : '') + '.', 'Delete', true))) return; if (await remove('moves', id)) { if (!serverSide()) await remove('expenses', 'e_mv_' + id); closeSheet(); render(true); toast('Deleted'); } };
+  $('#mvSave', sh).onclick = async () => {
+    const v = formVals(sh); const a = accGet(v.fromId), b = accGet(v.toId); const now = new Date().toISOString();
+    const doc = Object.assign({}, m0 || { at: now }, { id: id || uid('mv_'), date: v.date || todayStr(), fromId: v.fromId, toId: v.toId, sent: Math.round(num(v.sent) * 100) / 100, fee: Math.round(Math.max(0, num(v.fee)) * 100) / 100, ref: String(v.ref || '').trim(), note: String(v.note || '').trim() });
+    if (a && b && a.currency !== b.currency) doc.received = Math.round(num(v.received) * 100) / 100; else delete doc.received;
+    if (a && b && isFx(a.currency) && isFx(b.currency)) doc.rate = rateNow(a.currency, doc.date); else delete doc.rate;
+    const bad = KC.moveCheck(doc, accAll()); if (bad) return toast(bad, true);
+    if (!(await save('moves', doc))) return;
+    if (!serverSide()) await moveFeeLocal(doc, a, b);
+    closeSheet(); render(true); toast('Saved · ' + a.name + ' → ' + b.name);
+  };
+}
+/** the server keeps a move's charges as an expense; working without one (this phone only), do it here */
+const serverSide = () => !!(K.info && K.info.mode === 'saas');
+async function moveFeeLocal(m, a, b) {
+  const eid = 'e_mv_' + m.id; const fee = num(m.fee);
+  if (!(fee > 0)) { if (byId('expenses', eid)) await remove('expenses', eid); return; }
+  const fx = isFx(a.currency) ? num(m.rate) || rateNow(a.currency, m.date) : 1;
+  const e = { id: eid, date: m.date, category: 'MoMo / bank fees', amount: Math.round(fee * fx), method: KC.methodOfAccount(a), accountId: a.id, description: 'Charges · to ' + b.name, moveId: m.id, stage: 'general', locationId: K.loc || 'main', by: K.me.name || '', byId: K.me.id || '' };
+  if (isFx(a.currency)) Object.assign(e, { currency: a.currency, fAmount: fee, fxRate: fx });
+  await save('expenses', e);
+}
+
+/* ---------- today's rate (and the rates of the past) ---------- */
+A.fxQuick = (el) => {
+  const c = el.dataset.c || 'USD'; const base = baseCode(); const cur = rateNow(c); const hist = ((S().fxHist || {})[c] || []).filter((e) => e[0] !== '0000-01-01').slice(-8).reverse();
+  const peg = ['XAF', 'XOF'].includes(base) && c !== 'EUR';
+  const sh = openSheet({ title: 'Rate of ' + (CUR_NAME[c] || c), body: '<div class="col">' +
+    '<div class="fx-one-big"><span>1 ' + esc(c) + ' =</span><input class="inp" name="rate" inputmode="decimal" value="' + esc(cur) + '" autocomplete="off"><span>' + esc(baseSym()) + '</span></div>' +
+    (peg ? '<details class="fold"><summary>From the euro rate</summary><div class="fold-body"><p class="hint">The ' + esc(baseSym()) + ' is fixed to the euro (1 EUR = 655.957). Type how many ' + esc(c) + ' one euro buys today.</p>' + field('1 EUR = … ' + esc(c), inp('eur', '', 'inputmode="decimal" placeholder="e.g. 1.08" autocomplete="off"')) + '</div></details>' : '') +
+    '<p class="hint">From today. Purchases, expenses and payments already recorded keep the rate of their day. Money you hold in ' + esc(c) + ' is valued at this rate.</p>' +
+    (hist.length ? '<h3 class="mt">Earlier rates</h3><div class="card list">' + hist.map((e) => '<div class="li" style="cursor:default"><div class="grow">' + fmtDate(e[0]) + '</div><b class="money">' + fmtRate(num(e[1])) + '</b></div>').join('') + '</div>' : '') + '</div>',
+    foot: '<button class="btn grow" data-a="sheetClose">Cancel</button><button class="btn pri grow" id="fxSave">' + ic('check') + 'Save rate</button>' });
+  const eur = $('[name=eur]', sh); if (eur) eur.addEventListener('input', () => { const x = num(eur.value); if (x > 0) $('[name=rate]', sh).value = Math.round(655.957 / x * 100) / 100; });
+  $('#fxSave', sh).onclick = async () => {
+    const r = num($('[name=rate]', sh).value); if (!(r > 0)) return toast('Type the rate', true);
+    const rates = Object.assign({}, S().fxRates || {}, { [c]: r }); const patch = { fxRates: rates, fxHist: KC.fxHistWith(S(), { [c]: r }, todayStr()) }; if (c === 'USD') patch.fxRate = r;
+    if (await saveSettings(patch)) { closeSheet(); render(true); toast('1 ' + c + ' = ' + fmtRate(r) + ' ' + baseSym()); }
+  };
+};
+
+/* ---------- an amount in the currency of the account it is paid from ----------
+ * Used by expenses and the capital entries: the account decides the currency; in another currency, the rate of the
+ * day (it can be changed) gives the value at home, which is what the reports count. */
+function fxFields(accId, amount, rate, opts) {
+  opts = opts || {}; const a = accGet(accId) || accGet('cash'); const fx = isFx(a.currency);
+  return '<div class="grid2 fx-pay">' + field(esc(opts.accLabel || 'Paid from'), '<select class="inp" name="' + (opts.accName || 'accountId') + '" data-fxacc>' + accOpts(a.id) + '</select>') +
+    field('<span data-fxlbl>' + esc(opts.label || 'Amount') + ' (' + esc(curShortName(a.currency)) + ')</span>', inp(opts.amtName || 'amount', amount, 'inputmode="decimal" placeholder="0" autocomplete="off"')) + '</div>' +
+    '<div class="grid2 fx-rate' + (fx ? '' : ' hide') + '" data-fxbox>' + field('<span data-fxrl>Rate: 1 ' + esc(a.currency) + ' =</span>', '<div class="in-unit"><input class="inp" name="fxRate" inputmode="decimal" value="' + esc(fx ? rate || rateNow(a.currency, opts.date) : '') + '" autocomplete="off"><span>' + esc(baseSym()) + '</span></div>') + '<div class="fx-eq" data-fxeq></div></div>';
+}
+/** keep the currency label, the rate and "= … FCFA" in step with the chosen account and amount */
+function fxWire(root, opts) {
+  opts = opts || {}; const accEl = $('[data-fxacc]', root); if (!accEl) return;
+  const sync = (changed) => {
+    const a = accGet(accEl.value) || accGet('cash'); const fx = isFx(a.currency); const amt = num(($('[name=' + (opts.amtName || 'amount') + ']', root) || {}).value);
+    $('[data-fxlbl]', root).textContent = (opts.label || 'Amount') + ' (' + curShortName(a.currency) + ')';
+    $('[data-fxbox]', root).classList.toggle('hide', !fx); const r = $('[name=fxRate]', root);
+    if (fx) { $('[data-fxrl]', root).textContent = 'Rate: 1 ' + a.currency + ' ='; if (changed || !num(r.value)) r.value = rateNow(a.currency, ($('[name=date]', root) || {}).value || ''); $('[data-fxeq]', root).innerHTML = amt ? '= <b>' + F(Math.round(amt * num(r.value))) + '</b>' : ''; }
+    if (opts.onChange) opts.onChange(a);
+  };
+  accEl.addEventListener('change', () => sync(true)); root.addEventListener('input', (e) => { if (e.target.name === (opts.amtName || 'amount') || e.target.name === 'fxRate') sync(false); }); sync(false);
+}
+/** read what fxFields shows into a record: amount (home), accountId, method, and for another currency: currency, fAmount, fxRate */
+function fxRead(v, opts) {
+  opts = opts || {}; const a = accGet(v[opts.accName || 'accountId']) || accGet('cash'); const amt = num(v[opts.amtName || 'amount']);
+  const out = { accountId: a.id, method: KC.methodOfAccount(a) };
+  if (isFx(a.currency)) { const r = num(v.fxRate) || rateNow(a.currency); Object.assign(out, { currency: a.currency, fAmount: Math.round(amt * 100) / 100, fxRate: r, amount: Math.round(amt * r) }); }
+  else Object.assign(out, { currency: '', fAmount: '', fxRate: '', amount: Math.round(amt) });
+  return out;
+}
+
+/* ---------- Financials → Net worth ---------- */
+/** profit (or loss) between two days: the same figure as Profit & Loss */
+function plBetween(from, to) {
+  const inR = (d) => !!d && d >= from && d <= to;
+  const st = withCooked(periodStats(inR), cookedCost(inR));
+  const expT = K.raw.expenses.filter((e) => inR(e.date || '')).reduce((a, e) => a + num(e.amount), 0);
+  const losses = K.raw.adjustments.filter((a) => !a.cookId && inR(a.date || '') && num(a.qty) < 0).reduce((a, j) => a + adjCost(j), 0);
+  const at = KC.assetTotals(K.raw.assets, S(), from, to); const interest = KC.capitalInterest(K.raw, from, to);
+  return st.profit - expT - losses - at.depreciation + at.gain - interest;
+}
+function finNetWorth() {
+  const base = baseCode(); const op = byId('capital', 'opening');
+  const what = K.ui.nwWhat || {}; const rates = {}; Object.entries(what).forEach(([c, r]) => { if (num(r) > 0) rates[c] = num(r); });
+  const profit = op && op.date ? plBetween(op.date, todayStr()) : null;
+  const nw = KC.netWorth(K.raw, S(), K.C, { today: todayStr(), profit, rates });
+  const fxCurs = [...new Set(nw.money.map((r) => r.currency).concat(nw.payables.map((p) => p.currency)).filter(isFx))];
+  const show = fxCurs.includes(K.ui.nwCur) ? K.ui.nwCur : base; const rt = (c) => num(rates[c]) || rateNow(c);
+  const V = (v) => (show === base ? F(v) : money(v / rt(show), show));
+  const alt = fxCurs[0];
+  let h = '<div class="nw-top"><div class="nw-hero"><span>Net worth today</span><b class="money">' + V(nw.net) + '</b>' +
+    '<small>' + (show === base && alt ? '≈ ' + money(nw.net / rt(alt), alt) + ' · ' : show !== base ? '≈ ' + F(nw.net) + ' · ' : '') + 'what you have ' + V(nw.assets) + ' − what you owe ' + V(nw.liabilities) + '</small></div>' +
+    (fxCurs.length ? '<div class="nw-side"><div class="fin-seg">' + [base].concat(fxCurs).map((c) => '<button class="' + (show === c ? 'on' : '') + '" data-a="nwCur" data-v="' + c + '">' + esc(curShortName(c)) + '</button>').join('') + '</div>' +
+      fxCurs.map((c) => '<label class="nw-what"><span>If 1 ' + esc(c) + ' =</span><input class="inp" inputmode="decimal" data-i="nwWhat" data-c="' + c + '" value="' + esc(what[c] || '') + '" placeholder="' + fmtRate(rateNow(c)) + '"><span>' + esc(baseSym()) + '</span></label>').join('') +
+      (Object.keys(rates).length ? '<a href="#" data-a="nwWhatReset" class="tiny">Back to today\'s rate</a>' : '<span class="tiny muted">Try another rate to see what it would change.</span>') + '</div>' : '') + '</div>';
+  // why it changed
+  if (nw.start !== null && op) {
+    const steps = [['Starting position', nw.start, 'starting date ' + fmtDate(op.date), 'base'], ['Profit', nw.profit, 'sales − costs − expenses since then', 'pl'], ['Exchange rates', nw.exchange.total, fxCurs.length ? 'money and bills in other currencies' : 'none: everything is in ' + baseSym(), 'fx'], ['Owners in or out', nw.owners, 'money put in − money taken out', 'own']];
+    if (Math.abs(nw.other) >= 1) steps.push(['Other changes', nw.other, 'records from before the start, stock counted, tips held…', 'oth']);
+    const big = Math.max(1, ...steps.map((s) => Math.abs(s[1])), Math.abs(nw.net));
+    h += '<div class="card pad mb"><div class="row between mb"><b>Why it changed</b><span class="tiny muted">changes since ' + fmtDate(op.date) + '</span></div><div class="nw-bars">' +
+      steps.map(([l, v, s, k], i) => '<div class="nw-b nw-' + k + '"><div class="nw-bl"><span>' + (i ? (v < 0 ? '− ' : '+ ') : '') + esc(l) + '</span><small>' + esc(s) + '</small></div><div class="nw-bt"><i class="' + (i && v < 0 ? 'neg' : '') + '" style="width:' + Math.max(1, Math.round(Math.abs(v) / big * 100)) + '%"></i></div><b class="money' + (i && v < 0 ? ' f-neg' : '') + '">' + V(Math.abs(v)) + '</b></div>').join('') +
+      '<div class="nw-b nw-now"><div class="nw-bl"><span>= Now</span></div><div class="nw-bt"><i style="width:' + Math.max(1, Math.round(Math.abs(nw.net) / big * 100)) + '%"></i></div><b class="money">' + V(nw.net) + '</b></div></div></div>';
+  } // no starting position yet: the Financials page already asks for it at the top
+  // what you have, what you owe
+  const line = (l, own, home, sub) => '<div class="nw-l"><span>' + l + (sub ? '<small>' + sub + '</small>' : '') + '</span>' + (own ? '<span class="money muted">' + own + '</span>' : '<span></span>') + '<b class="money' + (home < -0.5 ? ' f-neg' : '') + '">' + V(home) + '</b></div>';
+  h += '<div class="fin-row mb"><div class="card pad"><div class="row between mb"><b>What you have</b><b class="money">' + V(nw.assets) + '</b></div>' +
+    nw.money.map((r) => line(esc(r.name), isFx(r.currency) || show !== base ? money(r.bal, r.currency) : '', r.value, esc(accSub(r)))).join('') +
+    (nw.stock ? line('Stock', '', nw.stock, 'at what it cost') : '') + (nw.transit ? line('Goods on the way', '', nw.transit, 'bought, not arrived yet') : '') +
+    (nw.receivables ? line('Customers owe you', '', nw.receivables) : '') + (nw.equipment ? line('Equipment', '', nw.equipment, 'value after wear') : '') + '</div>' +
+    '<div class="card pad"><div class="row between mb"><b>What you owe</b><b class="money">' + V(nw.liabilities) + '</b></div>' +
+    (nw.payables.length ? nw.payables.map((p) => line(isFx(p.currency) ? 'Suppliers, in ' + p.currency : 'Suppliers', isFx(p.currency) ? money(p.owed, p.currency) : '', p.value, p.n + ' bill' + (p.n === 1 ? '' : 's'))).join('') : '') +
+    (nw.loans ? line('Loans', '', nw.loans, 'still to repay') : '') + (!nw.payables.length && !nw.loans ? '<div class="hint">Nothing owed.</div>' : '') +
+    '<div class="nw-cash"><b>Cash you can spend</b>' + Object.entries(nw.cash).map(([c, v]) => '<div><b class="money">' + money(v, c) + '</b><small>' + (c === base ? 'for costs at home' : 'for buying and costs where ' + c + ' is used') + '</small></div>').join('') + '</div></div></div>';
+  // exchange: what the rate did
+  if (fxCurs.length) {
+    const ex = nw.exchange; const rows = [['Money held in other currencies', ex.money], ['Bills owed in other currencies', ex.bills], ['Paid at another rate than the bill', ex.realized]].filter((x) => Math.round(x[1]));
+    h += '<div class="card pad mb"><div class="row between mb"><b>Exchange rates</b><b class="money ' + (ex.total < 0 ? 'f-neg' : 'f-pos') + '">' + (ex.total < 0 ? '−' : '+') + V(Math.abs(ex.total)) + '</b></div>' +
+      (rows.length ? rows.map(([l, v]) => '<div class="row between cl"><span>' + l + '</span><span class="money ' + (v < 0 ? 'f-neg' : 'f-pos') + '">' + (v < 0 ? '−' : '+') + V(Math.abs(v)) + '</span></div>').join('') : '<div class="hint">No change from the rate yet.</div>') +
+      '<p class="tiny muted mt">Not part of the profit: your stock keeps the rate of the day it was bought. Today: ' + fxCurs.map((c) => '1 ' + c + ' = ' + fmtRate(rt(c)) + ' ' + baseSym()).join(' · ') + '.</p></div>';
+  }
+  // running costs this month, where they were paid
+  const m = monthStr(); const L = KC.cashLedger(K.raw, S()).filter((x) => x.src === 'expenses' && x.date.slice(0, 7) === m);
+  if (L.length) {
+    const by = {}; L.forEach((x) => { const a = accGet(x.accId) || {}; const k = (a.country || '') + '|' + x.cur; (by[k] = by[k] || { country: a.country || '', cur: x.cur, own: 0, home: 0 }); by[k].own += x.camt; by[k].home += x.amount; });
+    h += '<div class="card pad mb"><div class="row between mb"><b>Running costs this month</b><span class="tiny muted">by where they were paid</span></div>' + Object.values(by).map((g) => '<div class="row between cl"><span>' + esc(countryName(g.country) || 'Other') + '</span><span class="money">' + ownAndHome(g.own, g.cur, g.home) + '</span></div>').join('') + '</div>';
+  }
+  h += '<p class="tiny muted">Stock and goods on the way count at what they cost. Money, customers’ debts and bills count at today’s rate. Owners’ money keeps the rate of the day it was put in.</p>';
+  return h;
+}
+A.nwCur = (el) => { K.ui.nwCur = el.dataset.v; render(true); };
+A.nwWhatReset = (el, e) => { if (e) e.preventDefault(); K.ui.nwWhat = {}; render(true); };
+I.nwWhat = (el) => { K.ui.nwWhat = Object.assign({}, K.ui.nwWhat || {}, { [el.dataset.c]: el.value }); clearTimeout(I._nww); I._nww = setTimeout(() => { const c = el.dataset.c, pos = el.selectionStart; render(true); const n = $('[data-i=nwWhat][data-c="' + c + '"]'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) { /* */ } } }, 350); };

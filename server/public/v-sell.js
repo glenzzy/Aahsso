@@ -325,9 +325,34 @@ function payFields(defAmount, opts = {}) {
         field(sale ? 'Customer sends' : 'You send', '<div class="inp" id="payGross" style="display:flex;align-items:center;background:var(--bg, #f6f6f6)">' + money(num(defAmount) + sug, cur) + '</div>') + '</div>' +
     '</div>' +
     (sale ? '<div class="' + (defMethod === 'Cash' ? 'hide' : '') + '" id="pmExtra">' + momoBox(opts.where || 'sales', { net, phone: opts.phone || '' }) + '</div>'
-      : '<div class="grid2' + (defMethod === 'Cash' ? ' hide' : '') + '" id="pmExtra">' + field('Paid to (number / account)', inp('payAccount', opts.account || '', 'placeholder="Optional"')) +
+      : payFromFields(defMethod, cur) + '<div class="grid2' + (defMethod === 'Cash' ? ' hide' : '') + '" id="pmExtra">' + field('Paid to (number / account)', inp('payAccount', opts.account || '', 'placeholder="Optional"')) +
         field('Transaction ID', inp('payRef', '', 'id="payRef" placeholder="' + (mm ? 'Required — ' + esc(defMethod) + ' txn ID' : 'Optional ref') + '"')) + '</div>') + '</div>';
 }
+/** Paying a supplier: which of your accounts the money left. From an account in another currency than the bill,
+ *  what really left the account is asked (the gap to the bill's value is an exchange gain or loss, not a cost). */
+function payFromFields(method, cur) {
+  const a = accFor(method, cur, todayStr());
+  return '<div class="grid2 pay-from">' + field('Paid from', '<select class="inp" name="payFrom" id="payFrom">' + accOpts(a.id) + '</select>') +
+    '<div id="payPaidBox" class="hide">' + field('<span id="payPaidL">Taken from the account</span>', inp('payPaid', '', 'inputmode="decimal" id="payPaid" placeholder="0" autocomplete="off"')) + '</div></div>';
+}
+function syncPayFrom(root, fromMethod) {
+  const box = $('#payBox', root); const pf = $('#payFrom', root); if (!box || !pf) return;
+  const cur = box.dataset.cur; const method = ($('[name=payMethod]', root) || {}).value || 'Cash';
+  if (fromMethod && pf.dataset.touched !== '1') { const a = accFor(method, cur, todayStr()); if (a && [...pf.options].some((o) => o.value === a.id)) pf.value = a.id; }
+  const a = accGet(pf.value) || accGet('cash'); const cross = a.currency !== cur; const pb = $('#payPaidBox', root); if (!pb) return;
+  pb.classList.toggle('hide', !cross);
+  if (cross) {
+    $('#payPaidL', root).textContent = 'Taken from ' + a.name + ' (' + curShortName(a.currency) + ')';
+    const amtEl = $('#payAmount', root); const amount = num(amtEl && (amtEl.value !== '' ? amtEl.value : amtEl.dataset.def));
+    const conv = amount * KC.rateOf(S(), cur) / (KC.rateOf(S(), a.currency) || 1); $('#payPaid', root).placeholder = conv ? 'about ' + (a.currency === baseCode() ? fmt(Math.round(conv)) : Math.round(conv * 100) / 100) : '0';
+  }
+}
+document.addEventListener('change', (e) => {
+  if (e.target.id !== 'payFrom') return; const r = e.target.closest('.sheet') || document; e.target.dataset.touched = '1';
+  const a = accGet(e.target.value); const m = a && KC.methodOfAccount(a); const btn = m && $$('#pm button', r).find((b) => b.dataset.v === m);
+  if (btn && !btn.classList.contains('on')) { $$('#pm button', r).forEach((b) => b.classList.toggle('on', b === btn)); $('[name=payMethod]', r).value = m; const x = $('#pmExtra', r); if (x) x.classList.toggle('hide', m === 'Cash'); syncPayCharges(r); }
+  syncPayFrom(r);
+});
 /** Change the label text of a field() wrapper around `input` (label text is the first text node). */
 function setFieldLabel(input, text) {
   const f = input && input.closest('label.f'); if (f && f.firstChild && f.firstChild.nodeType === 3) f.firstChild.textContent = text;
@@ -337,7 +362,7 @@ function setPayCurrency(root, cur) {
   const box = $('#payBox', root); if (!box) return; box.dataset.cur = cur;
   setFieldLabel($('#payAmount', root), (box.dataset.kind === 'sale' ? 'Sale amount' : 'Amount paid') + ' (' + curSym(cur) + ')');
   setFieldLabel($('#payFee', root), 'Withdrawal / MoMo charges (' + curSym(cur) + ')');
-  syncPayCharges(root);
+  syncPayCharges(root); syncPayFrom(root, true);
 }
 function syncPayCharges(root) {
   if (!root) return;
@@ -365,12 +390,12 @@ A.pmPick = (el) => {
   if (accSel) { accSel.innerHTML = accountOpts(el.dataset.v).map(([v, l]) => '<option value="' + esc(v) + '">' + esc(l) + '</option>').join('') + '<option value="__other">Other number…</option>'; const o = $('#payAccOther', root); if (o) o.classList.add('hide'); }
   $('#pmExtra', root).classList.toggle('hide', el.dataset.v === 'Cash'); // cash needs no number or transaction ID
   const feeEl = $('#payFee', root); if (feeEl) feeEl.dataset.auto = '1';
-  syncPayCharges(root);
+  syncPayCharges(root); syncPayFrom(root, true);
 };
 CH.payAcc = () => { };
 document.addEventListener('change', (e) => { if (e.target.id === 'payAccount') { const r = e.target.closest('.sheet'); const o = $('#payAccOther', r); if (o) o.classList.toggle('hide', e.target.value !== '__other'); } });
 document.addEventListener('input', (e) => {
-  if (e.target.id === 'payAmount') { const r = e.target.closest('.sheet'); const feeEl = $('#payFee', r); if (feeEl) feeEl.dataset.auto = '1'; syncPayCharges(r); }
+  if (e.target.id === 'payAmount') { const r = e.target.closest('.sheet'); const feeEl = $('#payFee', r); if (feeEl) feeEl.dataset.auto = '1'; syncPayCharges(r); syncPayFrom(r); }
   if (e.target.id === 'payFee') { e.target.dataset.auto = '0'; const r = e.target.closest('.sheet'); const gross = $('#payGross', r); const box = $('#payBox', r); if (gross) { const a = $('#payAmount', r) || {}; gross.textContent = money(num(a.value !== '' ? a.value : (a.dataset || {}).def) + num(e.target.value), box ? box.dataset.cur : baseCode()); } }
 });
 /** Read the payment form. null = no amount entered, false = invalid (toast already shown). */
@@ -381,6 +406,10 @@ function readPayment(v, kind = 'sale') {
   const fee = KC.isMobileMoney(method) ? Math.max(0, num(v.payFee)) : 0;
   const p = { id: uid(kind === 'sale' ? 'p_' : 'bp_'), date: v.payDate || todayStr(), method, account: mo ? mo.account : v.payAccount === '__other' ? v.payAccountOther || '' : v.payAccount || '', ref: String((mo ? mo.ref : v.payRef) || '').trim(), amount, fee, by: K.me.name || K.info.userLabel || '', byId: K.me.id || '', at: new Date().toISOString() };
   if (mo && mo.phone) p.phone = mo.phone;
+  if (kind !== 'sale' && v.payFrom) { // which account it left; in another currency, what really left it
+    const a = accGet(v.payFrom); if (a) { p.accountId = a.id; const box = $('#payBox'); const cur = (box && box.dataset.cur) || v.payCur || baseCode();
+      if (a.currency !== cur) { const typed = num(v.payPaid); const conv = amount * KC.rateOf(S(), cur) / (KC.rateOf(S(), a.currency) || 1); p.paid = Math.round((typed > 0 ? typed : conv) * 100) / 100; if (!(p.paid > 0)) { toast('Type how much left ' + a.name, true); return false; } } }
+  }
   const err = KC.validatePayment(p, S(), kind);
   if (err) { toast(err, true); return false; }
   return p;

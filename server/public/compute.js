@@ -520,7 +520,7 @@
   function computeAll(raw) {
     const S = Object.assign({}, DEFAULT_SETTINGS, raw.settings || {});
     const fxDef = num(S.fxRate) || 600;
-    const rate = (cur, sh) => rateOf(S, cur, sh);
+    const rate = (cur, sh, date) => rateOf(S, cur, sh, date);
     const products = raw.products || [], lots = raw.lots || [], shipments = raw.shipments || [];
     const sales = raw.sales || [], adjustments = raw.adjustments || [], transfers = raw.transfers || [];
     const prodById = {}, shipById = {}, lotById = {};
@@ -531,7 +531,7 @@
     const lotX = {}, shipX = {}, prodX = {}, saleX = {};
     lots.forEach((l) => {
       const sh = l.shipmentId && shipById[l.shipmentId];
-      const fx = rate(l.currency || 'USD', sh);
+      const fx = num(l.fxRate) || rate(l.currency || 'USD', sh, l.purchaseDate || l.date || '');
       const unitX = num(l.unitCost) * fx;
       const regX = num(l.regularPrice) * fx;
       const taxX = num(l.unitTax) * fx; // purchase tax share per unit
@@ -1113,10 +1113,11 @@
   }
 
   /** Local-currency value of 1 unit of `cur`. Purchases may be in $, € or any currency; sales & reports are always in the base currency. */
-  function rateOf(S, cur, sh) {
+  function rateOf(S, cur, sh, date) {
     const base = S.currency || 'XAF'; if (!cur || cur === base) return 1;
     const shr = sh && ((sh.fxRates && num(sh.fxRates[cur])) || (cur === 'USD' && num(sh.fxRate)));
     if (shr) return shr;
+    if (date) { const h = histRate(S, cur, date); if (h) return h; }
     const r = (S.fxRates && num(S.fxRates[cur])) || (cur === 'USD' && num(S.fxRate)) || (cur === 'EUR' && ['XAF', 'XOF'].includes(base) && 655.957);
     return r || 1;
   }
@@ -1320,7 +1321,7 @@
   }
   /* supplier bills */
   function billTotals(b, S) {
-    const fx = num(b.fxRate) || rateOf(S || {}, b.currency || 'XAF'); const toX = (v) => num(v) * fx;
+    const fx = num(b.fxRate) || rateOf(S || {}, b.currency || 'XAF', null, b.date); const toX = (v) => num(v) * fx;
     const amount = num(b.amount), paid = (b.payments || []).reduce((a, p) => a + num(p.amount), 0), balance = amount - paid;
     const fees = paymentFees(b); // MoMo / OM charges we paid on top — separate from the bill amount
     return { amount, paid, balance, fees, amountX: toX(amount), paidX: toX(paid), balanceX: toX(balance), feesX: toX(fees), txnId: billTxnId(b), status: balance <= 0.005 ? 'paid' : paid > 0 ? 'partial' : 'unpaid' };
@@ -1389,9 +1390,8 @@
       stakeTotal, owners, flows, opening: op, start: op ? openingTotals(op, raw) : null };
   }
   /** the starting position: what the business had, what it owed on loans, what the owners put in, and the profit (or loss) made before */
-  function openingTotals(op, raw) {
-    const sum = (rows) => (rows || []).reduce((s, r) => s + Math.max(0, num(r && r.amount)), 0);
-    const money = Math.max(0, num(op.cash)) + sum(op.banks) + sum(op.wallets);
+  function openingTotals(op, raw, S) {
+    const money = Object.values(openingMoney(raw, S || raw.settings || {}).home).reduce((a, v) => a + v, 0);
     const has = money + Math.max(0, num(op.stock)) + Math.max(0, num(op.equipment));
     const loans = (raw.loans || []).filter((l) => l && l.opening && !l.deleted).reduce((s, l) => s + Math.max(0, num(l.principal)), 0);
     const capital = (raw.capital || []).filter((e) => isCapEntry(e) && e.opening && e.type === 'injection').reduce((s, e) => s + Math.max(0, num(e.amount)), 0);
@@ -1425,7 +1425,8 @@
     if (col === 'capital') {
       if (d.deleted) return '';
       if (d.type === 'opening') {
-        if (bad(d.cash) || bad(d.stock) || bad(d.equipment) || [].concat(d.banks || [], d.wallets || []).some((r) => !r || bad(r.amount))) return 'Amounts cannot be negative';
+        if (bad(d.cash) || bad(d.stock) || bad(d.equipment) || [].concat(d.banks || [], d.wallets || [], d.accounts || []).some((r) => !r || bad(r.amount))) return 'Amounts cannot be negative';
+        if (Object.values(d.rates || {}).some((r) => !(num(r) > 0))) return 'Enter the exchange rate of each currency on the starting date';
         return '';
       }
       if (!CAPITAL_TYPES[d.type]) return 'Unknown kind of entry';
@@ -1492,73 +1493,262 @@
   }
   /** may a waiter mark this order served? With the hand-over on, drinks must first be handed out by the bar */
   const serveBlocked = (o, S) => !!(S && S.barHandover) && (o.lines || []).some((l) => (l.station || 'kitchen') === 'bar') && !o.handedAt;
+  /* ================= MONEY ACCOUNTS & CURRENCIES =================
+   * Every place money is kept — a till, a bank, a mobile money wallet, at home or abroad — is an account with its
+   * own country and currency. Balances are kept in the account's currency; reports turn them into the home currency
+   * at the rate of the day. A movement keeps the home value it had on its day (stock cost, profit): only money held in
+   * another currency, and bills owed in it, move with the rate — that is the exchange gain or loss.
+   * Built-in accounts (Cash, MTN MoMo, Orange Money, Mobile money, Bank) are in the home currency: records that only
+   * say how they were paid land there, so nothing changes for a business that works in one currency. */
+  const ACC_KINDS = [['cash', 'Cash'], ['bank', 'Bank account'], ['mobile', 'Mobile money / wallet']];
+  /** country → [usual currency, dialling code, mobile money / wallet services] */
+  const COUNTRY_INFO = {
+    CM: ['XAF', '237', ['MTN MoMo', 'Orange Money']], US: ['USD', '1', ['Zelle', 'Cash App', 'PayPal', 'Venmo']], CN: ['CNY', '86', ['Alipay', 'WeChat Pay']],
+    AE: ['AED', '971', []], NG: ['NGN', '234', ['OPay', 'PalmPay', 'MTN MoMo']], FR: ['EUR', '33', ['PayPal', 'Lydia']], GA: ['XAF', '241', ['Airtel Money', 'Moov Money']],
+    TD: ['XAF', '235', ['Airtel Money', 'Moov Money']], CG: ['XAF', '242', ['MTN MoMo', 'Airtel Money']], CF: ['XAF', '236', ['Orange Money', 'Telecel Money']], GQ: ['XAF', '240', []],
+    CI: ['XOF', '225', ['Orange Money', 'MTN MoMo', 'Moov Money', 'Wave']], SN: ['XOF', '221', ['Wave', 'Orange Money']], BJ: ['XOF', '229', ['MTN MoMo', 'Moov Money']],
+    TG: ['XOF', '228', ['Moov Money']], ML: ['XOF', '223', ['Orange Money', 'Wave']], BF: ['XOF', '226', ['Orange Money', 'Moov Money']], GH: ['GHS', '233', ['MTN MoMo', 'Telecel Cash']],
+    KE: ['KES', '254', ['M-PESA', 'Airtel Money']], RW: ['RWF', '250', ['MTN MoMo', 'Airtel Money']], UG: ['UGX', '256', ['MTN MoMo', 'Airtel Money']], TZ: ['TZS', '255', ['M-PESA', 'Airtel Money']],
+    CD: ['CDF', '243', ['M-PESA', 'Orange Money', 'Airtel Money']], GN: ['GNF', '224', ['Orange Money', 'MTN MoMo']], ZA: ['ZAR', '27', []],
+    GB: ['GBP', '44', ['PayPal']], CA: ['CAD', '1', ['Interac', 'PayPal']], DE: ['EUR', '49', ['PayPal']], BE: ['EUR', '32', ['PayPal']], IT: ['EUR', '39', ['PayPal']], ES: ['EUR', '34', ['PayPal']], NL: ['EUR', '31', ['PayPal']],
+  };
+  const COUNTRY_CODES = Object.keys(COUNTRY_INFO);
+  const HOME_COUNTRY = { XAF: 'CM', XOF: 'CI', NGN: 'NG', GHS: 'GH', KES: 'KE', RWF: 'RW', UGX: 'UG', TZS: 'TZ', CDF: 'CD', GNF: 'GN', ZAR: 'ZA', USD: 'US', EUR: 'FR', GBP: 'GB', CAD: 'CA', CNY: 'CN', AED: 'AE' };
+  const homeCountry = (S) => (S && S.country) || HOME_COUNTRY[(S && S.currency) || 'XAF'] || '';
+  /** usual currency of a country (the person can still choose another) */
+  const currencyFor = (country) => (COUNTRY_INFO[country] || [])[0] || 'USD';
+  const walletServices = (country) => ((COUNTRY_INFO[country] || [])[2] || []).concat(['Other']);
+  /** a phone number as +<country code><number>; '' when empty, null when it can't be a real number */
+  function normPhone(text, country) {
+    let s = String(text || '').replace(/[\s().-]/g, ''); if (!s) return '';
+    if (s.startsWith('00')) s = '+' + s.slice(2);
+    const code = (COUNTRY_INFO[country] || [])[1];
+    if (!s.startsWith('+')) { if (!code) return null; if (s.startsWith(code) && s.length > 10) s = s.slice(code.length); s = '+' + code + s.replace(/^0/, ''); }
+    if (!/^\+[1-9]\d{6,14}$/.test(s)) return null;
+    if (s.startsWith('+237') && !/^\+2376\d{8}$/.test(s)) return null; // Cameroon mobiles: 9 digits starting with 6
+    return s;
+  }
+  const BUILTIN_ACCOUNTS = [['cash', 'Cash', 'cash', ''], ['mtn', 'MTN MoMo', 'mobile', 'MTN MoMo'], ['om', 'Orange Money', 'mobile', 'Orange Money'], ['mobile', 'Mobile money', 'mobile', ''], ['bank', 'Bank', 'bank', '']];
+  const BUILTIN_IDS = BUILTIN_ACCOUNTS.map((b) => b[0]);
+  const LEGACY_ACC = { Cash: 'cash', 'MTN MoMo': 'mtn', 'Orange Money': 'om', 'Mobile money': 'mobile', Bank: 'bank' };
+  /** every money account: the built-in ones (home currency, fixed names) then the business's own */
+  function moneyAccounts(raw, S) {
+    S = S || raw.settings || {}; const base = S.currency || 'XAF'; const saved = (raw.accounts || []).filter((a) => a && a.id && !a.deleted);
+    const own = new Map(saved.map((a) => [a.id, a]));
+    const list = BUILTIN_ACCOUNTS.map(([id, name, kind, provider]) => Object.assign({ kind, provider, country: homeCountry(S) }, own.get(id) || {}, { id, name, kind, currency: base, builtin: true }));
+    saved.forEach((a) => { if (!BUILTIN_IDS.includes(a.id)) list.push(Object.assign({ kind: 'cash', country: homeCountry(S) }, a, { currency: a.currency || base, builtin: false })); });
+    return list;
+  }
+  /** which account a record's money went through: the one it names, else (for money in another currency) the
+   *  business's account in that currency, else the built-in account for how it was paid */
+  function accountPicker(raw, S, list) {
+    S = S || raw.settings || {}; list = list || moneyAccounts(raw, S); const base = S.currency || 'XAF'; const byId = {}; list.forEach((a) => (byId[a.id] = a));
+    const pick = (accountId, method, cur, date) => {
+      if (accountId && byId[accountId]) return byId[accountId];
+      if (cur && cur !== base) { const f = list.find((a) => !a.builtin && !a.archived && a.currency === cur && (!a.since || !date || a.since <= String(date).slice(0, 10))); if (f) return f; }
+      return byId[LEGACY_ACC[accountOf(method)]] || byId.cash;
+    };
+    return { list, byId, pick };
+  }
+  /** how a payment from an account is described on bills and expenses: Cash, MTN MoMo, Orange Money, Bank transfer… */
+  function methodOfAccount(a) {
+    if (!a) return 'Cash'; if (a.kind === 'cash') return 'Cash';
+    if (a.kind === 'mobile') return a.provider === 'MTN MoMo' || a.provider === 'Orange Money' ? a.provider : a.provider === 'Zelle' ? 'Zelle / US bank' : 'Other';
+    return a.country === 'US' ? 'Zelle / US bank' : 'Bank transfer';
+  }
+  /** checks before an account is saved; others = the accounts already there */
+  function accountCheck(a, others, S) {
+    if (!a || typeof a !== 'object') return 'Nothing to save';
+    const base = ((S || {}).currency) || 'XAF'; const name = String(a.name || '').trim();
+    if (BUILTIN_IDS.includes(a.id)) return ''; // the built-in accounts: only their details (number, hidden) change
+    if (!name) return 'Give the account a name';
+    if (name.length > 40) return 'The name is too long';
+    if (!ACC_KINDS.some((k) => k[0] === a.kind)) return 'Choose the type of account';
+    if (!CURRENCIES.some((c) => c[0] === (a.currency || base))) return 'Choose the currency';
+    if (a.country && !/^[A-Z]{2}$/.test(a.country)) return 'Choose the country';
+    const taken = BUILTIN_ACCOUNTS.map((b) => b[1]).concat((others || []).filter((o) => o && o.id !== a.id && !o.deleted && !BUILTIN_IDS.includes(o.id)).map((o) => o.name));
+    if (taken.some((n) => String(n || '').trim().toLowerCase() === name.toLowerCase())) return 'You already have an account called ' + name;
+    if (a.phone && normPhone(a.phone, a.country) === null) return 'Check the phone number of ' + name;
+    if (a.last4 && !/^\d{4}$/.test(String(a.last4))) return 'Only the last 4 digits of the bank account';
+    return '';
+  }
+  /** checks before money is moved between two accounts */
+  function moveCheck(m, list) {
+    if (!m || typeof m !== 'object') return 'Nothing to save';
+    if (m.deleted) return '';
+    const byId = {}; (list || []).forEach((a) => (byId[a.id] = a)); const from = byId[m.fromId], to = byId[m.toId];
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(m.date || ''))) return 'Enter the date';
+    if (!from || !to) return 'Choose both accounts';
+    if (from.id === to.id) return 'Choose two different accounts';
+    if (!(num(m.sent) > 0)) return 'Enter the amount that left ' + from.name;
+    if (from.currency !== to.currency && !(num(m.received) > 0)) return 'Enter the amount that arrived in ' + to.name;
+    if (num(m.fee) < 0) return 'Check the charges';
+    return '';
+  }
+  /** home value of a move: the side in the home currency is what it really was; otherwise the rate of the day */
+  function moveHome(m, from, to, S) {
+    const base = S.currency || 'XAF'; const sent = num(m.sent), got = from.currency === to.currency ? sent : num(m.received);
+    if (from.currency === base) return sent; if (to.currency === base) return got;
+    return sent * (num(m.rate) || rateOf(S, from.currency, null, m.date));
+  }
+  /** the rate on a date from the rate history (S.fxHist = {USD: [['2026-01-01', 600], …]} sorted by date); 0 when unknown */
+  function histRate(S, cur, date) {
+    const h = S && S.fxHist && S.fxHist[cur]; if (!Array.isArray(h) || !h.length) return 0; let r = 0; const d = String(date).slice(0, 10);
+    for (const e of h) { if (e && e[0] <= d) r = num(e[1]); else break; }
+    return r;
+  }
+  /** the rate history after changing the business's rates on `day`: the old rate stays for everything before */
+  function fxHistWith(S, rates, day) {
+    S = S || {}; const hist = {}; Object.entries(S.fxHist || {}).forEach(([c, h]) => (hist[c] = (h || []).map((e) => [e[0], num(e[1])])));
+    const old = S.fxRates || {};
+    Object.entries(rates || {}).forEach(([c, r]) => {
+      r = num(r); if (!(r > 0)) return; const prev = num(old[c]) || (c === 'USD' ? num(S.fxRate) : 0);
+      const h = hist[c] || []; if (!h.length && (!prev || prev === r)) return; // nothing changed, nothing to remember
+      if (h.length && h[h.length - 1][1] === r && h[h.length - 1][0] <= day) return;
+      if (!h.length) h.push(['0000-01-01', prev]);
+      const k = h.filter((e) => e[0] !== day); k.push([day, r]); k.sort((a, b) => a[0].localeCompare(b[0])); hist[c] = k;
+    });
+    return hist;
+  }
+  /** what one unit of a product would cost to bring in again today: the goods at today's rate, the other costs as they were */
+  function replacementCost(raw, C, productId, S) {
+    S = S || C.S; const base = S.currency || 'XAF';
+    const lots = (raw.lots || []).filter((l) => l.productId === productId && (l.currency || 'USD') !== base && C.lotX[l.id]).sort((a, b) => String(b.purchaseDate || '').localeCompare(String(a.purchaseDate || '')));
+    const l = lots[0]; if (!l) return null; const x = C.lotX[l.id]; const cur = l.currency || 'USD'; const now = rateOf(S, cur); if (!(x.fx > 0) || !(now > 0)) return null;
+    const goods = num(l.unitCost) + num(l.unitTax); const then = num(x.landedUnit) || x.paidX;
+    return { currency: cur, rateThen: x.fx, rateNow: now, then, now: then + goods * (now - x.fx), lotId: l.id };
+  }
   /* ================= FINANCIALS: one cash ledger for every module =================
    * Every movement of money in or out of the business, in the base currency, from what is already recorded:
    * sale payments (and tips, refunds), supplier & stock payments (bills, with MoMo charges), expenses (salaries included),
-   * claims refunded by suppliers, equipment bought / sold, capital & loans. Moves between people (till, handover) are not cash flow.
-   * Row keys group the Cash Flow statement: section → row. */
+   * claims refunded by suppliers, equipment bought / sold, capital & loans, money moved between accounts.
+   * Moves between people (till, handover) are not cash flow. Each line says which account it went through
+   * (accId, account = its name), the account's currency (cur) and the amount in that currency (camt);
+   * amount is the home value, fixed on the day. Row keys group the Cash Flow statement: section → row. */
   const CF_SECTIONS = [
-    ['in', 'Cash in — operations'], ['out', 'Cash out — operations'], ['inv', 'Investing (equipment)'], ['fin', 'Financing (owners & loans)'],
+    ['in', 'Cash in — operations'], ['out', 'Cash out — operations'], ['inv', 'Investing (equipment)'], ['fin', 'Financing (owners & loans)'], ['mv', 'Between your accounts'],
   ];
   const CF_ROWS = {
     sales: ['in', 'Sales collected'], tips: ['in', 'Tips collected (for staff)'], claims: ['in', 'Refunds from suppliers'],
     stock: ['out', 'Stock & goods bought'], fees: ['out', 'Mobile money charges'], refunds: ['out', 'Refunds to customers'], interest: ['out', 'Loan interest'],
     assetBuy: ['inv', 'Equipment bought'], assetSell: ['inv', 'Equipment sold'],
     injection: ['fin', 'Capital injections'], loan: ['fin', 'Loan proceeds'], drawing: ['fin', 'Withdrawals by owners'], principal: ['fin', 'Loan principal repaid'],
+    moveIn: ['mv', 'Money moved in'], moveOut: ['mv', 'Money moved out'],
   };
   const cfRow = (key) => CF_ROWS[key] || (String(key).startsWith('exp:') ? ['out', String(key).slice(4) || 'Other expenses'] : ['out', key]);
   /** which account the money went through: Cash, MTN MoMo, Orange Money or Bank */
   const accountOf = (method) => { const m = String(method || '').toLowerCase(); if (!m || m === 'cash' || m.includes('espèce')) return 'Cash'; if (m.includes('mtn') || m === 'momo') return 'MTN MoMo'; if (m.includes('orange') || m === 'om') return 'Orange Money'; if (m.includes('mobile')) return 'Mobile money'; return 'Bank'; };
-  function cashLedger(raw, S) {
-    S = S || raw.settings || {}; const out = []; const base = S.currency || 'XAF';
-    const push = (date, key, dir, amount, x) => { const a = Math.round(num(amount) * 100) / 100; if (!a || !date) return; out.push(Object.assign({ date: String(date).slice(0, 10), key, section: cfRow(key)[0], dir, amount: Math.abs(a), account: accountOf(x && x.method) }, x)); };
+  /** the cash ledger with what goes with it: lines, realized exchange (a bill in dollars paid in francs), the accounts */
+  function moneyLedger(raw, S) {
+    S = S || raw.settings || {}; const out = [], realized = []; const base = S.currency || 'XAF';
+    const AP = accountPicker(raw, S); const r2 = (v) => Math.round(num(v) * 100) / 100;
+    const push = (date, key, dir, amount, x) => {
+      const a = r2(amount); if (!a || !date) return; date = String(date).slice(0, 10); x = x || {};
+      const ac = x.acc || AP.pick(x.accountId, x.method, x.rc, date);
+      const camt = x.camt !== undefined && x.camt !== null && x.camt !== '' && isFinite(num(x.camt)) && num(x.camt) !== 0 ? Math.abs(r2(x.camt)) : ac.currency === base ? Math.abs(a) : Math.abs(r2(a / (rateOf(S, ac.currency, null, date) || 1)));
+      const o = Object.assign({ date, key, section: cfRow(key)[0], dir, amount: Math.abs(a) }, x, { account: ac.name, accId: ac.id, cur: ac.currency, camt });
+      delete o.acc; out.push(o);
+    };
     // sales: payments in (the tip part apart), refunds out
     (raw.sales || []).forEach((s) => {
       const t = saleTotals(s); const tipShare = t.due > 0 && t.tip > 0 ? t.tip / t.due : 0; const who = s.customerName || 'Walk-in customer';
       (s.payments || []).forEach((p) => {
-        const a = num(p.amount); const base1 = { method: p.method, ref: p.ref || s.no || '', who, label: 'Sale ' + (s.no || ''), src: 'sales', id: s.id, pay: p.id, locationId: s.locationId || 'main' };
+        const a = num(p.amount); const base1 = { method: p.method, accountId: p.accountId || '', ref: p.ref || s.no || '', who, label: 'Sale ' + (s.no || ''), src: 'sales', id: s.id, pay: p.id, locationId: s.locationId || 'main' };
         if (a > 0) { const tp = Math.round(a * tipShare); push(p.date, 'sales', 1, a - tp, base1); if (tp) push(p.date, 'tips', 1, tp, Object.assign({}, base1, { label: 'Tip · sale ' + (s.no || '') })); }
         else if (a < 0) push(p.date, 'refunds', -1, -a, Object.assign({}, base1, { label: 'Refund · sale ' + (s.no || '') }));
       });
     });
-    // supplier bills: stock, container costs, equipment bought on credit — and the MoMo charges we paid
+    // supplier bills: stock, container costs, equipment bought on credit — and the MoMo charges we paid.
+    // Paid from an account in another currency: what really left the account counts; in the home currency,
+    // the gap to the bill's value is an exchange gain or loss.
     const supName = (id) => ((raw.suppliers || []).find((x) => x.id === id) || {}).name || 'Supplier';
     (raw.bills || []).forEach((b) => {
-      if (b.status === 'cancelled') return; const fx = num(b.fxRate) || rateOf(S, b.currency || base);
+      if (b.status === 'cancelled') return; const bc = b.currency || base; const fx = num(b.fxRate) || rateOf(S, bc, null, b.date);
       (b.payments || []).forEach((p) => {
-        const x = { method: p.method, ref: p.ref || b.txnId || '', who: supName(b.supplierId), label: b.description || 'Supplier bill', src: 'bills', id: b.id };
-        const a = num(p.amount) * fx; if (a > 0) push(p.date, b.assetId ? 'assetBuy' : 'stock', -1, a, x); else if (a < 0) push(p.date, 'claims', 1, -a, x);
-        if (num(p.fee) > 0) push(p.date, 'fees', -1, num(p.fee) * fx, Object.assign({}, x, { label: 'Charges · ' + x.label }));
+        const ac = AP.pick(p.accountId, p.method, bc, p.date);
+        const x = { acc: ac, method: p.method, ref: p.ref || b.txnId || '', who: supName(b.supplierId), label: b.description || 'Supplier bill', src: 'bills', id: b.id, pay: p.id };
+        const billHome = num(p.amount) * fx; let camt = num(p.amount), home = billHome;
+        if (ac.currency !== bc) {
+          camt = num(p.paid) ? (num(p.amount) < 0 ? -1 : 1) * Math.abs(num(p.paid)) : ac.currency === base ? billHome : billHome / (rateOf(S, ac.currency, null, p.date) || 1);
+          if (ac.currency === base) { home = camt; if (Math.abs(billHome - home) >= 0.5) realized.push({ date: String(p.date || '').slice(0, 10), amount: billHome - home, label: x.label, who: x.who, src: 'bills', id: b.id }); }
+        }
+        if (home > 0) push(p.date, b.assetId ? 'assetBuy' : 'stock', -1, home, Object.assign({}, x, { camt })); else if (home < 0) push(p.date, 'claims', 1, -home, Object.assign({}, x, { camt: -camt }));
+        const fee = num(p.fee); if (fee > 0) { const feeHome = fee * fx; push(p.date, 'fees', -1, feeHome, Object.assign({}, x, { camt: ac.currency === bc ? fee : ac.currency === base ? feeHome : undefined, label: 'Charges · ' + x.label })); }
       });
     });
-    // expenses (salaries, rent, transport…; running costs of equipment too)
-    (raw.expenses || []).forEach((e) => { if (e.deleted) return; push(e.date, 'exp:' + (e.category || 'Other expenses'), -1, e.amount, { method: e.method, ref: '', who: e.vendor || '', label: e.description || e.category || 'Expense', src: 'expenses', id: e.id, locationId: e.locationId || 'main' }); });
+    // expenses (salaries, rent, transport…; running costs of equipment too) — amount is the home value; fAmount the amount in the account's currency
+    (raw.expenses || []).forEach((e) => {
+      if (e.deleted) return; const ec = e.currency || base; const ac = AP.pick(e.accountId, e.method, ec, e.date);
+      push(e.date, 'exp:' + (e.category || 'Other expenses'), -1, e.amount, { acc: ac, camt: ec !== base && ac.currency === ec ? num(e.fAmount) : undefined, method: e.method, ref: '', who: e.vendor || '', label: e.description || e.category || 'Expense', src: 'expenses', id: e.id, locationId: e.locationId || 'main' });
+    });
     // supplier claims: money given back
-    (raw.claims || []).forEach((c) => (c.received || []).forEach((r) => push(r.date, 'claims', 1, r.amount, { method: r.method, ref: r.ref || '', who: c.supplierName || supName(c.supplierId), label: 'Claim refund', src: 'claims', id: c.id })));
+    (raw.claims || []).forEach((c) => (c.received || []).forEach((r) => push(r.date, 'claims', 1, r.amount, { method: r.method, accountId: r.accountId || '', ref: r.ref || '', who: c.supplierName || supName(c.supplierId), label: 'Claim refund', src: 'claims', id: c.id })));
     // equipment paid on the spot (on credit it is a bill) and equipment sold
     (raw.assets || []).forEach((a) => {
       const onBill = (raw.bills || []).some((b) => b.assetId === a.id);
-      if (!onBill && a.paidBy && a.paidBy !== 'Not paid yet') push(a.purchaseDate, 'assetBuy', -1, assetCost(a, S), { method: a.paidBy, ref: a.tag || '', who: a.vendor || '', label: 'Bought ' + (a.name || 'equipment'), src: 'assets', id: a.id });
-      const d = a.disposal; if (d && d.type === 'sold' && num(d.amount) > 0) push(d.date, 'assetSell', 1, d.amount, { method: d.method, ref: a.tag || '', who: d.buyer || '', label: 'Sold ' + (a.name || 'equipment'), src: 'assets', id: a.id });
+      if (!onBill && a.paidBy && a.paidBy !== 'Not paid yet') {
+        const ac = AP.pick(a.accountId, a.paidBy, a.currency, a.purchaseDate); const ar = num(a.fxRate) || rateOf(S, a.currency || base, null, a.purchaseDate);
+        push(a.purchaseDate, 'assetBuy', -1, assetCost(a, S), { acc: ac, camt: ac.currency !== base && ac.currency === a.currency ? num(a.price) + num(a.extraCosts) / (ar || 1) : undefined, method: a.paidBy, ref: a.tag || '', who: a.vendor || '', label: 'Bought ' + (a.name || 'equipment'), src: 'assets', id: a.id });
+      }
+      const d = a.disposal; if (d && d.type === 'sold' && num(d.amount) > 0) push(d.date, 'assetSell', 1, d.amount, { method: d.method, accountId: d.accountId || '', ref: a.tag || '', who: d.buyer || '', label: 'Sold ' + (a.name || 'equipment'), src: 'assets', id: a.id });
     });
-    // capital & loans (the starting position is not a movement)
+    // capital & loans (the starting position is not a movement); money in another currency keeps the rate of its day
     const fname = (id) => ((raw.funders || []).find((f) => f.id === id) || {}).name || '';
     (raw.capital || []).forEach((e) => {
-      if (!isCapEntry(e) || e.opening) return; const x = { method: e.method, ref: e.ref || '', who: fname(e.funderId), label: CAPITAL_TYPES[e.type], src: 'capital', id: e.id };
-      if (e.type === 'injection') push(e.date, 'injection', 1, e.amount, x);
-      if (e.type === 'drawing') push(e.date, 'drawing', -1, e.amount, x);
-      if (e.type === 'loan') push(e.date, 'loan', 1, e.amount, Object.assign({}, x, { label: 'Loan received' }));
-      if (e.type === 'repayment') { const it = Math.min(num(e.amount), Math.max(0, num(e.interest))); push(e.date, 'principal', -1, num(e.amount) - it, x); if (it) push(e.date, 'interest', -1, it, Object.assign({}, x, { label: 'Interest · ' + x.label })); }
+      if (!isCapEntry(e) || e.opening) return; const ec = e.currency || base; const ac = AP.pick(e.accountId, e.method, ec, e.date);
+      const own = (part) => (ec !== base && ac.currency === ec && num(e.fAmount) ? num(e.fAmount) * part : undefined);
+      const x = { acc: ac, method: e.method, ref: e.ref || '', who: fname(e.funderId), label: CAPITAL_TYPES[e.type], src: 'capital', id: e.id };
+      if (e.type === 'injection') push(e.date, 'injection', 1, e.amount, Object.assign({}, x, { camt: own(1) }));
+      if (e.type === 'drawing') push(e.date, 'drawing', -1, e.amount, Object.assign({}, x, { camt: own(1) }));
+      if (e.type === 'loan') push(e.date, 'loan', 1, e.amount, Object.assign({}, x, { camt: own(1), label: 'Loan received' }));
+      if (e.type === 'repayment') { const amt = num(e.amount); const it = Math.min(amt, Math.max(0, num(e.interest))); push(e.date, 'principal', -1, amt - it, Object.assign({}, x, { camt: amt ? own((amt - it) / amt) : undefined })); if (it) push(e.date, 'interest', -1, it, Object.assign({}, x, { camt: amt ? own(it / amt) : undefined, label: 'Interest · ' + x.label })); }
     });
-    return out.sort((a, b) => a.date.localeCompare(b.date));
+    // money moved between the business's own accounts (sending francs to buy dollars, banking the till…): not income, not a cost
+    (raw.moves || []).forEach((m) => {
+      if (!m || m.deleted) return; const from = AP.byId[m.fromId], to = AP.byId[m.toId]; if (!from || !to || from === to) return;
+      const sent = num(m.sent), got = from.currency === to.currency ? sent : num(m.received); if (!(sent > 0) || !(got > 0)) return;
+      const home = moveHome(m, from, to, S); const x = { src: 'moves', id: m.id, ref: m.ref || '', who: '', method: '' };
+      push(m.date, 'moveOut', -1, home, Object.assign({}, x, { acc: from, camt: sent, label: 'Moved to ' + to.name + (m.note ? ' — ' + m.note : '') }));
+      push(m.date, 'moveIn', 1, home, Object.assign({}, x, { acc: to, camt: got, label: 'Moved from ' + from.name + (m.note ? ' — ' + m.note : '') }));
+    });
+    out.sort((a, b) => a.date.localeCompare(b.date)); realized.sort((a, b) => a.date.localeCompare(b.date));
+    return { lines: out, realized, AP };
   }
-  /** money at the start (the starting capital's cash, bank and mobile money), by account */
-  function openingCash(raw) {
-    const op = (raw.capital || []).find((e) => e && e.id === 'opening' && e.type === 'opening' && !e.deleted); const acc = {};
-    if (!op) return { date: '', total: 0, accounts: acc };
-    const add = (k, v) => { if (num(v) > 0) acc[k] = (acc[k] || 0) + num(v); };
-    add('Cash', op.cash); (op.banks || []).forEach((r) => add('Bank', r.amount)); (op.wallets || []).forEach((r) => add(accountOf(r.name), r.amount));
-    return { date: op.date || '', total: Object.values(acc).reduce((a, v) => a + v, 0), accounts: acc };
+  function cashLedger(raw, S) { return moneyLedger(raw, S).lines; }
+  /** the starting money: { date, rates, own: {accountId: amount in its currency}, home: {accountId: home value} } */
+  function openingMoney(raw, S) {
+    S = S || raw.settings || {}; const base = S.currency || 'XAF';
+    const op = (raw.capital || []).find((e) => e && e.id === 'opening' && e.type === 'opening' && !e.deleted);
+    const out = { date: '', rates: {}, own: {}, home: {}, op: op || null }; if (!op) return out;
+    out.date = op.date || ''; out.rates = Object.assign({}, op.rates || {});
+    const { byId } = accountPicker(raw, S);
+    const add = (id, amt) => { const a = num(amt); if (!a) return; const c = (byId[id] || {}).currency || base; out.own[id] = (out.own[id] || 0) + a; out.home[id] = (out.home[id] || 0) + (c === base ? a : a * (num(out.rates[c]) || rateOf(S, c, null, out.date))); };
+    if (Array.isArray(op.accounts)) op.accounts.forEach((r) => r && add(r.id, r.amount));
+    else { if (num(op.cash) > 0) add('cash', op.cash); (op.banks || []).forEach((r) => num(r.amount) > 0 && add('bank', r.amount)); (op.wallets || []).forEach((r) => num(r.amount) > 0 && add(LEGACY_ACC[accountOf(r.name)] || 'mobile', r.amount)); }
+    return out;
+  }
+  /** money at the start (the starting capital's cash, bank and mobile money), by account name, in the home currency */
+  function openingCash(raw, S) {
+    S = S || raw.settings || {}; const m = openingMoney(raw, S); const { byId } = accountPicker(raw, S); const acc = {};
+    Object.entries(m.home).forEach(([id, v]) => { const n = (byId[id] || { name: id }).name; acc[n] = (acc[n] || 0) + v; });
+    return { date: m.date, total: Object.values(acc).reduce((a, v) => a + v, 0), accounts: acc };
+  }
+  /** every account on a date (all movements when asOf is empty): balance in its own currency (bal), its home value as
+   *  recorded (book), its value at the rate of that day (value; opts.rates overrides) and the difference (fx) */
+  function accountBalances(raw, S, asOf, opts) {
+    S = S || raw.settings || {}; opts = opts || {}; const base = S.currency || 'XAF'; const to = asOf || '9999-12-31';
+    const ML = opts.ledger || moneyLedger(raw, S); const om = opts.opening || openingMoney(raw, S); const rows = {};
+    ML.AP.list.forEach((a) => (rows[a.id] = Object.assign({}, a, { bal: num(om.own[a.id]), book: num(om.home[a.id]), n: 0, opening: num(om.own[a.id]) })));
+    ML.lines.forEach((x) => { if ((om.date && x.date < om.date) || x.date > to) return; const r = rows[x.accId]; if (!r) return; r.bal += x.dir * x.camt; r.book += x.dir * x.amount; r.n++; });
+    const rates = opts.rates || {};
+    const list = ML.AP.list.map((a) => rows[a.id]);
+    list.forEach((r) => {
+      r.bal = Math.round(r.bal * 100) / 100; r.book = Math.round(r.book * 100) / 100;
+      r.rate = r.currency === base ? 1 : num(rates[r.currency]) || rateOf(S, r.currency, null, asOf || '');
+      r.value = r.currency === base ? r.bal : r.bal * r.rate; r.fx = r.currency === base ? 0 : r.value - r.book;
+      r.used = !r.archived && (r.n > 0 || !!r.opening || !r.builtin || r.id === 'cash' || Math.abs(r.bal) > 0.005);
+    });
+    return { date: asOf || '', since: om.date, rows: list, total: list.reduce((a, r) => a + r.value, 0), book: list.reduce((a, r) => a + r.book, 0) };
   }
   /** periods between two dates: 'month' (YYYY-MM), 'quarter' (YYYY-Qn), 'year', 'week' (Monday YYYY-MM-DD) */
   function cfPeriods(from, to, by) {
@@ -1576,8 +1766,11 @@
     return out;
   }
   /** the Cash Flow statement: periods as columns; rows by section; opening → net → closing carried forward */
+  /** the Cash Flow statement: periods as columns; rows by section; opening → net → closing carried forward.
+   *  Money held in another currency also moves with the rate: "effect of exchange rates" closes the gap. */
   function cashFlow(raw, S, opts) {
-    opts = opts || {}; const L = opts.ledger || cashLedger(raw, S); const op = openingCash(raw);
+    S = S || raw.settings || {}; opts = opts || {}; const base = S.currency || 'XAF';
+    const ML = moneyLedger(raw, S); const L = opts.ledger || ML.lines; const op = openingCash(raw, S); const om = openingMoney(raw, S);
     const start = op.date || ''; // movements before the starting capital date are already in it
     const live = L.filter((x) => !start || x.date >= start).filter((x) => !opts.account || x.account === opts.account);
     const periods = cfPeriods(opts.from, opts.to, opts.by || 'month');
@@ -1585,20 +1778,65 @@
     let bal = openAcc + live.filter((x) => x.date < opts.from).reduce((a, x) => a + x.dir * x.amount, 0);
     const rows = {}; // key → {section, label, cells:[], total}
     const cols = periods.map((p) => {
-      const inP = live.filter((x) => x.date >= p.from && x.date <= p.to); const c = { key: p.key, from: p.from, to: p.to, opening: bal, sec: { in: 0, out: 0, inv: 0, fin: 0 } };
+      const inP = live.filter((x) => x.date >= p.from && x.date <= p.to); const c = { key: p.key, from: p.from, to: p.to, opening: bal, sec: { in: 0, out: 0, inv: 0, fin: 0, mv: 0 } };
       inP.forEach((x) => { const r = rows[x.key] = rows[x.key] || { key: x.key, section: x.section, label: cfRow(x.key)[1], dir: x.dir, cells: periods.map(() => 0), total: 0 }; const i = periods.indexOf(p); r.cells[i] += x.dir * x.amount; r.total += x.dir * x.amount; c.sec[x.section] += x.dir * x.amount; });
-      c.operating = c.sec.in + c.sec.out; c.net = c.operating + c.sec.inv + c.sec.fin; c.closing = bal + c.net; bal = c.closing; return c;
+      c.operating = c.sec.in + c.sec.out; c.net = c.operating + c.sec.inv + c.sec.fin + c.sec.mv; c.closing = bal + c.net; bal = c.closing; return c;
     });
+    // money in another currency: what it is worth at the rate of each period's last day
+    const foreign = ML.AP.list.some((a) => a.currency !== base && (!opts.account || a.name === opts.account));
+    const fxAt = (d) => (!foreign || (start && d < start) ? 0 : accountBalances(raw, S, d, { ledger: ML, opening: om }).rows.filter((r) => r.currency !== base && (!opts.account || r.name === opts.account)).reduce((a, r) => a + r.fx, 0));
+    let fxTotal = 0;
+    cols.forEach((c) => { const end = fxAt(c.to), before = fxAt(addDays(c.from, -1)); c.fx = foreign ? end - before : 0; c.closingAtRate = c.closing + end; fxTotal += c.fx; });
     const order = Object.keys(CF_ROWS); const sort = (a, b) => { const ia = order.indexOf(a.key), ib = order.indexOf(b.key); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || Math.abs(b.total) - Math.abs(a.total); };
     const sections = CF_SECTIONS.map(([k, label]) => ({ key: k, label, rows: Object.values(rows).filter((r) => r.section === k).sort(sort), total: cols.reduce((a, c) => a + c.sec[k], 0) }));
-    return { periods: cols, sections, opening: cols.length ? cols[0].opening : bal, closing: cols.length ? cols[cols.length - 1].closing : bal,
-      totals: { in: sections[0].total, out: sections[1].total, operating: sections[0].total + sections[1].total, inv: sections[2].total, fin: sections[3].total, net: cols.reduce((a, c) => a + c.net, 0) }, startDate: start };
+    return { periods: cols, sections, opening: cols.length ? cols[0].opening : bal, closing: cols.length ? cols[cols.length - 1].closing : bal, foreign,
+      closingAtRate: cols.length ? cols[cols.length - 1].closingAtRate : bal,
+      totals: { in: sections[0].total, out: sections[1].total, operating: sections[0].total + sections[1].total, inv: sections[2].total, fin: sections[3].total, mv: sections[4].total, fx: fxTotal, net: cols.reduce((a, c) => a + c.net, 0) }, startDate: start };
   }
-  /** money on hand now (or at a date), by account */
+  /** money on hand now (or at a date), by account name, at the home value it was recorded at; value = at the rate of the day */
   function cashPosition(raw, S, asOf) {
-    const op = openingCash(raw); const acc = Object.assign({}, op.accounts); const to = asOf || '9999-12-31';
-    cashLedger(raw, S).forEach((x) => { if ((op.date && x.date < op.date) || x.date > to) return; acc[x.account] = (acc[x.account] || 0) + x.dir * x.amount; });
-    return { accounts: acc, total: Object.values(acc).reduce((a, v) => a + v, 0), since: op.date };
+    S = S || raw.settings || {}; const ab = accountBalances(raw, S, asOf); const acc = {};
+    ab.rows.forEach((r) => { if (r.n || r.opening || Math.abs(r.book) > 0.005) acc[r.name] = (acc[r.name] || 0) + r.book; });
+    return { accounts: acc, total: Object.values(acc).reduce((a, v) => a + v, 0), value: ab.total, since: ab.since, rows: ab.rows };
+  }
+  /** What the business is worth today: what it has (money at the rate of the day, stock and goods on the way at
+   *  cost, what customers owe, equipment) minus what it owes (supplier bills — in their currency, at the rate of the
+   *  day — and loans). And why it changed since the starting position: profit (opts.profit, from Profit & Loss),
+   *  exchange rates, owners' money in or out, and anything else (records before the start, stock found…). */
+  function netWorth(raw, S, C, opts) {
+    opts = opts || {}; S = S || (C && C.S) || raw.settings || {}; const base = S.currency || 'XAF'; const day = opts.today || localDay();
+    const rates = Object.assign({}, opts.rates || {}); const rt = (c) => (c === base ? 1 : num(rates[c]) || rateOf(S, c));
+    const ML = moneyLedger(raw, S); const om = openingMoney(raw, S); const AB = accountBalances(raw, S, '', { ledger: ML, opening: om, rates });
+    const money = AB.rows.filter((r) => r.used || Math.abs(r.bal) > 0.005);
+    const cash = {}; money.forEach((r) => { cash[r.currency] = (cash[r.currency] || 0) + r.bal; });
+    const moneyT = money.reduce((a, r) => a + r.value, 0);
+    // stock in the shop / warehouse at cost, and goods bought but not arrived yet
+    let stock = 0, transit = 0;
+    Object.values(C.prodX || {}).forEach((px) => { stock += num(px.stockValue); });
+    (raw.lots || []).forEach((l) => { const x = C.lotX[l.id]; if (!x || x.stage === 'warehouse') return; transit += (num(x.landedUnit) || num(x.paidX)) * num(l.qty); });
+    const receivables = (raw.sales || []).reduce((a, s) => { const x = C.saleX[s.id]; return a + (x && x.status !== 'cancelled' && s.status !== 'cancelled' ? Math.max(0, num(x.balance)) : 0); }, 0);
+    const equipment = (raw.assets || []).length ? assetTotals((raw.assets || []).filter((a) => !assetGone(a)), S, day, day).book : 0;
+    // what we owe suppliers, in each bill's currency
+    const owe = {}; let payBook = 0;
+    (raw.bills || []).forEach((b) => {
+      if (b.status === 'cancelled') return; const t = billTotals(b, S); if (!(t.balance > 0.005)) return; const c = b.currency || base;
+      const o = owe[c] = owe[c] || { currency: c, owed: 0, book: 0, value: 0, n: 0 }; o.owed += t.balance; o.book += t.balanceX; o.value += t.balance * rt(c); o.n++; payBook += t.balanceX;
+    });
+    const payables = Object.values(owe); const payT = payables.reduce((a, o) => a + o.value, 0);
+    const cap = capitalSummary(raw, { today: day }); const loans = num(cap.debt);
+    const assets = moneyT + stock + transit + receivables + equipment, liabilities = payT + loans, net = assets - liabilities;
+    // why it changed since the starting position
+    const since = om.date || '';
+    const unrealMoney = money.reduce((a, r) => a + r.fx, 0), unrealBills = payables.reduce((a, o) => a + (o.book - o.value), 0);
+    const realized = ML.realized.filter((x) => !since || x.date >= since).reduce((a, x) => a + x.amount, 0);
+    const exchange = unrealMoney + unrealBills + realized;
+    const ownersIn = (raw.capital || []).filter((e) => isCapEntry(e) && !e.opening && (!since || String(e.date || '') >= since) && String(e.date || '') <= day && (e.type === 'injection' || e.type === 'drawing')).reduce((a, e) => a + (e.type === 'injection' ? 1 : -1) * Math.max(0, num(e.amount)), 0);
+    const start = cap.start ? cap.start.has - cap.start.loans : null;
+    const profit = opts.profit === undefined || opts.profit === null ? null : num(opts.profit);
+    const other = start === null || profit === null ? null : net - (start + profit + exchange + ownersIn);
+    return { date: day, base, rates: Object.assign({}, ...Object.keys(cash).concat(Object.keys(owe)).filter((c) => c !== base).map((c) => ({ [c]: rt(c) }))),
+      money, cash, moneyT, stock, transit, receivables, equipment, payables, payT, loans, assets, liabilities, net,
+      exchange: { total: exchange, money: unrealMoney, bills: unrealBills, realized, lines: ML.realized }, since, start, profit, owners: ownersIn, other };
   }
   const ACT_TYPES = { sales: 'Sales', payments: 'Payments', lots: 'Purchases', products: 'Items & prices', shipments: 'Containers', adjustments: 'Stock & losses', losses: 'Stock & losses', claims: 'Returns & claims', transfers: 'Transfers', audits: 'Stock counts', customers: 'Customers', handovers: 'Cash handover', bills: 'Suppliers & bills', suppliers: 'Suppliers & bills', expenses: 'Expenses', settings: 'Settings & team', members: 'Settings & team', locations: 'Settings & team', reminders: 'Reminders', assets: 'Assets', funders: 'Capital & loans', loans: 'Capital & loans', capital: 'Capital & loans', staff: 'Staff', attendance: 'Attendance', leaves: 'Leave', payroll: 'Payroll', tills: 'Cash handover' };
   /** L = lookups {product(id), customer(id), loc(id), ship(id), F(amount), money(v,cur)} → [{type, text, reason, amount, ref}] (one change can produce several lines) */
@@ -1923,7 +2161,7 @@
   function creditLimitOf(S, c) { if (!c) return null; const v = c.creditLimit; if (v !== undefined && v !== null && v !== '') return num(v); const d = S.defaultCreditLimit; return d !== undefined && d !== null && d !== '' ? num(d) : null; }
 
   return { ASSET_CATS, ASSET_LIFE, ASSET_STATUSES, ASSET_GONE, DEP_METHODS, assetCost, assetStart, assetLife, assetMethod, assetBookOn, assetValue, assetDepreciation, assetTotals, assetSchedule, assetGone, assetCheck,
-    PACK_NAMES, packsOf, packText, lineQtyText, STD_UOM, DEFAULT_UNITS, unitsOf, isStdUnit, uomKey, uomBase, uomFactor, uomDecimal, uomPlural, uomsOf, sellUnitsOf, uomAutoPrice, LOSS_CAUSES, lossCause, lossCauseOf, lossCheck, ACT_TYPES, describeChange, rolesWith, rateOf, RETURN_REASONS, TRANSFER_REASONS, CURRENCIES, validateTransfer, isWholesale, autoPrice, priceFloor, collectedBy, billTotals, dueDateOf, lotCap, customerBalance, creditLimitOf, num, roundTo, DEFAULT_SETTINGS, DEFAULT_MOMO_FEE_TABLES, CATEGORIES, SOURCE_TYPES, EXPENSE_STAGES, EXPENSE_PHASES, expenseStage, allocTax, sellingPrices, PROMO_TYPES, promoStatus, promoActive, promoCovers, promoPriceOf, localDay, currencySymbolOf, shipPhase, CONDITIONS, WORKING, DELIVERY_MODES, OUR_DELIVERY, DELIVERY_PAY_WHEN, deliveryRule, handOverBlock, DELIVERY_PAYERS, DELIVERY_STATUSES, deliveryModeLabel, isDelivery, deliveryFeeDue, cleanDelivery, shopCatalog, FEATURES, FEATURE_KEYS, EDITIONS, EDITION_KEYS, editionOf, editionLabel, editionShort, BAR_CATEGORIES, locWord, limitLabel, editionHas, featuresOf, featureOn, anyOn, PERM_FEATURE, permFeatureOn, ROUTE_FEATURE, routeFeatureOn, COLLECTION_FEATURE, HIDDEN_WHEN_OFF, permsWithFeatures, staffIdOf, PAY_TYPES, isWeekKey, weekOf, inPeriod, payEvery, periodOf, LEAVE_TYPES, LEAVE_STATUS, CLOCK, STAFF_DEFAULTS, DEFAULT_SHIFTS, dowOf, shiftsOf, isOvernight, shiftMins, shiftTimes, rotaId, planOf, plannedShift, clockDayFor, staffRules, dayState, clockNext, leaveDates, leavePaid, leaveBalance, leaveOverlaps, staffMonth, payslipDraft, tillMoves, monthDays, datesBetween, shopSlugify, shopSlugError, SHOP_SLUG_RE, publicItem, validateShopOrder, PAY_METHODS, SALE_PAY_METHODS, PURCHASE_PAY_METHODS, newTxnId, EQUITY_ROLES, LENDER_ROLES, CAPITAL_TYPES, CAPITAL_METHODS, loanSchedule, capitalSummary, openingTotals, capitalInterest, capitalCheck, geoDistance, GEO_MIN_RADIUS, clockPlace, clockWhere, mustClock, isClockedIn, stockCapOf, stockShown, orderOuts, serveBlocked, kitchenOnly, CF_SECTIONS, CF_ROWS, cfRow, accountOf, cashLedger, openingCash, cfPeriods, cashFlow, cashPosition, isMobileMoney, momoNetwork, MOMO_USES, momoAccountsFor, calcMomoFee, validatePayment, saleTxnId, billTxnId, paymentFees, SHIP_STATUSES, COST_CATEGORIES, ADJ_REASONS, EXPENSE_CATS, saleTotals, saleTip, SOCIALS, socialLinks, computeAll, allocate, validateSale, lotCostAt, lotCostChanged, stampSaleCosts,
+    PACK_NAMES, packsOf, packText, lineQtyText, STD_UOM, DEFAULT_UNITS, unitsOf, isStdUnit, uomKey, uomBase, uomFactor, uomDecimal, uomPlural, uomsOf, sellUnitsOf, uomAutoPrice, LOSS_CAUSES, lossCause, lossCauseOf, lossCheck, ACT_TYPES, describeChange, rolesWith, rateOf, histRate, fxHistWith, ACC_KINDS, COUNTRY_INFO, COUNTRY_CODES, BUILTIN_IDS, homeCountry, currencyFor, walletServices, normPhone, moneyAccounts, accountPicker, methodOfAccount, accountCheck, moveCheck, moveHome, moneyLedger, openingMoney, accountBalances, netWorth, replacementCost, RETURN_REASONS, TRANSFER_REASONS, CURRENCIES, validateTransfer, isWholesale, autoPrice, priceFloor, collectedBy, billTotals, dueDateOf, lotCap, customerBalance, creditLimitOf, num, roundTo, DEFAULT_SETTINGS, DEFAULT_MOMO_FEE_TABLES, CATEGORIES, SOURCE_TYPES, EXPENSE_STAGES, EXPENSE_PHASES, expenseStage, allocTax, sellingPrices, PROMO_TYPES, promoStatus, promoActive, promoCovers, promoPriceOf, localDay, currencySymbolOf, shipPhase, CONDITIONS, WORKING, DELIVERY_MODES, OUR_DELIVERY, DELIVERY_PAY_WHEN, deliveryRule, handOverBlock, DELIVERY_PAYERS, DELIVERY_STATUSES, deliveryModeLabel, isDelivery, deliveryFeeDue, cleanDelivery, shopCatalog, FEATURES, FEATURE_KEYS, EDITIONS, EDITION_KEYS, editionOf, editionLabel, editionShort, BAR_CATEGORIES, locWord, limitLabel, editionHas, featuresOf, featureOn, anyOn, PERM_FEATURE, permFeatureOn, ROUTE_FEATURE, routeFeatureOn, COLLECTION_FEATURE, HIDDEN_WHEN_OFF, permsWithFeatures, staffIdOf, PAY_TYPES, isWeekKey, weekOf, inPeriod, payEvery, periodOf, LEAVE_TYPES, LEAVE_STATUS, CLOCK, STAFF_DEFAULTS, DEFAULT_SHIFTS, dowOf, shiftsOf, isOvernight, shiftMins, shiftTimes, rotaId, planOf, plannedShift, clockDayFor, staffRules, dayState, clockNext, leaveDates, leavePaid, leaveBalance, leaveOverlaps, staffMonth, payslipDraft, tillMoves, monthDays, datesBetween, shopSlugify, shopSlugError, SHOP_SLUG_RE, publicItem, validateShopOrder, PAY_METHODS, SALE_PAY_METHODS, PURCHASE_PAY_METHODS, newTxnId, EQUITY_ROLES, LENDER_ROLES, CAPITAL_TYPES, CAPITAL_METHODS, loanSchedule, capitalSummary, openingTotals, capitalInterest, capitalCheck, geoDistance, GEO_MIN_RADIUS, clockPlace, clockWhere, mustClock, isClockedIn, stockCapOf, stockShown, orderOuts, serveBlocked, kitchenOnly, CF_SECTIONS, CF_ROWS, cfRow, accountOf, cashLedger, openingCash, cfPeriods, cashFlow, cashPosition, isMobileMoney, momoNetwork, MOMO_USES, momoAccountsFor, calcMomoFee, validatePayment, saleTxnId, billTxnId, paymentFees, SHIP_STATUSES, COST_CATEGORIES, ADJ_REASONS, EXPENSE_CATS, saleTotals, saleTip, SOCIALS, socialLinks, computeAll, allocate, validateSale, lotCostAt, lotCostChanged, stampSaleCosts,
     servedUnpaid, tabReturned, stockMovements, MOVE_TYPES, orderNoText, venueClock, recipeShort, isBatch, saleUses, takeawayOf, validateTakeaway, takeawayStage, RESTO_FEATURES, VENUE_TYPES, venueLabel, VENUE_PLANS, venueStations, stationOf, MENU_CATS, DRINK_CATS, hhActive, menuPrice, menuUnits, allocUpTo, allocMenu, tabLines, validateMenuOrder, orderState, loyaltyPoints, RESV_STATUSES, menuKind,
     PERMS, ROLES, permsFor, SELL_UNITS, SIZE_UNITS, convertSize, sizeLabel, saleFacts, groupBy, summarize, inventoryHealth, projections, addDays, daysBetween };
 });

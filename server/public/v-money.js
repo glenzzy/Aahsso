@@ -81,7 +81,7 @@ const diffText = (d) => Math.abs(d) < 1 ? 'balanced ✓' : d < 0 ? 'short ' + F(
 A.hoOpen = (el) => {
   const d = el.dataset.d; const exp = KC.collectedBy(K.raw, K.me.id, d); const prev = byId('handovers', hoId(d, K.me.id)) || {};
   // cash expenses this person recorded today (End of day) are what they paid out of the till
-  const mine = K.raw.expenses.filter((e) => e.date === d && e.byId === K.me.id && (e.method || 'Cash') === 'Cash');
+  const mine = K.raw.expenses.filter((e) => e.date === d && e.byId === K.me.id && (e.method || 'Cash') === 'Cash' && (!e.accountId || e.accountId === 'cash'));
   const myCash = { total: mine.reduce((a, e) => a + num(e.amount), 0), note: mine.map((e) => e.category + (e.description ? ' (' + e.description + ')' : '')).join(', ') };
   const methods = Array.from(new Set(Object.keys(exp.by).concat(['Cash'])));
   const sh = openSheet({ title: 'Hand over · ' + fmtDate(d), body: '<div class="alert info mb">Enter what you actually have — counted cash, and the MoMo / OM amounts you can see on the phone.</div>' +
@@ -130,7 +130,7 @@ A.tillGive = async (el) => {
   const ppl = teamPeople().filter((p) => p.id !== K.me.id).sort((a, b) => ((b.locationId || 'main') === K.loc) - ((a.locationId || 'main') === K.loc) || a.name.localeCompare(b.name));
   if (!ppl.length) return toast('Add the colleague to your team first (Team & access)', true);
   const methods = tillMethods(exp.by);
-  const paid = K.raw.expenses.filter((e) => e.date === d && e.byId === K.me.id && (e.method || 'Cash') === 'Cash').reduce((a, e) => a + num(e.amount), 0);
+  const paid = K.raw.expenses.filter((e) => e.date === d && e.byId === K.me.id && (e.method || 'Cash') === 'Cash' && (!e.accountId || e.accountId === 'cash')).reduce((a, e) => a + num(e.amount), 0);
   const sh = openSheet({ title: 'Hand the till to a colleague', body: '<div class="col">' + field('Who takes over', sel('tlTo', [['', 'Choose…']].concat(ppl.map((p) => [p.id, p.name])), '')) +
     '<div class="tiny muted">Count what is in the till now. Your colleague counts it again on their phone before accepting.</div>' +
     methods.map((m) => '<div class="row between cl"><div class="grow"><div class="b">' + esc(m) + '</div><div class="tiny muted">Should be: ' + F(exp.by[m] || 0) + (m === 'Cash' && paid ? ' (you paid out ' + F(paid) + ' today — that stays on your day)' : '') + '</div></div><input class="inp price-in" inputmode="numeric" data-tc="' + esc(m) + '" value=""></div>').join('') +
@@ -244,12 +244,13 @@ function billForm(id, pre) {
     field('Container (optional)', sel('shipmentId', [['', '—']].concat(K.raw.shipments.map((s) => [s.id, s.name || s.containerNo])), b.shipmentId || '')) + field('Notes', inp('notes', b.notes)) + '</div>',
     foot: (id ? '<button class="btn danger" id="bDel">' + ic('trash') + '</button>' : '') + '<button class="btn grow" data-a="sheetClose">Cancel</button><button class="btn pri grow" id="bSave">Save bill</button>' });
   $('[name=supplierId]', sh).onchange = (e) => $('#newSup', sh).classList.toggle('hide', e.target.value !== '__new');
-  $('#bSave', sh).onclick = async () => { const v = formVals(sh); v.amount = num(v.amount); if (!v.amount) return toast('Enter the amount', true); const sid = await ensureSupplier(v); if (!sid) return toast('Choose or add the supplier', true); delete v.newSupplier; delete v.newSupplierType; v.supplierId = sid; if (await save('bills', Object.assign({ payments: [] }, b, v, { id: id || uid('b_'), txnId: b.txnId || (id ? KC.billTxnId(b) : KC.newTxnId('PU', v.date)) }))) { closeSheet(); scheduleRender(); toast('Bill saved'); } };
+  $('#bSave', sh).onclick = async () => { const v = formVals(sh); v.amount = num(v.amount); if (!v.amount) return toast('Enter the amount', true); const sid = await ensureSupplier(v); if (!sid) return toast('Choose or add the supplier', true); delete v.newSupplier; delete v.newSupplierType; v.supplierId = sid; if (v.currency && v.currency !== baseCode()) { if (!num(b.fxRate) || b.currency !== v.currency || b.date !== v.date) v.fxRate = KC.rateOf(S(), v.currency, v.shipmentId ? byId('shipments', v.shipmentId) : null, v.date); } else v.fxRate = ''; if (await save('bills', Object.assign({ payments: [] }, b, v, { id: id || uid('b_'), txnId: b.txnId || (id ? KC.billTxnId(b) : KC.newTxnId('PU', v.date)) }))) { closeSheet(); scheduleRender(); toast('Bill saved'); } };
   if (id) $('#bDel', sh).onclick = async () => { if ((b.payments || []).length) { if (await confirmBox('This bill has payments. Mark it cancelled instead?', 'Cancel bill', true)) { await save('bills', Object.assign({}, b, { status: 'cancelled' })); closeSheet(); scheduleRender(); } return; } if (await confirmBox('Delete this bill?', 'Delete', true)) { await remove('bills', id); closeSheet(); scheduleRender(); } };
 }
 /** One line of a bill's payment list: mode, txn ID, paid-to, amount and MoMo charges as separate figures. */
 function billPayRow(p, cur) {
-  return '<div class="li" style="cursor:default"><div class="av">' + ic('wallet', 'sm') + '</div><div class="grow"><div class="t">' + esc(p.method || 'Cash') + '</div><div class="tiny muted">' + fmtDate(p.date) + (p.account ? ' · to ' + esc(p.account) : '') + (p.ref ? ' · txn ' + esc(p.ref) : '') + (p.by ? ' · ' + esc(p.by) : '') + (num(p.fee) > 0 ? ' · charges ' + cur(p.fee) : '') + '</div></div><div class="right"><div class="b money">' + cur(p.amount) + '</div>' + (num(p.fee) > 0 ? '<div class="tiny muted">+' + cur(p.fee) + ' fee</div>' : '') + '</div></div>';
+  const from = p.accountId ? accGet(p.accountId) : null;
+  return '<div class="li" style="cursor:default"><div class="av">' + ic('wallet', 'sm') + '</div><div class="grow"><div class="t">' + esc(p.method || 'Cash') + (from ? ' <span class="muted">· from ' + esc(from.name) + '</span>' : '') + '</div><div class="tiny muted">' + fmtDate(p.date) + (num(p.paid) && from ? ' · ' + money(num(p.paid), from.currency) + ' left the account' : '') + (p.account ? ' · to ' + esc(p.account) : '') + (p.ref ? ' · txn ' + esc(p.ref) : '') + (p.by ? ' · ' + esc(p.by) : '') + (num(p.fee) > 0 ? ' · charges ' + cur(p.fee) : '') + '</div></div><div class="right"><div class="b money">' + cur(p.amount) + '</div>' + (num(p.fee) > 0 ? '<div class="tiny muted">+' + cur(p.fee) + ' fee</div>' : '') + '</div></div>';
 }
 A.billOpen = (el) => {
   const b = byId('bills', el.dataset.id); const x = billX(b); const cur = (v) => money(v, b.currency);
@@ -274,6 +275,7 @@ async function createBillFor({ supplierId, newSupplier, newSupplierType, descrip
   const sid = await ensureSupplier({ supplierId, newSupplier, newSupplierType }); if (!sid) return false;
   const bill = { id: uid('b_'), txnId: txnId || KC.newTxnId('PU', date), supplierId: sid, description, amount: num(amount), currency, date: date || todayStr(), dueDate: dueDate || KC.addDays(date || todayStr(), 14), shipmentId: shipmentId || '', costId: costId || '', payments: payment ? [payment] : [] };
   if (assetId) bill.assetId = assetId;
+  if (currency && currency !== baseCode()) bill.fxRate = KC.rateOf(S(), currency, shipmentId ? byId('shipments', shipmentId) : null, bill.date); // the rate of its day stays with it
   return (await save('bills', bill)) ? bill : false;
 }
 /* ================= Aahsso Store: suppliers, like customers =================

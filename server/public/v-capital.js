@@ -165,9 +165,11 @@ function capFields(type, e, L) {
   const date = field('Transaction date', inp('date', e.date || todayStr(), 'type="date"'));
   const ref = field('Reference number', inp('ref', e.ref, 'placeholder="e.g. TXN-100293"'));
   const note = field('Note', inp('note', e.note, 'placeholder="Purpose or special terms…"'));
-  if (type === 'injection' || type === 'drawing') return '<div class="grid2">' + sel2('funderId', 'Equity provider', owners.concat([['__new', '+ New owner / partner…']]), e.funderId, 'Select provider') + field('Amount', inp('amount', e.amount, 'inputmode="numeric" placeholder="0" autocomplete="off"')) + '</div>' +
+  const acc0 = e.accountId || (e.method ? accFor(e.method, e.currency, e.date).id : 'cash');
+  if (type === 'injection' || type === 'drawing') return '<div class="grid2">' + sel2('funderId', 'Equity provider', owners.concat([['__new', '+ New owner / partner…']]), e.funderId, 'Select provider') + date + '</div>' +
     '<div class="hide" id="cfNew">' + field('New provider name', inp('newName', '', 'placeholder="Full name"')) + '</div>' +
-    '<div class="grid2">' + date + methods + '</div>' + '<div class="grid2">' + ref + note + '</div><div class="cap-note hide" id="cfNote"></div>';
+    fxFields(acc0, e.currency && e.currency !== baseCode() ? e.fAmount : e.amount, e.fxRate, { date: e.date, accLabel: type === 'injection' ? 'Put into' : 'Taken from' }) +
+    '<div class="grid2">' + ref + note + '</div><div class="cap-note hide" id="cfNote"></div>';
   if (type === 'loan') { const l = L || { termMonths: 12, startDate: todayStr(), funderId: e.funderId || '' };
     return '<div class="grid2">' + sel2('funderId', 'Lender', lenders().map((f) => [f.id, f.name]).concat([['__new', '+ New lender…']]), l.funderId, 'Select lender') + field('Loan name', inp('name', l.name, 'placeholder="e.g. Freezer loan 2026"')) + '</div>' +
       '<div class="hide" id="cfNew">' + field('New lender name', inp('newLender', '', 'placeholder="e.g. Afriland First Bank"')) + '</div>' +
@@ -177,7 +179,8 @@ function capFields(type, e, L) {
   if (type === 'repayment') { const act = Object.values(c.loans).filter((y) => !y.repaid || y.l.id === e.loanId).map((y) => [y.l.id, (y.l.name || 'Loan') + ' · owes ' + fmt(y.outstanding)]);
     return '<div class="grid2">' + sel2('loanId', 'Loan to repay', act, e.loanId, 'Select loan') + date + '</div>' +
       '<div class="grid2">' + field('Amount paid', inp('amount', e.amount, 'inputmode="numeric" placeholder="0" autocomplete="off"')) + field('Of which interest', inp('interest', e.interest, 'inputmode="numeric" placeholder="0"')) + '</div>' +
-      '<div class="grid2">' + methods + ref + '</div><div class="cap-note" id="cfNote"></div>'; }
+      '<div class="grid2">' + '<label class="f">Paid from<select class="inp" name="accountId" data-repacc>' + accOpts(acc0) + '</select></label>' + ref + '</div>' +
+      '<div class="grid2 hide" id="cfOwn">' + field('<span id="cfOwnL">Taken from the account</span>', inp('fAmount', e.currency && e.currency !== baseCode() ? e.fAmount : '', 'inputmode="decimal" placeholder="0" autocomplete="off"')) + '<div></div></div><div class="cap-note" id="cfNote"></div>'; }
   // transfer
   return '<div class="grid2">' + sel2('funderId', 'From (equity provider)', owners, e.funderId, 'Select provider') + sel2('toFunderId', 'To', owners.concat([['__new', '+ New partner…']]), '', 'Select recipient') + '</div>' +
     '<div class="hide" id="cfNew">' + field('New partner name', inp('newName', '', 'placeholder="Full name"')) + '</div>' +
@@ -195,7 +198,7 @@ function capEntryModal(type, o) {
   const box = $('#cfBox', sh); const c = capS();
   const draw = () => {
     const keep = box.innerHTML ? formVals(sh) : {}; box.innerHTML = capFields(T, Object.assign({}, e0, keep.date ? { date: keep.date, amount: keep.amount, note: keep.note, ref: keep.ref } : {}), L);
-    if (T === 'repayment' && !o.entry) fillNext(); upd();
+    if (T === 'repayment' && !o.entry) fillNext(); if (T === 'injection' || T === 'drawing') fxWire(box); upd();
   };
   const fillNext = () => { const y = c.loans[($('[name=loanId]', sh) || {}).value]; if (!y || !y.next) return; $('[name=amount]', sh).value = Math.min(y.next.total, Math.round(y.outstanding + y.next.interest)); $('[name=interest]', sh).value = y.next.interest; };
   const note = (html) => { const n = $('#cfNote', sh); if (!n) return; n.classList.toggle('hide', !html); n.innerHTML = html || ''; };
@@ -203,6 +206,7 @@ function capEntryModal(type, o) {
     const v = formVals(sh); const nw = $('#cfNew', sh); if (nw) nw.classList.toggle('hide', v.funderId !== '__new' && v.toFunderId !== '__new');
     if (T === 'drawing') { const x = c.funders[v.funderId]; const bal = x ? x.balance + (o.entry ? num(o.entry.amount) : 0) : 0; note(x ? esc(funderName(v.funderId)) + '’s net capital: <b>' + F(bal) + '</b>' + (num(v.amount) > bal ? ' · <span class="bad-t">more than they put in</span>' : '') : ''); }
     if (T === 'loan') { const s = KC.loanSchedule({ principal: v.principal, ratePct: v.ratePct, termMonths: v.termMonths, startDate: v.startDate, firstDue: L ? L.firstDue : '' }); note(num(v.principal) > 0 ? '<span>Monthly payment</span><b>' + F(s.emi) + '</b><span>' + s.rows.length + ' payments · total interest ≈ ' + fmt(s.totalInterest) + (s.endDate ? ' · last ' + fmtDate(s.endDate) : '') + '</span>' : 'Enter the amount, rate and term to see the monthly payment.'); }
+    if (T === 'repayment') { const ra = accGet(v.accountId); const own = $('#cfOwn', sh); if (own) { own.classList.toggle('hide', !(ra && isFx(ra.currency))); if (ra && isFx(ra.currency)) { $('#cfOwnL', sh).textContent = 'Taken from ' + ra.name + ' (' + ra.currency + ')'; $('[name=fAmount]', sh).placeholder = 'about ' + Math.round(num(v.amount) / rateNow(ra.currency, v.date) * 100) / 100; } } }
     if (T === 'repayment') { const y = c.loans[v.loanId]; if (!y) return note('Choose the loan to repay.'); const left = y.outstanding + (o.entry && o.entry.loanId === v.loanId ? num(o.entry.amount) - num(o.entry.interest) : 0); const pr = Math.max(0, num(v.amount) - num(v.interest));
       note('<span>Principal</span><b>' + F(pr) + '</b><span>Interest ' + fmt(num(v.interest)) + ' (expense) · outstanding after ' + fmt(Math.max(0, left - pr)) + (pr > left + 1 ? ' · <span class="bad-t">more than owed</span>' : '') + '</span>'); }
     if (T === 'transfer') { const f = byId('funders', v.funderId); note(f ? esc(f.name) + ' holds <b>' + num(f.stakePct) + '%</b>' + (num(v.stakePct) > num(f.stakePct) ? ' · <span class="bad-t">not enough</span>' : '') : ''); }
@@ -226,7 +230,11 @@ function capEntryModal(type, o) {
     if (T === 'transfer') return saveTransfer(v, now, me, newFunder);
     let fid = v.funderId;
     if (T !== 'repayment') { if (!fid) return toast('Choose the equity provider', true); if (fid === '__new') { if (!(num(v.amount) > 0)) return toast('Enter the amount', true); fid = await newFunder(v.newName, 'equity', equityFunders().length ? 'Partner' : 'Owner', 0); if (!fid) return; } }
-    const doc = Object.assign(o.entry ? Object.assign({}, o.entry) : Object.assign({ id: uid('ce_'), at: now }, me), { type: T, date: v.date || todayStr(), amount: Math.round(num(v.amount)), method: v.method || '', ref: String(v.ref || '').trim(), note: String(v.note || '').trim() });
+    let pay;
+    if (T === 'repayment') { const a = accGet(v.accountId) || accGet('cash'); const amt = Math.round(num(v.amount)); pay = { accountId: a.id, method: KC.methodOfAccount(a), currency: '', fAmount: '', fxRate: '' }; if (isFx(a.currency) && amt) { const own = num(v.fAmount) || Math.round(amt / rateNow(a.currency, v.date) * 100) / 100; Object.assign(pay, { currency: a.currency, fAmount: own, fxRate: Math.round(amt / own * 10000) / 10000 }); } }
+    else pay = fxRead(v);
+    if (!(T === 'repayment' ? num(v.amount) : pay.amount) > 0) return toast('Enter the amount', true);
+    const doc = Object.assign(o.entry ? Object.assign({}, o.entry) : Object.assign({ id: uid('ce_'), at: now }, me), { type: T, date: v.date || todayStr(), amount: Math.round(num(v.amount)), ref: String(v.ref || '').trim(), note: String(v.note || '').trim() }, pay, T === 'repayment' ? { amount: Math.round(num(v.amount)) } : {});
     if (T === 'repayment') { doc.loanId = v.loanId; doc.interest = Math.round(num(v.interest)); doc.funderId = (byId('loans', v.loanId) || {}).funderId || ''; } else doc.funderId = fid;
     if (await capSave('capital', doc)) {
       if (T === 'repayment') { const y = KC.capitalSummary(K.raw).loans[doc.loanId]; const l = byId('loans', doc.loanId); if (y && l && l.status !== (y.repaid ? 'repaid' : 'active')) await save('loans', Object.assign({}, l, { status: y.repaid ? 'repaid' : 'active' })); }
@@ -271,47 +279,89 @@ A.capOpening = () => {
   sh.classList.add('cap-sheet');
   sh.addEventListener('click', (e) => { const b = e.target.closest('[data-mode]'); if (b) { closeSheet(); openingWizard(b.dataset.mode); } });
 };
+/* The starting position, step by step. Every account is typed in its own currency; the rates on the starting date
+   turn them into the home currency. Owners' money keeps the rate of the day it was put in. */
 function openingWizard(mode) {
-  const op = byId('capital', 'opening') || {};
-  const W = { mode, step: 0, date: op.date || todayStr(), cash: op.cash ?? '', banks: (op.banks || []).map((r) => Object.assign({}, r)), wallets: (op.wallets || []).map((r) => Object.assign({}, r)), stock: op.stock ?? '', equipment: op.equipment ?? '',
-    owners: equityFunders().map((f) => { const e = byId('capital', 'opi_' + f.id); return { id: f.id, name: f.name, role: f.role || 'Owner', amount: e ? num(e.amount) : '', stake: num(f.stakePct) }; }), loans: [] };
-  if (!W.owners.length) W.owners.push({ id: '', name: K.me.name && K.me.name !== 'Owner' ? K.me.name : '', role: 'Owner', amount: '', stake: 100 });
+  const op = byId('capital', 'opening') || {}; const base = baseCode(); const home = KC.homeCountry(S());
+  const W = { mode, step: 0, date: op.date || todayStr(), stock: op.stock ?? '', equipment: op.equipment ?? '', rates: Object.assign({}, op.rates || {}), loans: [], accs: [] };
+  // the accounts and what was in them: saved with currencies, or the older cash / banks / wallets boxes
+  const om = KC.openingMoney(K.raw, S());
+  const add = (id, amount) => { if (!accGet(id)) return; const r = W.accs.find((x) => x.id === id); if (r) { if (amount !== '') r.amount = num(r.amount) + num(amount); } else W.accs.push({ id, amount }); };
+  Object.entries(om.own).forEach(([id, v]) => add(id, v));
+  ['cash'].concat(home === 'CM' ? ['mtn', 'om'] : []).forEach((id) => add(id, ''));
+  accBalances().rows.filter((r) => r.builtin && !r.archived && r.n > 0).forEach((r) => add(r.id, '')); // the bank etc. once money went through it
+  accAll().filter((a) => !a.builtin && !a.archived).forEach((a) => add(a.id, ''));
+  W.accs.forEach((r) => { if (r.amount !== '') r.amount = Math.round(num(r.amount) * 100) / 100; });
+  W.owners = equityFunders().map((f) => { const e = byId('capital', 'opi_' + f.id); const fx = e && e.currency && e.currency !== base; return { id: f.id, name: f.name, role: f.role || 'Owner', amount: e ? (fx ? num(e.fAmount) : num(e.amount)) : '', cur: fx ? e.currency : base, rate: fx ? num(e.fxRate) : '', acc: (e && e.accountId) || '', stake: num(f.stakePct) }; });
+  if (!W.owners.length) W.owners.push({ id: '', name: K.me.name && K.me.name !== 'Owner' ? K.me.name : '', role: 'Owner', amount: '', cur: base, rate: '', acc: '', stake: 100 });
   const oldLoans = K.raw.loans.filter((l) => l.opening && !l.deleted);
-  const stockNow = Math.round(K.raw.products.reduce((s, p) => s + num(((K.C.prodX || {})[p.id] || {}).stockValue), 0));
+  const stockNow = Math.round(K.raw.products.reduce((s, p) => s + num(((K.C || {}).prodX || {})[p.id] && K.C.prodX[p.id].stockValue), 0));
   const equipNow = K.raw.assets.length ? Math.round(KC.assetTotals(K.raw.assets.filter((a) => !KC.assetGone(a)), S(), W.date, W.date).book) : 0;
   const STEPS = mode === 'new' ? [['owners', 'Owners'], ['review', 'Review']] : [['money', 'Money'], ['assets', 'Stock & equipment'], ['owners', 'Owners'], ['loans', 'Loans'], ['review', 'Review']];
   const sh = openSheet({ title: 'Starting capital', wide: true, body: '<div class="wz-steps"></div><div class="wz-body"></div>', foot: '<button class="btn grow" id="wzBack"></button><button class="btn pri grow" id="wzNext"></button>' });
   sh.classList.add('cap-sheet', 'wz');
-  const sumRows = (k) => W[k].reduce((a, r) => a + num(r.amount), 0);
-  const totals = () => { const money = mode === 'new' ? sumRows('owners') : num(W.cash) + sumRows('banks') + sumRows('wallets'); const has = money + (mode === 'new' ? 0 : num(W.stock) + num(W.equipment)); const loans = sumRows('loans') + oldLoans.reduce((a, l) => a + num(l.principal), 0); const cap = sumRows('owners'); return { money, has, loans, cap, earlier: has - loans - cap }; };
-  const listRows = (k, cols) => '<div class="wz-list" data-list="' + k + '">' + (W[k].length ? '<div class="wz-r wz-h wz-' + k + '">' + cols.map((c) => '<span>' + c[1] + '</span>').join('') + '<span></span></div>' : '') +
-    W[k].map((r, i) => '<div class="wz-r wz-' + k + '" data-i="' + i + '">' + cols.map(([f, , ph, kind]) => kind === 'role' ? '<select class="inp" data-f="role">' + KC.EQUITY_ROLES.map((x) => '<option' + (x === r.role ? ' selected' : '') + '>' + x + '</option>').join('') + '</select>' : '<input class="inp" data-f="' + f + '" value="' + esc(r[f] ?? '') + '" placeholder="' + esc(ph) + '"' + (kind === 'num' ? ' inputmode="numeric"' : kind === 'dec' ? ' inputmode="decimal"' : '') + (k === 'owners' && f === 'name' && r.id ? ' readonly' : '') + '>').join('') +
-      '<button type="button" class="icon-btn" data-del="' + i + '" aria-label="Remove"' + (k === 'owners' && r.id ? ' disabled' : '') + '>' + ic('x', 'sm') + '</button></div>').join('') + '</div>';
-  const add = (k, label) => '<button type="button" class="wz-add" data-add="' + k + '">' + ic('plus', 'sm') + label + '</button>';
-  const money = (name, label, hint) => '<label class="f">' + label + '<input class="inp" data-w="' + name + '" inputmode="numeric" placeholder="0" value="' + esc(W[name] ?? '') + '">' + (hint ? '<small class="muted">' + hint + '</small>' : '') + '</label>';
+  // the rate of a currency on the starting date (typed, else the business's rate of that day)
+  const rateOf = (c) => (c === base ? 1 : num(W.rates[c]) || KC.rateOf(S(), c, null, W.date));
+  const ownerAcc = (r) => accGet(r.acc) || accGet('cash');
+  const ownerCur = (r) => (mode === 'new' ? ownerAcc(r).currency : r.cur || base);
+  const ownerHome = (r) => num(r.amount) * (ownerCur(r) === base ? 1 : num(r.rate) || rateOf(ownerCur(r)));
+  const accCur = (r) => (accGet(r.id) || {}).currency || base;
+  const moneyRows = () => (mode === 'new' ? Object.values(W.owners.reduce((m, r) => { if (num(r.amount)) { const a = ownerAcc(r); (m[a.id] = m[a.id] || { id: a.id, amount: 0 }).amount += num(r.amount); } return m; }, {})) : W.accs.filter((r) => num(r.amount)));
+  const usedCurs = () => [...new Set((mode === 'new' ? W.owners.map(ownerCur) : W.accs.map(accCur).concat(W.owners.map(ownerCur))).filter((c) => c !== base))];
+  const totals = () => {
+    const money = mode === 'new' ? W.owners.reduce((a, r) => a + ownerHome(r), 0) : W.accs.reduce((a, r) => a + num(r.amount) * rateOf(accCur(r)), 0);
+    const has = money + (mode === 'new' ? 0 : num(W.stock) + num(W.equipment));
+    const loans = W.loans.reduce((a, r) => a + num(r.amount), 0) + oldLoans.reduce((a, l) => a + num(l.principal), 0);
+    const cap = W.owners.reduce((a, r) => a + ownerHome(r), 0); return { money, has, loans, cap, earlier: has - loans - cap };
+  };
+  const curSel = (name, v, extra) => '<select class="inp" data-f="' + name + '"' + (extra || '') + '>' + [base].concat(usedCurs().filter((c) => c !== base), KC.CURRENCIES.map((c) => c[0]).filter((c) => c !== base && !usedCurs().includes(c))).map((c) => '<option value="' + c + '"' + (c === v ? ' selected' : '') + '>' + esc(curShortName(c)) + '</option>').join('') + '</select>';
+  const rateRows = () => { const cs = usedCurs(); return cs.length ? '<div class="wz-sec">Rates on the starting date</div><div class="wz-rates">' + cs.map((c) => '<label class="wz-rate"><span>1 ' + esc(c) + ' =</span><input class="inp" data-rate="' + c + '" inputmode="decimal" value="' + esc(W.rates[c] ?? '') + '" placeholder="' + esc(fmtRate(KC.rateOf(S(), c, null, W.date))) + '"><span>' + esc(baseSym()) + '</span></label>').join('') + '</div>' : ''; };
+  const accLine = (r, i) => { const a = accGet(r.id); if (!a) return ''; const c = a.currency;
+    return '<div class="wz-acc" data-i="' + i + '"><div class="av acc-av k-' + esc(a.kind) + '">' + ic(ACC_IC[a.kind] || 'wallet', 'sm') + '</div><div class="wz-an"><b>' + esc(a.name) + '</b><small>' + esc(accSub(a)) + '</small></div>' +
+      '<div class="in-unit wz-ain"><input class="inp" data-acc="' + i + '" inputmode="decimal" value="' + esc(r.amount ?? '') + '" placeholder="0" aria-label="Balance of ' + esc(a.name) + '"><span>' + esc(curShortName(c)) + '</span></div><small class="wz-eq" data-eq="' + i + '">' + (c !== base && num(r.amount) ? '≈ ' + F(num(r.amount) * rateOf(c)) : '') + '</small>' +
+      (a.builtin ? '<span></span>' : '<button type="button" class="icon-btn" data-accedit="' + esc(a.id) + '" aria-label="Change ' + esc(a.name) + '">' + ic('edit', 'sm') + '</button>') + '</div>'; };
   const STEP = {
-    money: () => '<div class="wz-q"><b>What money did the business have?</b><span>Balances on the starting date.</span></div><div class="grid2"><label class="f">Starting date<input class="inp" data-w="date" type="date" value="' + esc(W.date) + '"></label>' + money('cash', 'Cash on hand', 'Till and safe') + '</div>' +
-      '<div class="wz-sec">Bank accounts</div>' + listRows('banks', [['name', 'Bank', 'e.g. UBA'], ['amount', 'Balance', '0', 'num']]) + add('banks', 'Add bank account') +
-      '<div class="wz-sec">Mobile money</div>' + listRows('wallets', [['name', 'Account', 'e.g. MTN MoMo 677…'], ['amount', 'Balance', '0', 'num']]) + add('wallets', 'Add mobile money account'),
-    assets: () => '<div class="wz-q"><b>What else did it own?</b><span>At cost. Leave 0 if none.</span></div><div class="grid2">' + money('stock', 'Stock value') + money('equipment', 'Equipment value') + '</div>' +
+    money: () => { const groups = {}; W.accs.forEach((r, i) => { const a = accGet(r.id); if (a) (groups[a.country || ''] = groups[a.country || ''] || []).push([r, i]); });
+      return '<div class="wz-q"><b>Where is your money?</b><span>Every till, bank and wallet — at home or abroad. Type each balance in its own currency, as it was on the starting date.</span></div>' +
+        '<div class="grid2"><label class="f">Starting date<input class="inp" data-w="date" type="date" value="' + esc(W.date) + '"></label><div></div></div>' +
+        Object.entries(groups).sort((x, y) => (x[0] === home ? -1 : y[0] === home ? 1 : 0)).map(([c, list]) => '<div class="wz-sec">' + esc(countryName(c) || 'Other') + '</div><div class="wz-accs">' + list.map(([r, i]) => accLine(r, i)).join('') + '</div>').join('') +
+        '<div class="wz-sec">Add another place</div><div class="wz-adds">' + KC.ACC_KINDS.map(([k, l]) => '<button type="button" class="wz-add" data-newacc="' + k + '">' + ic(ACC_IC[k], 'sm') + l + '</button>').join('') +
+        (!isStore() && home !== 'US' && !accAll().some((a) => a.currency === 'USD' && !a.archived) ? '<button type="button" class="wz-add" data-newacc="bank" data-country="US">' + ic('globe', 'sm') + 'Bank in the US ($)</button>' : '') + '</div>' + rateRows(); },
+    assets: () => '<div class="wz-q"><b>What else did it own?</b><span>At cost, in ' + esc(baseSym()) + '. Leave 0 if none.</span></div><div class="grid2">' + money('stock', 'Stock value') + money('equipment', 'Equipment value') + '</div>' +
       ((stockNow || equipNow) ? '<div class="cap-note"><span>In Aahsso now</span><b>' + F(stockNow + equipNow) + '</b><span>stock ' + fmt(stockNow) + (equipNow ? ' · equipment ' + fmt(equipNow) : '') + ' · <a href="#" id="wzUse">use these</a></span></div>' : ''),
-    owners: () => { const st = W.owners.reduce((a, r) => a + num(r.stake), 0);
-      return '<div class="wz-q"><b>' + (mode === 'new' ? 'What does each owner put in?' : 'Who owns the business?') + '</b><span>The money each one brought, and their stake.</span></div>' + (mode === 'new' ? '<div class="grid2"><label class="f">Starting date<input class="inp" data-w="date" type="date" value="' + esc(W.date) + '"></label><div></div></div>' : '') +
-        listRows('owners', [['name', 'Name', 'Full name'], ['role', 'Role', '', 'role'], ['amount', 'Invested', '0', 'num'], ['stake', 'Stake %', '0', 'dec']]) + add('owners', 'Add owner') +
-        '<div class="wz-stake ' + (st > 100.001 ? 'bad' : st < 99.999 ? 'warn' : 'ok') + '"><span>Total stake</span><b>' + Math.round(st * 100) / 100 + '%</b><span>' + (st > 100.001 ? 'more than 100%' : st < 99.999 ? Math.round((100 - st) * 100) / 100 + '% unallocated' : 'fully allocated') + '</span></div>'; },
-    loans: () => '<div class="wz-q"><b>Loans still being repaid?</b><span>What was left to pay on the starting date. Skip if none.</span></div>' +
+    owners: () => { const st = W.owners.reduce((a, r) => a + num(r.stake), 0); const fxAny = W.owners.some((r) => ownerCur(r) !== base);
+      return '<div class="wz-q"><b>' + (mode === 'new' ? 'What does each owner put in?' : 'Who owns the business?') + '</b><span>' + (mode === 'new' ? 'The money each one brings, the account it goes into, and their stake.' : 'The money each one brought, in the currency they brought it, and their stake.') + '</span></div>' +
+        (mode === 'new' ? '<div class="grid2"><label class="f">Starting date<input class="inp" data-w="date" type="date" value="' + esc(W.date) + '"></label><div></div></div>' : '') +
+        '<div class="wz-list" data-list="owners"><div class="wz-r wz-h wz-own' + (fxAny ? ' wz-fx' : '') + '"><span>Name</span><span>Role</span><span>Put in</span><span>' + (mode === 'new' ? 'Into' : 'Currency') + '</span>' + (fxAny ? '<span>Rate that day</span>' : '') + '<span>Stake %</span><span></span></div>' +
+        W.owners.map((r, i) => { const c = ownerCur(r);
+          return '<div class="wz-r wz-own' + (fxAny ? ' wz-fx' : '') + '" data-i="' + i + '"><input class="inp" data-f="name" value="' + esc(r.name || '') + '" placeholder="Full name"' + (r.id ? ' readonly' : '') + '><select class="inp" data-f="role">' + KC.EQUITY_ROLES.map((x) => '<option' + (x === r.role ? ' selected' : '') + '>' + x + '</option>').join('') + '</select>' +
+            '<input class="inp" data-f="amount" inputmode="decimal" value="' + esc(r.amount ?? '') + '" placeholder="0">' +
+            (mode === 'new' ? '<select class="inp" data-f="acc">' + accOpts(ownerAcc(r).id) + '</select>' : curSel('cur', c)) +
+            (fxAny ? (c !== base ? '<input class="inp" data-f="rate" inputmode="decimal" value="' + esc(r.rate || '') + '" placeholder="' + esc(fmtRate(rateOf(c))) + '" title="1 ' + esc(c) + ' in ' + esc(baseSym()) + ' on the day it was put in">' : '<span class="muted tiny">—</span>') : '') +
+            '<input class="inp" data-f="stake" inputmode="decimal" value="' + esc(r.stake ?? '') + '" placeholder="0"><button type="button" class="icon-btn" data-del="' + i + '" aria-label="Remove"' + (r.id ? ' disabled' : '') + '>' + ic('x', 'sm') + '</button></div>'; }).join('') + '</div>' +
+        '<button type="button" class="wz-add" data-add="owners">' + ic('plus', 'sm') + 'Add owner</button>' + (mode === 'new' ? ' <button type="button" class="wz-add" data-newacc="bank">' + ic('plus', 'sm') + 'Add an account</button>' : '') +
+        '<div class="wz-stake ' + (st > 100.001 ? 'bad' : st < 99.999 ? 'warn' : 'ok') + '"><span>Total stake</span><b>' + Math.round(st * 100) / 100 + '%</b><span>' + (st > 100.001 ? 'more than 100%' : st < 99.999 ? Math.round((100 - st) * 100) / 100 + '% unallocated' : 'fully allocated') + '</span></div>' +
+        (fxAny ? '<p class="hint mt">Money put in another currency keeps the rate of the day it was put in — it does not move with the rate afterwards.</p>' : '') + (mode === 'new' ? rateRows() : ''); },
+    loans: () => '<div class="wz-q"><b>Loans still being repaid?</b><span>What was left to pay on the starting date, in ' + esc(baseSym()) + '. Skip if none.</span></div>' +
       (oldLoans.length ? '<div class="card list mb">' + oldLoans.map((l) => '<div class="li" style="cursor:default"><div class="grow"><div class="t">' + esc(funderName(l.funderId)) + '</div><div class="tiny muted">' + num(l.ratePct) + '% · ' + num(l.termMonths) + ' months · edit in the Debt tab</div></div><div class="money b">' + fmt(num(l.principal)) + '</div></div>').join('') + '</div>' : '') +
-      listRows('loans', [['name', 'Lender', 'e.g. CCA Bank'], ['amount', 'Still to pay', '0', 'num'], ['rate', '% / year', '0', 'dec'], ['months', 'Months left', '12', 'num']]) + add('loans', 'Add loan'),
-    review: () => { const t = totals();
+      '<div class="wz-list" data-list="loans">' + (W.loans.length ? '<div class="wz-r wz-h wz-loans"><span>Lender</span><span>Still to pay</span><span>% / year</span><span>Months left</span><span></span></div>' : '') +
+      W.loans.map((r, i) => '<div class="wz-r wz-loans" data-i="' + i + '"><input class="inp" data-f="name" value="' + esc(r.name || '') + '" placeholder="e.g. CCA Bank"><input class="inp" data-f="amount" inputmode="numeric" value="' + esc(r.amount ?? '') + '" placeholder="0"><input class="inp" data-f="rate" inputmode="decimal" value="' + esc(r.rate ?? '') + '" placeholder="0"><input class="inp" data-f="months" inputmode="numeric" value="' + esc(r.months ?? '') + '" placeholder="12"><button type="button" class="icon-btn" data-del="' + i + '" aria-label="Remove">' + ic('x', 'sm') + '</button></div>').join('') + '</div>' +
+      '<button type="button" class="wz-add" data-add="loans">' + ic('plus', 'sm') + 'Add loan</button>',
+    review: () => { const t = totals(); const rows = moneyRows();
       return '<div class="wz-q"><b>Check and save</b><span>Starting position on ' + fmtDate(W.date) + '.</span></div><div class="wz-cards">' +
-        '<div><span>What the business had</span><b>' + F(t.has) + '</b><small>' + (mode === 'new' ? 'owners’ money, kept as cash' : 'money ' + fmt(t.money) + ' + stock & equipment ' + fmt(t.has - t.money)) + '</small></div>' +
+        '<div><span>What the business had</span><b>' + F(t.has) + '</b><small>' + (mode === 'new' ? 'owners’ money, in their accounts' : 'money ' + fmt(t.money) + ' + stock & equipment ' + fmt(t.has - t.money)) + '</small></div>' +
         '<div><span>Funded by</span><b>' + F(t.cap + t.loans) + '</b><small>owners ' + fmt(t.cap) + ' + loans ' + fmt(t.loans) + '</small></div>' +
         '<div class="' + (Math.abs(t.earlier) < 1 ? 'ok' : t.earlier > 0 ? 'ok' : 'warn') + '"><span>' + (Math.abs(t.earlier) < 1 ? 'Difference' : t.earlier > 0 ? 'Profit made before' : 'Loss made before') + '</span><b>' + F(Math.abs(t.earlier)) + '</b><small>' + (Math.abs(t.earlier) < 1 ? 'balanced' : 'had − loans − owners') + '</small></div></div>' +
-        '<div class="cap-tbl card mt"><div class="cap-tr cap-tr3 cap-th"><span>Owner</span><span class="r">Stake</span><span class="r">Invested</span></div>' + W.owners.filter((r) => r.name).map((r) => '<div class="cap-tr cap-tr3"><span><b>' + esc(r.name) + '</b> <small class="muted">' + esc(r.role) + '</small></span><span class="r">' + num(r.stake) + '%</span><span class="r money">' + fmt(num(r.amount)) + '</span></div>').join('') + '</div>' +
+        (rows.length ? '<div class="cap-tbl card mt"><div class="cap-tr cap-tr3 cap-th"><span>Account</span><span class="r">Balance</span><span class="r">In ' + esc(baseSym()) + '</span></div>' + rows.map((r) => { const a = accGet(r.id) || { name: r.id, currency: base }; return '<div class="cap-tr cap-tr3"><span><b>' + esc(a.name) + '</b> <small class="muted">' + esc(countryName(a.country)) + '</small></span><span class="r money">' + money(num(r.amount), a.currency) + '</span><span class="r money">' + fmt(num(r.amount) * rateOf(a.currency)) + '</span></div>'; }).join('') + '</div>' : '') +
+        '<div class="cap-tbl card mt"><div class="cap-tr cap-tr3 cap-th"><span>Owner</span><span class="r">Stake</span><span class="r">Invested</span></div>' + W.owners.filter((r) => r.name).map((r) => '<div class="cap-tr cap-tr3"><span><b>' + esc(r.name) + '</b> <small class="muted">' + esc(r.role) + '</small></span><span class="r">' + num(r.stake) + '%</span><span class="r money">' + (ownerCur(r) !== base ? money(num(r.amount), ownerCur(r)) + ' <small class="muted">= ' + fmt(ownerHome(r)) + '</small>' : fmt(num(r.amount))) + '</span></div>').join('') + '</div>' +
+        (usedCurs().length ? '<p class="tiny muted mt">Rates on ' + fmtDate(W.date) + ': ' + usedCurs().map((c) => '1 ' + c + ' = ' + fmtRate(rateOf(c)) + ' ' + baseSym()).join(' · ') + '.</p>' : '') +
         '<p class="tiny muted mt">Customers who owed you and bills you owed suppliers stay in Customers and Suppliers.</p>'; },
   };
+  function money(name, label, hint) { return '<label class="f">' + label + '<input class="inp" data-w="' + name + '" inputmode="numeric" placeholder="0" value="' + esc(W[name] ?? '') + '">' + (hint ? '<small class="muted">' + hint + '</small>' : '') + '</label>'; }
   const read = () => {
     $$('[data-w]', sh).forEach((i) => (W[i.dataset.w] = i.value));
+    $$('[data-acc]', sh).forEach((i) => { const r = W.accs[+i.dataset.acc]; if (r) r.amount = i.value; });
+    $$('[data-rate]', sh).forEach((i) => { if (i.value.trim()) W.rates[i.dataset.rate] = i.value.trim(); else delete W.rates[i.dataset.rate]; });
     $$('[data-list]', sh).forEach((lst) => { const k = lst.dataset.list; $$('.wz-r[data-i]', lst).forEach((r) => { const o = W[k][+r.dataset.i]; $$('[data-f]', r).forEach((i) => (o[i.dataset.f] = i.value)); }); });
   };
   const show = () => {
@@ -323,35 +373,51 @@ function openingWizard(mode) {
   };
   const check = () => {
     const k = STEPS[W.step][0];
-    if (k === 'owners') { if (W.owners.some((r) => !String(r.name || '').trim())) return 'Enter each owner’s name'; if (W.owners.reduce((a, r) => a + num(r.stake), 0) > 100.001) return 'The stakes add up to more than 100%'; }
+    if (k === 'money' || (k === 'owners' && mode === 'new')) { const miss = usedCurs().find((c) => !(rateOf(c) > 0)); if (miss) return 'Enter the rate of ' + miss + ' on the starting date'; }
+    if (k === 'money' && W.accs.some((r) => num(r.amount) < 0)) return 'Balances cannot be below zero';
+    if (k === 'owners') { if (W.owners.some((r) => !String(r.name || '').trim())) return 'Enter each owner’s name'; if (W.owners.reduce((a, r) => a + num(r.stake), 0) > 100.001) return 'The stakes add up to more than 100%'; if (W.owners.some((r) => num(r.amount) < 0)) return 'Amounts cannot be below zero'; }
     if (k === 'loans' && W.loans.some((r) => !String(r.name || '').trim() || !(num(r.amount) > 0))) return 'Each loan needs the lender and the amount still to pay';
     return '';
   };
+  const liveEq = () => { $$('[data-acc]', sh).forEach((i) => { const r = W.accs[+i.dataset.acc]; const c = r && accCur(r); const e = $('[data-eq="' + i.dataset.acc + '"]', sh); if (e) e.textContent = c && c !== base && num(i.value) ? '≈ ' + F(num(i.value) * rateOf(c)) : ''; }); };
+  const newAcc = (kind, country) => { read(); const o = { kind, since: W.date, done: (id) => { if (!W.accs.some((r) => r.id === id)) W.accs.push({ id, amount: '' }); const a = accGet(id); if (a && a.currency !== base && !W.rates[a.currency]) W.rates[a.currency] = KC.rateOf(S(), a.currency, null, W.date); if (mode === 'new') { const r = W.owners.find((x) => !x.acc || x.acc === 'cash'); if (r && a && a.currency !== base) r.acc = id; } show(); } }; if (country) { o.country = country; o.currency = KC.currencyFor(country); } accForm(null, o); };
   sh.addEventListener('click', (e) => {
-    const a = e.target.closest('[data-add]'); if (a) { read(); const k = a.dataset.add; W[k].push(k === 'owners' ? { role: 'Partner', amount: '', stake: '' } : k === 'loans' ? { name: '', amount: '', rate: '', months: '' } : { name: '', amount: '' }); show(); const r = $$('[data-list="' + k + '"] .wz-r[data-i]', sh).pop(); if (r) $('input', r).focus(); return; }
+    const n = e.target.closest('[data-newacc]'); if (n) { newAcc(n.dataset.newacc, n.dataset.country || ''); return; }
+    const ed = e.target.closest('[data-accedit]'); if (ed) { read(); accForm(ed.dataset.accedit, { done: () => show() }); return; }
+    const a = e.target.closest('[data-add]'); if (a) { read(); const k = a.dataset.add; W[k].push(k === 'owners' ? { role: 'Partner', amount: '', cur: base, rate: '', acc: '', stake: '' } : { name: '', amount: '', rate: '', months: '' }); show(); const r = $$('[data-list="' + k + '"] .wz-r[data-i]', sh).pop(); if (r) $('input', r).focus(); return; }
     const d = e.target.closest('[data-del]'); if (d && !d.disabled) { read(); const k = d.closest('[data-list]').dataset.list; W[k].splice(+d.dataset.del, 1); show(); return; }
     if (e.target.id === 'wzUse') { e.preventDefault(); W.stock = stockNow || ''; W.equipment = equipNow || ''; show(); }
   });
-  sh.addEventListener('input', (e) => { if (STEPS[W.step][0] === 'owners' && e.target.dataset.f === 'stake') { read(); const st = W.owners.reduce((a, r) => a + num(r.stake), 0); const box = $('.wz-stake', sh); box.className = 'wz-stake ' + (st > 100.001 ? 'bad' : st < 99.999 ? 'warn' : 'ok'); box.innerHTML = '<span>Total stake</span><b>' + Math.round(st * 100) / 100 + '%</b><span>' + (st > 100.001 ? 'more than 100%' : st < 99.999 ? Math.round((100 - st) * 100) / 100 + '% unallocated' : 'fully allocated') + '</span>'; } });
+  sh.addEventListener('input', (e) => {
+    if (e.target.dataset.acc !== undefined || e.target.dataset.rate !== undefined) { read(); liveEq(); }
+    if (STEPS[W.step][0] === 'owners' && e.target.dataset.f === 'stake') { read(); const st = W.owners.reduce((a, r) => a + num(r.stake), 0); const box = $('.wz-stake', sh); box.className = 'wz-stake ' + (st > 100.001 ? 'bad' : st < 99.999 ? 'warn' : 'ok'); box.innerHTML = '<span>Total stake</span><b>' + Math.round(st * 100) / 100 + '%</b><span>' + (st > 100.001 ? 'more than 100%' : st < 99.999 ? Math.round((100 - st) * 100) / 100 + '% unallocated' : 'fully allocated') + '</span>'; }
+  });
+  sh.addEventListener('change', (e) => { if (e.target.dataset.f === 'cur' || e.target.dataset.f === 'acc') { read(); show(); } });
   $('#wzBack', sh).onclick = () => { read(); if (!W.step) return closeSheet(); W.step--; show(); };
-  $('#wzNext', sh).onclick = async () => { read(); const bad = check(); if (bad) return toast(bad, true); if (W.step < STEPS.length - 1) { W.step++; show(); return; } await saveOpening(W, oldLoans, totals()); };
+  $('#wzNext', sh).onclick = async () => { read(); const bad = check(); if (bad) return toast(bad, true); if (W.step < STEPS.length - 1) { W.step++; show(); return; } await saveOpening(W, oldLoans, { rateOf, ownerCur, ownerHome, ownerAcc, moneyRows, usedCurs }); };
   show();
 }
-async function saveOpening(W, oldLoans, t) {
-  const now = new Date().toISOString(); const date = W.date || todayStr(); const me = { by: K.me.name || '', byId: K.me.id || '' };
-  const clean = (rows) => rows.filter((r) => String(r.name || '').trim() || num(r.amount)).map((r) => ({ name: String(r.name || '').trim(), amount: Math.max(0, Math.round(num(r.amount))) }));
+async function saveOpening(W, oldLoans, h) {
+  const now = new Date().toISOString(); const date = W.date || todayStr(); const me = { by: K.me.name || '', byId: K.me.id || '' }; const base = baseCode();
+  const rows = h.moneyRows().map((r) => ({ id: r.id, amount: Math.max(0, Math.round(num(r.amount) * 100) / 100) })).filter((r) => r.amount);
+  const rates = {}; h.usedCurs().concat(rows.map((r) => (accGet(r.id) || {}).currency)).forEach((c) => { if (c && c !== base) rates[c] = h.rateOf(c); });
   const doc = Object.assign(byId('capital', 'opening') || { createdAt: now }, { id: 'opening', type: 'opening', mode: W.mode, date, by: me.by,
-    cash: Math.max(0, Math.round(W.mode === 'new' ? t.money : num(W.cash))), banks: W.mode === 'new' ? [] : clean(W.banks), wallets: W.mode === 'new' ? [] : clean(W.wallets),
+    accounts: rows, rates, cash: 0, banks: [], wallets: [],
     stock: W.mode === 'new' ? 0 : Math.max(0, Math.round(num(W.stock))), equipment: W.mode === 'new' ? 0 : Math.max(0, Math.round(num(W.equipment))) });
   if (!(await capSave('capital', doc))) return;
+  // accounts added for the start: money goes through them from the starting date
+  for (const r of rows) { const a = byId('accounts', r.id); if (a && a.since && a.since > date) await save('accounts', Object.assign({}, a, { since: date })); }
   // owners: stakes going down first, so the total never passes 100% on the way
   const plan = W.owners.map((r) => ({ r, f: r.id ? byId('funders', r.id) : null })).sort((a, b) => (num(a.r.stake) - num((a.f || {}).stakePct)) - (num(b.r.stake) - num((b.f || {}).stakePct)));
   for (const { r, f } of plan) {
     const fu = Object.assign(f ? Object.assign({}, f) : { id: uid('fu_'), kind: 'equity', createdAt: now }, { name: f ? f.name : String(r.name).trim(), role: r.role || 'Owner', stakePct: Math.round(num(r.stake) * 100) / 100 });
     if (!(await capSave('funders', fu))) return;
-    const eid = 'opi_' + fu.id; const amt = Math.max(0, Math.round(num(r.amount)));
-    if (amt > 0) { if (!(await capSave('capital', Object.assign(byId('capital', eid) || Object.assign({ at: now }, me), { id: eid, type: 'injection', opening: true, date, funderId: fu.id, amount: amt, method: '', note: 'Starting capital' })))) return; }
-    else if (byId('capital', eid)) await remove('capital', eid);
+    const eid = 'opi_' + fu.id; const own = Math.max(0, Math.round(num(r.amount) * 100) / 100); const c = h.ownerCur(r);
+    if (own > 0) {
+      const e = { id: eid, type: 'injection', opening: true, date, funderId: fu.id, amount: Math.round(h.ownerHome(r)), method: '', note: 'Starting capital', currency: '', fAmount: '', fxRate: '', accountId: W.mode === 'new' ? h.ownerAcc(r).id : '' };
+      if (c !== base) Object.assign(e, { currency: c, fAmount: own, fxRate: num(r.rate) || h.rateOf(c) });
+      if (!(await capSave('capital', Object.assign(byId('capital', eid) || Object.assign({ at: now }, me), e)))) return;
+    } else if (byId('capital', eid)) await remove('capital', eid);
   }
   for (const r of W.loans) {
     const nm = String(r.name).trim(); let f = lenders().find((x) => x.name.toLowerCase() === nm.toLowerCase());

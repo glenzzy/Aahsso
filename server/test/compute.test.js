@@ -756,3 +756,105 @@ test('units: a bag whose size the buyer typed on the item converts to its stock 
   assert.equal(KC.uomFactor('bag', 'kg', {}, { unit: 'kg' }), 50, 'default bag in Settings');
   assert.equal(KC.uomFactor('g', 'kg', {}, p), 0.001);
 });
+
+/* ---------- several currencies: accounts, rates by date, money moved, net worth ---------- */
+function importer() {
+  const raw = {
+    settings: { currency: 'XAF', fxRate: 620, fxRates: { USD: 620 }, fxHist: { USD: [['0000-01-01', 600], ['2026-12-01', 620]] }, defaultMarkup: 100, minMarkup: 50, roundTo: 50 },
+    accounts: [{ id: 'us', name: 'US bank', kind: 'bank', country: 'US', currency: 'USD', since: '2026-10-01' }],
+    products: [{ id: 'lap', name: 'Laptop', category: 'Electronics' }], shipments: [],
+    lots: [{ id: 'l1', productId: 'lap', qty: 20, unitCost: 250, currency: 'USD', purchaseDate: '2026-10-05', inWarehouse: true }],
+    bills: [{ id: 'b1', supplierId: '', amount: 5000, currency: 'USD', date: '2026-10-05', payments: [{ id: 'bp1', date: '2026-10-05', method: 'Zelle / US bank', amount: 5000 }] }],
+    expenses: [
+      { id: 'e1', date: '2026-12-12', category: 'Warehouse rent', amount: 62000, currency: 'USD', fAmount: 100, fxRate: 620, accountId: 'us' },
+      { id: 'e2', date: '2026-12-15', category: 'MoMo / bank fees', amount: 5000, accountId: 'bank', moveId: 'm1' },
+    ],
+    moves: [{ id: 'm1', date: '2026-12-15', fromId: 'bank', toId: 'us', sent: 1240000, received: 2000, fee: 5000 }],
+    capital: [
+      { id: 'opening', type: 'opening', date: '2026-10-01', rates: { USD: 600 }, accounts: [{ id: 'us', amount: 10500 }, { id: 'bank', amount: 1500000 }], stock: 0, equipment: 0 },
+      { id: 'opi_o1', type: 'injection', opening: true, date: '2026-10-01', funderId: 'o1', amount: 6000000, currency: 'USD', fAmount: 10000, fxRate: 600 },
+    ],
+    funders: [{ id: 'o1', name: 'Owner', kind: 'equity', stakePct: 100 }], loans: [], adjustments: [], sales: [],
+  };
+  let C = KC.computeAll(raw);
+  raw.sales.push({ id: 's1', no: 'S1', date: '2026-12-05', lines: [{ productId: 'lap', qty: 20, unitPrice: 300000, alloc: KC.allocate(C, raw.lots, 'lap', 20), returns: [] }], payments: [{ id: 'p1', date: '2026-12-05', amount: 6000000, method: 'Bank transfer' }] });
+  C = KC.computeAll(raw);
+  return { raw, C };
+}
+test('money: a purchase keeps the rate of its day, not today\'s', () => {
+  const { C } = importer();
+  assert.equal(C.lotX.l1.fx, 600); // bought on 5 Oct at 600, the dollar is 620 today
+  assert.equal(KC.rateOf(importer().raw.settings, 'USD', null, '2026-12-20'), 620);
+  assert.equal(KC.rateOf(importer().raw.settings, 'USD'), 620);
+});
+test('money: each account keeps its own currency; dollars are worth more when the dollar rises', () => {
+  const { raw } = importer();
+  const ab = KC.accountBalances(raw, raw.settings);
+  const us = ab.rows.find((r) => r.id === 'us'), bank = ab.rows.find((r) => r.id === 'bank');
+  assert.equal(us.bal, 7400); // 10,500 − 5,000 (supplier) − 100 (storage) + 2,000 (sent from Douala)
+  assert.equal(us.book, 4478000); // 6,300,000 − 3,000,000 − 62,000 + 1,240,000
+  assert.equal(us.value, 4588000); // 7,400 × 620
+  assert.equal(us.fx, 110000);
+  assert.equal(bank.bal, 6255000); // 1,500,000 + 6,000,000 − 1,240,000 − 5,000
+  // the cash flow keeps its old figures (home values) and adds the rate effect separately
+  const pos = KC.cashPosition(raw, raw.settings);
+  assert.equal(Math.round(pos.accounts['US bank']), 4478000);
+  assert.equal(Math.round(pos.value), 4588000 + 6255000);
+});
+test('money: net worth adds up — start + profit + exchange rates + owners', () => {
+  const { raw, C } = importer();
+  const profit = 6000000 - 3000000 - 62000 - 5000; // sales − cost of goods − expenses (the transfer fee included)
+  const nw = KC.netWorth(raw, raw.settings, C, { today: '2026-12-20', profit });
+  assert.equal(Math.round(nw.net), 10843000);
+  assert.equal(Math.round(nw.start), 7800000); // 10,500 $ at 600 + 1,500,000 F
+  assert.equal(Math.round(nw.exchange.total), 110000);
+  assert.equal(nw.owners, 0);
+  assert.equal(Math.round(nw.other), 0);
+  assert.deepEqual(nw.cash, { XAF: 6255000, USD: 7400 });
+  // at another rate, only the dollars move
+  const at600 = KC.netWorth(raw, raw.settings, C, { today: '2026-12-20', profit, rates: { USD: 600 } });
+  assert.equal(Math.round(at600.net), 10843000 - 7400 * 20);
+});
+test('money: a dollar bill paid in francs — the gap is an exchange gain or loss, not a cost', () => {
+  const { raw, C } = importer();
+  raw.bills.push({ id: 'b2', amount: 1000, currency: 'USD', fxRate: 600, date: '2026-12-16', payments: [{ id: 'bp2', date: '2026-12-16', method: 'Cash', accountId: 'bank', amount: 1000, paid: 615000 }] });
+  const ML = KC.moneyLedger(raw, raw.settings);
+  const line = ML.lines.find((x) => x.pay === 'bp2');
+  assert.equal(line.amount, 615000); assert.equal(line.camt, 615000); assert.equal(line.accId, 'bank');
+  assert.equal(ML.realized.length, 1); assert.equal(ML.realized[0].amount, -15000);
+  const nw = KC.netWorth(raw, raw.settings, C, { today: '2026-12-20', profit: 0 });
+  assert.equal(Math.round(nw.exchange.realized), -15000);
+});
+test('money: moving money between accounts is neither income nor a cost', () => {
+  const { raw } = importer();
+  const cf = KC.cashFlow(raw, raw.settings, { from: '2026-12-01', to: '2026-12-31', by: 'month' });
+  assert.equal(cf.totals.mv, 0); // 1,240,000 out of Douala, the same value into the US bank
+  assert.equal(cf.sections.find((s) => s.key === 'in').rows.some((r) => r.key.startsWith('move')), false);
+  assert.ok(cf.foreign);
+  // December: the dollar went from 600 to 620 on the 1st — dollars held all month gain 20 F each
+  const us = KC.cashFlow(raw, raw.settings, { from: '2026-12-01', to: '2026-12-31', by: 'month', account: 'US bank' });
+  assert.equal(Math.round(us.totals.fx), 110000); // 5,500 $ held on 1 December, bought at 600, now 620
+});
+test('money: rates by date, accounts and moves are checked', () => {
+  const S = { fxRates: { USD: 600 } };
+  const h = KC.fxHistWith(S, { USD: 620 }, '2026-12-01');
+  assert.deepEqual(h.USD, [['0000-01-01', 600], ['2026-12-01', 620]]);
+  assert.deepEqual(KC.fxHistWith({ fxRates: { USD: 600 } }, { USD: 600 }, '2026-12-01'), {}); // nothing changed
+  assert.equal(KC.histRate({ fxHist: h }, 'USD', '2026-11-30'), 600);
+  assert.equal(KC.accountCheck({ id: 'a1', name: 'cash', kind: 'cash', currency: 'XAF' }, [], {}), 'You already have an account called cash');
+  assert.equal(KC.accountCheck({ id: 'a1', name: 'US bank', kind: 'bank', currency: 'USD', country: 'US' }, [{ id: 'a2', name: 'US Bank' }], {}), 'You already have an account called US bank');
+  assert.equal(KC.accountCheck({ id: 'a1', name: 'Wallet', kind: 'mobile', currency: 'XAF', country: 'CM', phone: '12345' }, [], {}), 'Check the phone number of Wallet');
+  assert.equal(KC.normPhone('6 77 00 00 00', 'CM'), '+237677000000');
+  assert.equal(KC.normPhone('(713) 555-0100', 'US'), '+17135550100');
+  const list = KC.moneyAccounts({ accounts: [{ id: 'us', name: 'US bank', kind: 'bank', currency: 'USD' }] }, { currency: 'XAF' });
+  assert.equal(KC.moveCheck({ date: '2026-12-01', fromId: 'cash', toId: 'us', sent: 600000 }, list), 'Enter the amount that arrived in US bank');
+  assert.equal(KC.moveCheck({ date: '2026-12-01', fromId: 'cash', toId: 'cash', sent: 1 }, list), 'Choose two different accounts');
+  assert.equal(KC.moveCheck({ date: '2026-12-01', fromId: 'cash', toId: 'us', sent: 600000, received: 1000 }, list), '');
+});
+test('money: one-currency businesses are unchanged — older starting capital and payment methods', () => {
+  const raw = { settings: {}, capital: [{ id: 'opening', type: 'opening', date: '2026-01-01', cash: 100000, banks: [{ name: 'UBA', amount: 50000 }], wallets: [{ name: 'MTN MoMo 677', amount: 20000 }] }],
+    sales: [{ id: 's', payments: [{ date: '2026-01-02', amount: 5000, method: 'Orange Money' }] }], expenses: [{ id: 'e', date: '2026-01-03', amount: 3000, method: 'Bank transfer' }] };
+  const pos = KC.cashPosition(raw, raw.settings);
+  assert.deepEqual(pos.accounts, { Cash: 100000, 'MTN MoMo': 20000, 'Orange Money': 5000, Bank: 47000 });
+  assert.equal(KC.openingTotals(raw.capital[0], raw).money, 170000);
+});

@@ -34,7 +34,7 @@ const PORT = process.env.PORT || 8080;
 const SECRET = process.env.JWT_SECRET;
 if (!SECRET || SECRET.length < 16) { console.error('Set JWT_SECRET (16+ chars) in .env'); process.exit(1); }
 
-const COLLECTIONS = ['settings', 'products', 'lots', 'shipments', 'customers', 'sales', 'adjustments', 'expenses', 'locations', 'transfers', 'handovers', 'suppliers', 'bills', 'reminders', 'audits', 'assets', 'funders', 'loans', 'capital', 'orders', 'promos', 'staff', 'attendance', 'rota', 'leaves', 'payroll', 'tills', 'losses', 'claims', 'menu', 'areas', 'tables', 'tabs', 'rorders', 'reservations'];
+const COLLECTIONS = ['settings', 'products', 'lots', 'shipments', 'customers', 'sales', 'adjustments', 'expenses', 'locations', 'transfers', 'handovers', 'suppliers', 'bills', 'reminders', 'audits', 'assets', 'funders', 'loans', 'capital', 'orders', 'promos', 'staff', 'attendance', 'rota', 'leaves', 'payroll', 'tills', 'losses', 'claims', 'menu', 'areas', 'tables', 'tabs', 'rorders', 'reservations', 'accounts', 'moves'];
 // Which permissions allow writing each collection (any one of them). Permission model lives in compute.js.
 const WRITE_PERMS = {
   settings: ['settings'], products: ['stockEdit', 'purchases'], lots: ['purchases', 'containers'], shipments: ['containers'],
@@ -50,8 +50,10 @@ const WRITE_PERMS = {
   attendance: null, leaves: null, // everyone clocks in and asks for leave for themselves (checked below)
   // Bar & Resto
   menu: ['menu'], areas: ['tables'], tables: ['tables', 'serve', 'bills'], tabs: ['serve', 'bills'], rorders: ['serve', 'bills', 'kds'], reservations: ['reservations'],
+  // money: where it is kept (banks, tills, wallets — at home or abroad) and money moved between them
+  accounts: ['settings', 'capital'], moves: ['capital', 'handover'],
 };
-const DELETE_PERMS = { rota: ['hr'], menu: ['menu'], areas: ['tables'], tables: ['tables'], reservations: ['reservations'], products: ['stockEdit'], lots: ['purchases'], shipments: ['containers'], adjustments: ['stockEdit'], expenses: ['expenses'], customers: ['customers'], bills: ['suppliers'], suppliers: ['suppliers'], assets: ['assets'], funders: ['capital'], loans: ['capital'], capital: ['capital'], orders: ['cancel'], promos: ['stockEdit'], staff: ['hr'], attendance: ['hr'], leaves: ['hr'], payroll: ['payroll'] };
+const DELETE_PERMS = { accounts: ['settings', 'capital'], moves: ['capital', 'handover'], rota: ['hr'], menu: ['menu'], areas: ['tables'], tables: ['tables'], reservations: ['reservations'], products: ['stockEdit'], lots: ['purchases'], shipments: ['containers'], adjustments: ['stockEdit'], expenses: ['expenses'], customers: ['customers'], bills: ['suppliers'], suppliers: ['suppliers'], assets: ['assets'], funders: ['capital'], loans: ['capital'], capital: ['capital'], orders: ['cancel'], promos: ['stockEdit'], staff: ['hr'], attendance: ['hr'], leaves: ['hr'], payroll: ['payroll'] };
 const grp = (n) => String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ','); // 25,000
 const perms = (u) => {
   const f = u.features || {};
@@ -471,6 +473,7 @@ async function docsFor(u, col, rows, ctx) {
   if (col === 'orders' && !P.sell && !P.payments) docs = [];
   if (col === 'assets' && !P.assets) docs = [];
   if ((col === 'funders' || col === 'loans' || col === 'capital') && !P.capital) docs = []; // owners' money and loans: only for people allowed
+  if (col === 'moves' && !P.capital && !P.handover && !P.reports) docs = []; // money moved between accounts: for people who handle the money
   if (KC.HIDDEN_WHEN_OFF.includes(col) && !KC.anyOn(u.features, KC.COLLECTION_FEATURE[col])) docs = []; // not in the plan
   const me = KC.staffIdOf(u.id);
   if (col === 'staff') docs = docs.map((d) => {
@@ -746,6 +749,7 @@ app.put('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, res) 
   delete body.id; if (col !== 'sales') delete body.approval;
 
   let result;
+  const also = []; // other collections this write changed (to refresh the other phones)
   try { result = await tx(async (c) => {
     // Serialize stock-affecting writes per tenant so two cashiers can't sell the same last item.
     if (['sales', 'adjustments', 'lots', 'shipments', 'transfers'].includes(col)) await c.query('SELECT pg_advisory_xact_lock(hashtext($1))', [u.tenant_id]);
@@ -865,6 +869,29 @@ app.put('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, res) 
       const bad = KC.capitalCheck(col, Object.assign({}, body, { id }), o); if (bad) return { status: 400, error: bad };
       if (col === 'capital' && body.type !== 'opening') { if (!prev) { body.byId = u.id; body.by = u.name; } else { body.byId = prev.data.byId; body.by = prev.data.by; } }
     }
+    if (col === 'accounts' || col === 'moves') { // money accounts: unique names, a currency that never changes once used; moves between two real accounts
+      const S1 = await tenantSettings(c, u.tenant_id);
+      const r = await c.query("SELECT id, data FROM documents WHERE tenant_id=$1 AND collection='accounts'", [u.tenant_id]);
+      const saved = r.rows.map((x) => Object.assign({}, x.data, { id: x.id }));
+      if (col === 'accounts') {
+        const bad = KC.accountCheck(Object.assign({}, body, { id }), saved, S1); if (bad) return { status: 400, error: bad };
+        if (prev && prev.data.currency && body.currency && prev.data.currency !== body.currency && !KC.BUILTIN_IDS.includes(id)) return { status: 400, error: 'The currency of an account cannot change once it is saved. Add a new account instead.' };
+        if (body.phone) body.phone = KC.normPhone(body.phone, body.country) || body.phone;
+      } else {
+        const bad = KC.moveCheck(body, KC.moneyAccounts({ accounts: saved }, S1)); if (bad) return { status: 400, error: bad };
+        if (!prev) { body.byId = u.id; body.by = u.name; } else { body.byId = prev.data.byId; body.by = prev.data.by; }
+        // the charges of a transfer are a cost: kept as an expense paid from the account the money left
+        const eid = 'e_mv_' + id; const fee = body.deleted ? 0 : Math.max(0, Number(body.fee) || 0);
+        if (fee > 0) {
+          const accs = KC.moneyAccounts({ accounts: saved }, S1); const from = accs.find((a) => a.id === body.fromId) || {}; const base = S1.currency || 'XAF';
+          const fx = from.currency && from.currency !== base ? (Number(body.rate) || KC.rateOf(S1, from.currency, null, body.date)) : 1;
+          const exp = { date: body.date, category: 'MoMo / bank fees', amount: Math.round(fee * fx), method: KC.methodOfAccount(from), accountId: body.fromId, description: 'Charges · to ' + ((accs.find((a) => a.id === body.toId) || {}).name || ''), moveId: id, stage: 'general', locationId: u.location_id || 'main', by: u.name, byId: u.id };
+          if (from.currency && from.currency !== base) Object.assign(exp, { currency: from.currency, fAmount: fee, fxRate: fx });
+          await c.query(`INSERT INTO documents(tenant_id,collection,id,data,updated_by,updated_at) VALUES ($1,'expenses',$2,$3,$4,now()) ON CONFLICT (tenant_id,collection,id) DO UPDATE SET data=EXCLUDED.data, updated_by=EXCLUDED.updated_by, updated_at=now()`, [u.tenant_id, eid, JSON.stringify(exp), u.id]);
+        } else await c.query("DELETE FROM documents WHERE tenant_id=$1 AND collection='expenses' AND id=$2", [u.tenant_id, eid]);
+        also.push('expenses');
+      }
+    }
     if (col === 'assets') {
       const bad = KC.assetCheck(body); if (bad) return { status: 400, error: bad };
       if (KC.assetGone(body) && body.disposal && body.disposal.date) body.disposal.bookValue = Math.round(KC.assetBookOn(body, Object.assign({}, KC.DEFAULT_SETTINGS, ((await c.query("SELECT data FROM documents WHERE tenant_id=$1 AND collection='settings' AND id='main'", [u.tenant_id])).rows[0] || {}).data || {}), body.disposal.date));
@@ -967,7 +994,7 @@ app.put('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, res) 
     return { ok: true };
   }); } catch (e) { if (e.code === '23505' && col === 'settings') return err(res, 409, 'This shop address was just taken by another shop. Choose another.'); throw e; }
   if (result.error) return err(res, result.status, result.error, result.code === 'approval_required' ? { code: result.code, details: result.details } : result.details ? { details: result.details } : result.code ? { code: result.code, limit: result.limit } : undefined);
-  broadcast(u.tenant_id, col, id);
+  broadcast(u.tenant_id, col, id); also.forEach((c2) => broadcast(u.tenant_id, c2));
   res.json({ ok: true });
 }));
 
@@ -977,6 +1004,7 @@ app.delete('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, re
   if (!anyU(u, DELETE_PERMS[col])) return err(res, 403, 'You do not have permission to delete ' + col);
   if (col === 'sales') return err(res, 400, 'Sales are never deleted — cancel them instead');
   if (col === 'settings') return err(res, 400, 'Settings cannot be deleted');
+  if (col === 'accounts' && KC.BUILTIN_IDS.includes(id)) return err(res, 400, 'This account comes with Aahsso — hide it instead');
   { const g = await tx((c) => clockGate(c, u)); if (g) return err(res, 403, g); }
   const r = await tx(async (c) => {
     if (col === 'lots' || col === 'products') {
@@ -985,11 +1013,12 @@ app.delete('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, re
       if (used) return { status: 409, error: 'This record has sales and cannot be deleted' };
     }
     const prev = (await c.query('DELETE FROM documents WHERE tenant_id=$1 AND collection=$2 AND id=$3 RETURNING data', [u.tenant_id, col, id])).rows[0];
+    if (col === 'moves') await c.query("DELETE FROM documents WHERE tenant_id=$1 AND collection='expenses' AND id=$2", [u.tenant_id, 'e_mv_' + id]);
     if (prev) await c.query("INSERT INTO audit_log(tenant_id,user_id,user_name,location_id,action,collection,doc_id,before) VALUES ($1,$2,$3,$4,'delete',$5,$6,$7)", [u.tenant_id, u.id, u.name, u.location_id || 'main', col, id, JSON.stringify(prev.data)]);
     return { ok: true };
   });
   if (r.error) return err(res, r.status, r.error);
-  broadcast(u.tenant_id, col, id);
+  broadcast(u.tenant_id, col, id); if (col === 'moves') broadcast(u.tenant_id, 'expenses');
   res.json({ ok: true });
 }));
 

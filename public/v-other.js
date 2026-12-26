@@ -200,7 +200,7 @@ function dayCloseText(c) {
     (seeCost() ? '\nGross profit: ' + F(c.st.profit) + '\n*Profit after expenses: ' + F(c.profitLeft) + '*' : '');
 }
 // quick-add row: what was typed survives a background refresh (K.ui.eodQuick)
-const eodQ = () => (K.ui.eodQuick = K.ui.eodQuick || { category: KC.EXPENSE_CATS[0], amount: '', method: 'Cash', description: '', stage: 'general', shipmentId: '' });
+const eodQ = () => (K.ui.eodQuick = K.ui.eodQuick || { category: KC.EXPENSE_CATS[0], amount: '', accountId: 'cash', description: '', stage: 'general', shipmentId: '' });
 /** Steps grouped by phase (Day-to-day last), as a <select>. */
 function stageSel(id, val, attrs) {
   const groups = KC.EXPENSE_PHASES.map((ph) => [ph, KC.EXPENSE_STAGES.filter((x) => x[2] === ph)]);
@@ -219,14 +219,15 @@ function eodQuickForm() {
     '<label class="f qa-cat"><span class="lbl">What for</span>' + sel('qCat', KC.EXPENSE_CATS, q.category, 'id="qCat"') + '</label>' +
     (isStore() ? '' : '<label class="f qa-st"><span class="lbl">Phase</span>' + stageSel('qStage', q.stage) + '</label>') +
     (withShip ? '<label class="f qa-sh"><span class="lbl">Shipment</span>' + sel('qShip', shipOpts(q.stage, q.shipmentId), q.shipmentId, 'id="qShip"') + '</label>' : '') +
-    '<label class="f qa-amt"><span class="lbl">Amount</span><div class="in-unit"><input class="inp" id="qAmt" inputmode="numeric" value="' + esc(q.amount) + '" placeholder="0" autocomplete="off"><span>' + esc(baseSym()) + '</span></div></label>' +
-    '<label class="f qa-pay"><span class="lbl">Paid by</span>' + sel('qMethod', KC.PAY_METHODS, q.method, 'id="qMethod"') + '</label>' +
+    '<label class="f qa-amt"><span class="lbl">Amount</span><div class="in-unit"><input class="inp" id="qAmt" inputmode="decimal" value="' + esc(q.amount) + '" placeholder="0" autocomplete="off"><span id="qCur">' + esc(curShortName((accGet(q.accountId) || accGet('cash')).currency)) + '</span></div></label>' +
+    '<label class="f qa-pay"><span class="lbl">Paid from</span><select class="inp" id="qAcc">' + accOpts((accGet(q.accountId) || accGet('cash')).id) + '</select></label>' +
     '<label class="f grow qa-desc"><span class="lbl">Details <span class="hint">(optional)</span></span><input class="inp" id="qDesc" value="' + esc(q.description) + '" placeholder="e.g. lunch for staff" autocomplete="off"></label>' +
     '<button type="button" class="btn pri qa-go" data-a="eodAdd">' + ic('plus') + 'Add</button></div>';
 }
 ['input', 'change'].forEach((t) => document.addEventListener(t, (e) => {
-  const m = { qCat: 'category', qAmt: 'amount', qMethod: 'method', qDesc: 'description', qStage: 'stage', qShip: 'shipmentId' }[e.target.id]; if (!m) return;
+  const m = { qCat: 'category', qAmt: 'amount', qAcc: 'accountId', qDesc: 'description', qStage: 'stage', qShip: 'shipmentId' }[e.target.id]; if (!m) return;
   eodQ()[m] = e.target.value;
+  if (m === 'accountId') { const c = $('#qCur'); const a = accGet(e.target.value); if (c && a) c.textContent = curShortName(a.currency); }
   if (m === 'stage' && t === 'change') { // show / hide the shipment box, keep what was typed
     const q = eodQ(); if (!stageNeedsShip(q.stage)) q.shipmentId = ''; else { const at = K.raw.shipments.find((x) => x.status === q.stage); if (at) q.shipmentId = at.id; } // the shipment at that step, if there is one
     const box = $('#eodQuick'); if (box) { box.outerHTML = eodQuickForm(); const st = $('#qStage'); if (st) st.focus(); }
@@ -234,12 +235,15 @@ function eodQuickForm() {
 }));
 document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && ['qAmt', 'qDesc'].includes(e.target.id)) { e.preventDefault(); A.eodAdd(); } });
 A.eodAdd = async () => {
-  const q = eodQ(); const amount = num(q.amount); const d = K.ui.eodDate || todayStr();
+  const q = eodQ(); const amount = Math.round(num(q.amount) * 100) / 100; const d = K.ui.eodDate || todayStr();
   if (!(amount > 0)) { const a = $('#qAmt'); if (a) a.focus(); return toast('Type the amount', true); }
   const st = KC.expenseStage({ stage: q.stage });
-  if (await save('expenses', { id: uid('e_'), date: d, category: q.category, amount, method: q.method, description: (q.description || '').trim(), stage: st[0], shipmentId: stageNeedsShip(st[0]) ? q.shipmentId || '' : '', locationId: K.loc, by: K.me.name || '', byId: K.me.id || '' })) {
-    K.ui.eodQuick = { category: q.category, amount: '', method: q.method, description: '', stage: q.stage, shipmentId: q.shipmentId };
-    render(true); const a = $('#qAmt'); if (a) a.focus(); toast(q.category + ' · ' + F(amount) + ' · ' + (st[0] === 'general' ? 'day-to-day' : st[2] + ' · ' + st[1]));
+  const pay = fxRead({ accountId: q.accountId || 'cash', amount, fxRate: '' }); if (pay.currency) delete pay.fxRate; if (!pay.currency) { delete pay.currency; delete pay.fAmount; delete pay.fxRate; }
+  if (pay.currency) pay.fxRate = rateNow(pay.currency, d);
+  if (pay.currency) pay.amount = Math.round(amount * pay.fxRate);
+  if (await save('expenses', Object.assign({ id: uid('e_'), date: d, category: q.category, description: (q.description || '').trim(), stage: st[0], shipmentId: stageNeedsShip(st[0]) ? q.shipmentId || '' : '', locationId: K.loc, by: K.me.name || '', byId: K.me.id || '' }, pay))) {
+    K.ui.eodQuick = { category: q.category, amount: '', accountId: q.accountId, description: '', stage: q.stage, shipmentId: q.shipmentId };
+    render(true); const a = $('#qAmt'); if (a) a.focus(); toast(q.category + ' · ' + (pay.currency ? money(amount, pay.currency) + ' = ' : '') + F(pay.amount) + ' · ' + (st[0] === 'general' ? 'day-to-day' : st[2] + ' · ' + st[1]));
   }
 };
 CH.eodDate = (el) => { K.ui.eodDate = el.value; render(true); };
@@ -283,9 +287,12 @@ A.expXlsx = (el) => {
 };
 A.expEdit = (el) => {
   const id = el.dataset.id; const e = id ? byId('expenses', id) : { date: el.dataset.d || todayStr(), method: 'Cash', category: KC.EXPENSE_CATS[0] };
-  const sh = openSheet({ title: id ? 'Edit expense' : 'Add expense', body: '<div class="col"><div class="grid2">' + field('Date', inp('date', e.date, 'type="date"')) + field('Amount (' + baseSym() + ')', inp('amount', e.amount, 'inputmode="numeric"')) + field('Category', sel('category', KC.EXPENSE_CATS, e.category)) + field('Paid by', sel('method', KC.PAY_METHODS, e.method)) + (isStore() ? '<input type="hidden" name="stage" id="eStage" value="general">' : field('Phase', stageSel('eStage', KC.expenseStage(e)[0], 'name="stage"'))) + '<div id="eShipBox" class="' + (stageNeedsShip(KC.expenseStage(e)[0]) && K.raw.shipments.length ? '' : 'hide') + '">' + field('Shipment', sel('shipmentId', shipOpts(KC.expenseStage(e)[0], e.shipmentId), e.shipmentId || '')) + '</div></div>' + field('Description', inp('description', e.description)) + (K.raw.assets.length ? field('For asset (optional)', sel('assetId', [['', '—']].concat(K.raw.assets.filter((a) => !KC.assetGone(a) || a.id === e.assetId).map((a) => [a.id, a.name + (a.tag ? ' · ' + a.tag : '')])), e.assetId || '')) : '') + '</div>', foot: (id ? '<button class="btn danger" id="eDel">' + ic('trash') + '</button>' : '') + '<button class="btn grow" data-a="sheetClose">Cancel</button><button class="btn pri grow" id="eSave">Save</button>' });
+  const acc0 = e.accountId || (id ? accFor(e.method, e.currency, e.date).id : (accChoices().find((a) => a.id === K.ui.expAcc) || {}).id || 'cash');
+  if (e.moveId) return toast('These are the charges of money moved between accounts — change them on the move (Financials → Accounts)', true);
+  const sh = openSheet({ title: id ? 'Edit expense' : 'Add expense', body: '<div class="col"><div class="grid2">' + field('Date', inp('date', e.date, 'type="date"')) + field('Category', sel('category', KC.EXPENSE_CATS, e.category)) + '</div>' + fxFields(acc0, e.currency && e.currency !== baseCode() ? e.fAmount : e.amount, e.fxRate, { date: e.date }) + '<div class="grid2">' + (isStore() ? '<input type="hidden" name="stage" id="eStage" value="general">' : field('Phase', stageSel('eStage', KC.expenseStage(e)[0], 'name="stage"'))) + '<div id="eShipBox" class="' + (stageNeedsShip(KC.expenseStage(e)[0]) && K.raw.shipments.length ? '' : 'hide') + '">' + field('Shipment', sel('shipmentId', shipOpts(KC.expenseStage(e)[0], e.shipmentId), e.shipmentId || '')) + '</div></div>' + field('Description', inp('description', e.description)) + (K.raw.assets.length ? field('For asset (optional)', sel('assetId', [['', '—']].concat(K.raw.assets.filter((a) => !KC.assetGone(a) || a.id === e.assetId).map((a) => [a.id, a.name + (a.tag ? ' · ' + a.tag : '')])), e.assetId || '')) : '') + '</div>', foot: (id ? '<button class="btn danger" id="eDel">' + ic('trash') + '</button>' : '') + '<button class="btn grow" data-a="sheetClose">Cancel</button><button class="btn pri grow" id="eSave">Save</button>' });
   $('#eStage', sh).addEventListener('change', (ev) => { const show = stageNeedsShip(ev.target.value) && K.raw.shipments.length; $('#eShipBox', sh).classList.toggle('hide', !show); if (!show) $('[name=shipmentId]', sh).value = ''; });
-  $('#eSave', sh).onclick = async () => { const v = formVals(sh); v.amount = num(v.amount); if (!v.amount) return toast('Enter an amount', true); if (!stageNeedsShip(v.stage)) v.shipmentId = ''; if (await save('expenses', Object.assign({ locationId: K.loc }, id ? {} : { by: K.me.name || '', byId: K.me.id || '' }, e, v, { id: id || uid('e_') }))) { closeSheet(); scheduleRender(); } };
+  fxWire(sh);
+  $('#eSave', sh).onclick = async () => { const v = formVals(sh); if (!(num(v.amount) > 0)) return toast('Enter an amount', true); const pay = fxRead(v); delete v.accountId; delete v.fxRate; if (!stageNeedsShip(v.stage)) v.shipmentId = ''; K.ui.expAcc = pay.accountId; if (await save('expenses', Object.assign({ locationId: K.loc }, id ? {} : { by: K.me.name || '', byId: K.me.id || '' }, e, v, pay, { id: id || uid('e_') }))) { closeSheet(); scheduleRender(); } };
   if (id) $('#eDel', sh).onclick = async () => { if (await confirmBox('Delete this expense?', 'Delete', true)) { await remove('expenses', id); closeSheet(); scheduleRender(); } };
 };
 
@@ -320,7 +327,7 @@ function currencyBlock(s) {
   return '<div class="set-grid">' +
     sf('Your currency', '<select class="inp" name="baseCurrency" id="baseCur">' + KC.CURRENCIES.map((c) => '<option value="' + c[0] + '"' + (c[0] === base ? ' selected' : '') + '>' + c[0] + ' — ' + esc(c[2]) + '</option>').join('') + '</select>', 'Sales, prices, profit and reports are always in this currency.', 'span2') +
     sf('Symbol on receipts', '<input class="inp" name="currencySymbol" id="curSym" value="' + esc(baseSym()) + '" maxlength="5">', 'Prices show as <b id="curEg">25,000 ' + esc(baseSym()) + '</b>') + '</div>' +
-    (isStore() ? '' : '<div class="set-sub"><h3>Exchange rates</h3><p class="hint">For purchases made abroad ($, €…). A rate set on a container is used instead for that container.</p>' +
+    (isStore() ? '' : '<div class="set-sub"><h3>Exchange rates</h3><p class="hint">For purchases made abroad ($, €…) and money kept in other currencies. A new rate counts from today: what was bought before keeps the rate of its day. A rate set on a container is used instead for that container.</p>' +
     '<div id="fxBox">' + rates.map(([c, r]) => fxRow(c, r, base)).join('') + '</div><button type="button" class="btn sm" data-a="fxAdd">' + ic('plus', 'sm') + 'Add a currency</button></div>');
 }
 VIEWS.settings = {
@@ -511,6 +518,7 @@ A.saveSettings = async () => {
   const patch = { ...(uo.units ? { units: uo.units } : {}), currency: v.baseCurrency || 'XAF', currencySymbol: v.currencySymbol || curInfo[1], fxRates: rates, fxRate: rates.USD || num(S().fxRate) || 600, businessName: v.businessName || 'My Business', tagline: v.tagline, phone: v.phone, address: v.address, receiptFooter: v.receiptFooter, socials: Object.fromEntries(KC.SOCIALS.map(([k]) => [k, String(v['so_' + k] || '').trim().slice(0, 120)]).filter((x) => x[1])), tipsOn: !!v.tipsOn,  defaultMarkup: num(v.defaultMarkup), minMarkup: num(v.minMarkup), roundTo: num(v.roundTo), lowStock: num(v.lowStock), expiryWarnDays: num(v.expiryWarnDays), wholesaleMarkup: num(v.wholesaleMarkup), bulkQty: num(v.bulkQty), creditDays: num(v.creditDays) || 14, reminderTemplate: v.reminderTemplate, reminderEvery: num(v.reminderEvery) || 7, defaultCreditLimit: v.defaultCreditLimit === '' ? null : num(v.defaultCreditLimit),
     ...(v.clockCardOn ? { clockRequired: !!v.clockRequired, clockGeo: readClockGeo(v) } : {}),
     ...(K.info.mode === 'saas' && v.apDiscountPct !== undefined ? { approvals: { discountPct: v.apDiscountPct === '' ? null : Math.max(0, Math.min(100, num(v.apDiscountPct))), refundAbove: v.apRefundAbove === '' ? null : Math.max(0, num(v.apRefundAbove)), cancel: !!v.apCancel } } : {}), momoAccounts: mm, momoFeeTables, vendors: K.ui.storeDraft.slice(), shopAgencies: (K.ui.agDraft || []).slice(0, 30), staffRules: readStaffRules(v), shifts: readShifts(), categories: Object.keys(cats).length ? cats : KC.CATEGORIES };
+  if (patch.currency === (S().currency || 'XAF')) { const h = KC.fxHistWith(S(), patch.fxRates, todayStr()); if (Object.keys(h).length) patch.fxHist = h; } // a new rate from today: what was bought before keeps its rate
   if (await saveSettings(patch)) {
     // items that used a renamed category / subcategory follow the new name
     for (const pr of cd.items) { const m = cd.moves.find((x) => (pr.category || 'Other') === x.from && (x.sub === undefined || (pr.subcategory || '') === x.sub)); await save('products', Object.assign({}, pr, { category: m.to }, m.toSub !== undefined ? { subcategory: m.toSub } : {})); }
@@ -636,8 +644,8 @@ function expTable(list, id, opts = {}) {
       { k: 'phase', label: 'Phase', core: true, st: false, v: (e) => { const st = KC.expenseStage(e); return st[0] === 'general' ? 'Day-to-day' : st[2] === st[1] ? st[2] : st[2] + ' · ' + st[1]; }, html: (e) => { const st = KC.expenseStage(e); return '<span class="phb ph-' + st[2].toLowerCase().replace(/[^a-z]/g, '') + '">' + esc(st[0] === 'general' ? 'Day-to-day' : st[2] === st[1] ? st[2] : st[2] + ' · ' + st[1]) + '</span>'; } },
       { k: 'ship', label: 'Shipment', v: (e) => e.shipmentId ? ((byId('shipments', e.shipmentId) || {}).name || '') : '', cls: 'mut' },
       { k: 'desc', label: 'Details', core: true, v: (e) => e.description || '' },
-      { k: 'method', label: 'Paid by', core: true, v: (e) => e.method || 'Cash' },
-      { k: 'amount', label: 'Amount', core: true, money: true, cls: 'b', v: (e) => num(e.amount), total: (rows) => fmt(dtSum(rows, (e) => e.amount)) },
+      { k: 'method', label: 'Paid from', core: true, v: (e) => (e.accountId && accGet(e.accountId) ? accGet(e.accountId).name : accFor(e.method, e.currency, e.date).name) },
+      { k: 'amount', label: 'Amount', core: true, money: true, cls: 'b', v: (e) => num(e.amount), html: (e) => fmt(num(e.amount)) + (e.currency && e.currency !== baseCode() && num(e.fAmount) ? '<div class="tiny muted">' + money(num(e.fAmount), e.currency) + '</div>' : ''), total: (rows) => fmt(dtSum(rows, (e) => e.amount)) },
       { k: 'by', label: 'Recorded by', core: !!opts.plain, st: false, v: (e) => e.by || '', cls: 'mut' },
       allLocs().length > 1 ? { k: 'branch', label: 'Branch', v: (e) => locName(e.locationId || 'main'), cls: 'mut' } : null,
       K.raw.assets.length ? { k: 'asset', label: 'Asset', v: (e) => e.assetId ? assetName(e.assetId) : '', cls: 'mut' } : null,

@@ -3511,3 +3511,56 @@ table.pu-t2:has(.pu-phb)>thead th:first-child{padding-left:46px}
 
 .ck-eq{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:12.5px;background:#fff8ea;border:1px solid #f0d49a;border-radius:10px;padding:6px 8px;color:#6b4a08}
 .ck-eq .inp{width:70px;height:30px;padding:0 6px}
+
+/* ===== money in more than one currency: accounts, moves, rates, net worth ===== */
+.g-mv{background:var(--brandSoft);color:var(--brand)}
+.acc-rates{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.acc-rate{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--card);border-radius:999px;padding:6px 12px;font:inherit;font-size:12px;color:var(--ink2);cursor:pointer}
+.acc-rate b{color:var(--ink);font-weight:600}.acc-rate .i{width:13px;height:13px;stroke:var(--ink3)}.acc-rate[disabled]{cursor:default}
+.acc-kpis{grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}
+.acc-grp{margin-bottom:14px}
+.acc-gh{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin:0 2px 6px;font-size:12px}.acc-gh b{font-size:12.5px}.acc-gh span{color:var(--ink2)}
+.acc-av{background:var(--brandSoft);color:var(--brand)}.acc-av .i{stroke:var(--brand)}
+.acc-av.k-bank{background:var(--infoSoft)}.acc-av.k-bank .i{stroke:var(--info)}
+.acc-av.k-mobile{background:var(--accentSoft)}.acc-av.k-mobile .i{stroke:#8a5a12}
+.acc-big{display:flex;flex-direction:column;gap:2px;padding:14px 16px;border-radius:14px;background:var(--bg)}
+.acc-big span{font-size:9.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink3)}.acc-big b{font-size:24px;font-weight:600;letter-spacing:-.02em}.acc-big small{font-size:11px;color:var(--ink2)}
+.acc-kinds{flex-wrap:wrap}.acc-kinds button{display:inline-flex;align-items:center;gap:6px}
+.mv-note{gap:3px}.mv-note > b{font-size:15px}.mv-note span b{font-size:inherit}.mv-note:empty{display:none}
+.fx-rate .fx-eq,.fx-eq{align-self:end;padding-bottom:12px;font-size:12.5px;color:var(--ink2)}
+.fx-one-big{display:flex;align-items:center;gap:10px;font-size:15px;font-weight:500}.fx-one-big .inp{max-width:160px;font-size:18px;font-weight:600;height:46px}
+.pay-from{margin-top:2px}
+/* net worth */
+.nw-top{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:12px;margin-bottom:14px}
+.nw-hero{display:flex;flex-direction:column;gap:4px;padding:18px 20px;border-radius:16px;background:var(--ink);color:#fff}
+.nw-hero span{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:#aab6c2}.nw-hero b{font-size:30px;font-weight:600;letter-spacing:-.02em}.nw-hero small{font-size:11.5px;color:#c7d0d9}
+.nw-side{display:flex;flex-direction:column;gap:8px;justify-content:center;padding:12px 14px;border:1px solid var(--line);border-radius:16px;background:var(--card)}
+.nw-side .fin-seg{align-self:flex-start}
+.nw-what{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--ink2)}.nw-what .inp{width:110px;height:34px}
+.nw-bars{display:flex;flex-direction:column;gap:10px}
+.nw-b{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1.6fr) minmax(90px,auto);gap:12px;align-items:center}
+.nw-bl{display:flex;flex-direction:column;min-width:0}.nw-bl span{font-size:12.5px;font-weight:500}.nw-bl small{font-size:10.5px;color:var(--ink3)}
+.nw-bt{height:10px;border-radius:999px;background:var(--line2);overflow:hidden}.nw-bt i{display:block;height:100%;border-radius:999px;background:var(--brand)}
+.nw-pl .nw-bt i{background:var(--ok)}.nw-fx .nw-bt i{background:var(--info)}.nw-own .nw-bt i{background:var(--accent)}.nw-oth .nw-bt i{background:var(--ink3)}.nw-bt i.neg{background:var(--bad)}
+.nw-b>b{text-align:right}.nw-now{border-top:1px solid var(--line2);padding-top:10px}.nw-now .nw-bt i{background:var(--ink)}
+.nw-l{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(90px,auto);gap:10px;align-items:baseline;padding:7px 0;border-bottom:1px solid var(--line2);font-size:12.5px}
+.nw-l>span:first-child{display:flex;flex-direction:column;min-width:0}.nw-l small{font-size:10.5px;color:var(--ink3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.nw-l>b{text-align:right}
+.nw-cash{display:flex;flex-wrap:wrap;gap:10px 24px;margin-top:14px;padding-top:12px;border-top:1px dashed var(--line)}
+.nw-cash>b{flex-basis:100%;font-size:11px;font-weight:500;color:var(--ink3);text-transform:uppercase;letter-spacing:.05em}
+.nw-cash div{display:flex;flex-direction:column}.nw-cash div b{font-size:17px}.nw-cash small{font-size:10.5px;color:var(--ink3)}
+/* starting capital: accounts in their own currency */
+.wz-accs{display:flex;flex-direction:column;gap:6px}
+.wz-acc{display:grid;grid-template-columns:34px minmax(0,1fr) 170px 120px 34px;gap:10px;align-items:center;padding:8px 10px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+.wz-acc .av{width:34px;height:34px}.wz-an{display:flex;flex-direction:column;min-width:0}.wz-an b{font-size:12.5px;font-weight:500}.wz-an small{font-size:10.5px;color:var(--ink3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wz-ain .inp{height:38px;font-size:13px;text-align:right}.wz-eq{font-size:11px;color:var(--ink2)}
+.wz-adds{display:flex;flex-wrap:wrap;gap:8px}.wz-adds .wz-add{margin-top:0}
+.wz-rates{display:flex;flex-wrap:wrap;gap:10px}.wz-rate{display:inline-flex;align-items:center;gap:8px;font-size:12.5px}.wz-rate .inp{width:110px;height:38px}
+.wz-r.wz-own{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(0,1fr) 96px 70px 34px}
+.wz-r.wz-own.wz-fx{grid-template-columns:minmax(0,1.4fr) minmax(0,.9fr) minmax(0,1fr) 96px 80px 64px 34px}
+@media (max-width:760px){
+  .nw-top{grid-template-columns:1fr}.nw-hero b{font-size:25px}
+  .nw-b{grid-template-columns:minmax(0,1fr) auto;gap:4px 10px}.nw-b .nw-bt{grid-column:1 / -1;grid-row:2}
+  .wz-acc{grid-template-columns:34px minmax(0,1fr) 34px}.wz-acc .wz-ain{grid-column:2}.wz-acc .wz-eq{grid-column:2;margin-top:-4px}.wz-acc [data-accedit],.wz-acc>span:last-child{grid-row:1;grid-column:3}
+  .wz-r.wz-own,.wz-r.wz-own.wz-fx{grid-template-columns:1fr 1fr 34px;padding-bottom:8px;border-bottom:1px solid var(--line2)}.wz-r.wz-own [data-del]{grid-row:1;grid-column:3}
+  .wz-h.wz-own{display:none}
+}

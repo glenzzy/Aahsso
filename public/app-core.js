@@ -2,7 +2,7 @@
 const { num } = KC;
 const K = {
   store: null, info: { role: 'admin' }, me: { id: 'local', name: '' }, member: { role: 'owner' }, perms: {}, route: 'home', pending: false, sheets: [],
-  raw: { funders: [], loans: [], capital: [], audits: [], settings: {}, products: [], lots: [], shipments: [], customers: [], sales: [], adjustments: [], expenses: [], members: [], requests: [], locations: [], transfers: [], handovers: [], suppliers: [], bills: [], reminders: [], assets: [], staff: [], attendance: [], rota: [], leaves: [], payroll: [], tills: [], losses: [], claims: [], menu: [], areas: [], tables: [], tabs: [], rorders: [], reservations: [] },
+  raw: { funders: [], loans: [], capital: [], audits: [], settings: {}, products: [], lots: [], shipments: [], customers: [], sales: [], adjustments: [], expenses: [], members: [], requests: [], locations: [], transfers: [], handovers: [], suppliers: [], bills: [], reminders: [], assets: [], staff: [], attendance: [], rota: [], leaves: [], payroll: [], tills: [], losses: [], claims: [], menu: [], areas: [], tables: [], tabs: [], rorders: [], reservations: [], accounts: [], moves: [] },
   outbox: [], failed: [], loc: 'main',
   loaded: {}, C: null, sync: 'loading',
   ui: { stockFilter: 'all', stockCat: '', stockQ: '', salesRange: 'today', salesStatus: 'all', salesQ: '', posQ: '', posCat: '', buyQ: '', custQ: '', repTab: 'daily', repDate: '', repMonth: '', expanded: {} },
@@ -65,7 +65,7 @@ function groupNum(v) {
 const baseCode = () => S().currency || 'XAF';
 const curSym = (c) => { c = c || 'USD'; if (c === baseCode()) return baseSym(); const k = KC.CURRENCIES.find((x) => x[0] === c); return k ? k[1] : c; };
 /** Amount in any currency (purchase side). Sales & reports always use F() = base currency. */
-const money = (v, c) => { c = c || 'USD'; if (c === baseCode()) return F(v); const sym = curSym(c); const s2 = num(v).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, GRP); return sym.length <= 2 ? sym + s2 : s2 + ' ' + sym; };
+const money = (v, c) => { c = c || 'USD'; if (c === baseCode()) return F(v); const sym = curSym(c); const n = num(v); const neg = n < -0.004 ? '\u2212' : ''; const s2 = Math.abs(n).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, GRP); return sym.length <= 2 ? neg + sym + s2 : neg + s2 + ' ' + sym; }; // −$75.00, not $-75.00
 const CUR_NAME = { USD: 'US dollars', EUR: 'Euros', GBP: 'British pounds', CAD: 'Canadian dollars', CNY: 'Chinese yuan', AED: 'UAE dirhams', NGN: 'Naira' };
 const curOptions = () => [[baseCode(), baseSym() + ' (local)']].concat(Object.keys(S().fxRates || { USD: 600 }).filter((c) => c !== baseCode()).map((c) => [c, curSym(c) + ' · ' + (CUR_NAME[c] || c)]));
 const usd = (n) => '$' + num(n).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
@@ -189,7 +189,7 @@ const byId = (col, id) => K.raw[col].find((x) => x.id === id);
 const phoneWA = (p) => { let d = String(p || '').replace(/\D/g, ''); if (d.length === 9 && d[0] === '6') d = '237' + d; return d; };
 const saleDate = (s) => (s.date || s.createdAt || '').slice(0, 10);
 
-function recompute() { K.C = KC.computeAll(K.raw); }
+function recompute() { K.C = KC.computeAll(K.raw); K._dataRev = (K._dataRev || 0) + 1; }
 
 /* ---------- icons ---------- */
 const IP = {
