@@ -261,7 +261,7 @@ function repForecast() {
 CH.repDate = (el) => { K.ui.repDate = el.value; render(true); };
 CH.repMonth = (el) => { K.ui.repMonth = el.value; render(true); };
 function itemsSold(pred) {
-  const m = {}; repSales().forEach((s) => { if (!pred(saleDate(s))) return; const x = K.C.saleX[s.id]; if (x.status === 'cancelled') return; (s.lines || []).forEach((l) => { const rq = (l.returns || []).reduce((a, r) => a + num(r.qty), 0); const o = (m[l.productId] = m[l.productId] || { name: l.name, qty: 0, rev: 0, cogs: 0 }); o.qty += num(l.qty) - rq; o.rev += (num(l.qty) - rq) * num(l.unitPrice) * x.factor; (l.alloc || []).forEach((a) => (o.cogs += num(a.qty) * ((K.C.lotX[a.lotId] || {}).landedUnit || 0))); (l.returns || []).forEach((r) => r.restock && (r.alloc || []).forEach((a) => (o.cogs -= num(a.qty) * ((K.C.lotX[a.lotId] || {}).landedUnit || 0)))); }); });
+  const m = {}; repSales().forEach((s) => { if (s.opening || !pred(saleDate(s))) return; const x = K.C.saleX[s.id]; if (x.status === 'cancelled') return; (s.lines || []).forEach((l) => { const rq = (l.returns || []).reduce((a, r) => a + num(r.qty), 0); const o = (m[l.productId] = m[l.productId] || { name: l.name, qty: 0, rev: 0, cogs: 0 }); o.qty += num(l.qty) - rq; o.rev += (num(l.qty) - rq) * num(l.unitPrice) * x.factor; (l.alloc || []).forEach((a) => (o.cogs += num(a.qty) * ((K.C.lotX[a.lotId] || {}).landedUnit || 0))); (l.returns || []).forEach((r) => r.restock && (r.alloc || []).forEach((a) => (o.cogs -= num(a.qty) * ((K.C.lotX[a.lotId] || {}).landedUnit || 0)))); }); });
   return Object.values(m).sort((a, b) => b.rev - a.rev);
 }
 function repDaily() {

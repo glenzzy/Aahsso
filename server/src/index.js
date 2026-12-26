@@ -877,6 +877,7 @@ app.put('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, res) 
         const bad = KC.accountCheck(Object.assign({}, body, { id }), saved, S1); if (bad) return { status: 400, error: bad };
         if (prev && prev.data.currency && body.currency && prev.data.currency !== body.currency && !KC.BUILTIN_IDS.includes(id)) return { status: 400, error: 'The currency of an account cannot change once it is saved. Add a new account instead.' };
         if (body.phone) body.phone = KC.normPhone(body.phone, body.country) || body.phone;
+        if (body.locationId && body.locationId !== 'main') { const lr = await c.query("SELECT 1 FROM documents WHERE tenant_id=$1 AND collection='locations' AND id=$2", [u.tenant_id, String(body.locationId)]); if (!lr.rows.length) return { status: 400, error: 'Choose the place this account belongs to' }; }
       } else {
         const bad = KC.moveCheck(body, KC.moneyAccounts({ accounts: saved }, S1)); if (bad) return { status: 400, error: bad };
         if (!prev) { body.byId = u.id; body.by = u.name; } else { body.byId = prev.data.byId; body.by = prev.data.by; }

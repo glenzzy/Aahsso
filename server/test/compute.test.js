@@ -549,7 +549,7 @@ test('Capital & loans: monthly payment, owners and loans, starting capital, chec
   assert.equal(c.equity, 3300000); assert.equal(c.debt, 1200000 - 94619 + 300000); assert.equal(c.stakeTotal, 100);
   assert.deepEqual(c.flows, { putIn: 500000, loansIn: 0, takenOut: 200000, principalPaid: 94619, interestPaid: 12000 });
   assert.equal(c.funders.a.opening, 2000000); assert.equal(c.funders.a.closing, 2300000); assert.equal(c.loans.l1.next.n, 2);
-  assert.deepEqual(c.start, { money: 2600000, has: 4000000, loans: 300000, capital: 3000000, earlier: 700000 }); // profit kept from before
+  assert.deepEqual(c.start, { money: 2600000, has: 4000000, receivables: 0, payables: 0, loans: 300000, capital: 3000000, earlier: 700000 }); // profit kept from before
   assert.equal(KC.capitalInterest(raw, '2026-02-01', '2026-02-28'), 12000); assert.equal(KC.capitalInterest(raw, '2026-03-01', '2026-03-31'), 0);
   assert.match(KC.capitalCheck('funders', { id: 'c', name: 'Eric', kind: 'equity', stakePct: 1 }, raw), /more than 100%/);
   assert.equal(KC.capitalCheck('funders', { id: 'a', name: 'Mado', kind: 'equity', stakePct: 60 }, raw), '');
@@ -857,4 +857,45 @@ test('money: one-currency businesses are unchanged — older starting capital an
   const pos = KC.cashPosition(raw, raw.settings);
   assert.deepEqual(pos.accounts, { Cash: 100000, 'MTN MoMo': 20000, 'Orange Money': 5000, Bank: 47000 });
   assert.equal(KC.openingTotals(raw.capital[0], raw).money, 170000);
+});
+
+function places() {
+  const raw = {
+    settings: { currency: 'XAF', fxRate: 620, fxRates: { USD: 620 }, fxHist: { USD: [['0000-01-01', 600], ['2026-12-01', 620]] }, mainLocationName: 'Douala', buyCountry: 'US' },
+    locations: [{ id: 'yde', name: 'Yaoundé', type: 'Shop', country: 'CM', manager: 'Awa' }, { id: 'old', name: 'Closed', archived: true }],
+    accounts: [{ id: 'yc', name: 'Cash, Yaoundé', kind: 'cash', currency: 'XAF', locationId: 'yde', since: '2026-10-01' }, { id: 'us', name: 'US bank', kind: 'bank', country: 'US', currency: 'USD', since: '2026-10-01' }],
+    products: [{ id: 'p', name: 'Phone case', category: 'Other' }], shipments: [],
+    lots: [{ id: 'o1', productId: 'p', qty: 10, unitCost: 1000, currency: 'XAF', purchaseDate: '2026-10-01', inWarehouse: true, locationId: 'yde', opening: true },
+      { id: 'o2', productId: 'p', qty: 5, unitCost: 10, currency: 'USD', fxRate: 600, purchaseDate: '2026-10-01', inWarehouse: false, opening: true }],
+    bills: [{ id: 'b0', supplierId: 's', amount: 100, currency: 'USD', fxRate: 600, date: '2026-10-01', payments: [], opening: true }],
+    sales: [{ id: 's0', no: 'OB', date: '2026-09-30', customerId: 'c', lines: [{ name: 'Owed before the start', qty: 1, unitPrice: 50000 }], payments: [], opening: true }],
+    expenses: [], moves: [], adjustments: [],
+    capital: [{ id: 'opening', type: 'opening', date: '2026-10-01', rates: { USD: 600 }, accounts: [{ id: 'yc', amount: 200000 }, { id: 'us', amount: 1000 }, { id: 'cash', amount: 50000 }], stock: 40000, equipment: 0 },
+      { id: 'ln0', type: 'loan', opening: true, date: '2026-10-01', loanId: 'l0', funderId: 'bk', amount: 600000 }],
+    funders: [{ id: 'bk', name: 'Bank', kind: 'debt' }],
+    loans: [{ id: 'l0', funderId: 'bk', principal: 600000, currency: 'USD', fAmount: 1000, fxRate: 600, ratePct: 0, termMonths: 12, startDate: '2026-10-01', opening: true }],
+  };
+  return { raw, C: KC.computeAll(raw) };
+}
+test('money: places — what is where, cash by place, debts and a dollar loan at the start', () => {
+  const { raw, C } = places(); const S = raw.settings;
+  assert.deepEqual(KC.placesOf(raw, S).map((p) => [p.id, p.name, p.country]), [['main', 'Douala', 'CM'], ['yde', 'Yaoundé', 'CM']]); // archived places left out
+  const w = KC.whereIs(raw, S, C, KC.accountBalances(raw, S)); const row = (k) => w.rows.find((r) => r.key === k);
+  assert.equal(row('yde').goods, 10000); assert.deepEqual(row('yde').cash, { XAF: 200000 }); assert.deepEqual(row('main').cash, { XAF: 50000 });
+  assert.equal(row('abroad:US').goods, 30000); // 5 × 10 $ at 600: bought abroad, not shipped
+  assert.deepEqual(row('co:US').bank, { USD: 1000 }); assert.equal(row('co:US').money, 620000);
+  assert.deepEqual(w.groups.map((g) => [g.country, g.total]), [['CM', 260000], ['US', 650000]]);
+  const AP = KC.accountPicker(raw, S); // cash taken at Yaoundé goes into Yaoundé's own till
+  assert.equal(AP.pick('', 'Cash', 'XAF', '2026-12-01', 'yde').id, 'yc'); assert.equal(AP.pick('', 'Cash', 'XAF', '2026-12-01', 'main').id, 'cash');
+  assert.equal(KC.accLoc(raw.accounts[0]), 'yde'); assert.equal(KC.accLoc({ id: 'cash', builtin: true, kind: 'cash' }), 'main'); assert.equal(KC.accLoc(raw.accounts[1]), '');
+  assert.deepEqual(KC.openingTotals(raw.capital[0], raw, S), { money: 850000, has: 940000, receivables: 50000, payables: 60000, loans: 600000, capital: 0, earlier: 280000 });
+  const nw = KC.netWorth(raw, S, C, { today: '2026-12-20', profit: 0 });
+  assert.equal(Math.round(nw.start), 280000); assert.equal(Math.round(nw.loans), 620000); // 1,000 $ still owed, now at 620
+  assert.equal(Math.round(nw.exchange.loans), -20000); assert.equal(Math.round(nw.exchange.money), 20000); assert.equal(Math.round(nw.exchange.bills), -2000);
+  assert.equal(Math.round(nw.net), Math.round(nw.start + nw.exchange.total)); // nothing else happened: only the rates moved it
+  assert.equal(KC.saleFacts(raw, C, {}).length, 0); // a debt from before the start is not a sale
+});
+test('money: wallet emails and tags; the Gambian dalasi', () => {
+  assert.equal(KC.readHandle('Ama@Mail.com', 'Zelle'), 'Ama@Mail.com'); assert.equal(KC.readHandle('$ama', 'Cash App'), '$ama'); assert.equal(KC.readHandle('no way', 'Zelle'), null);
+  assert.equal(KC.currencyFor('GM'), 'GMD'); assert.ok(KC.walletServices('GM').includes('Wave'));
 });

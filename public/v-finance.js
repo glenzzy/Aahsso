@@ -217,9 +217,13 @@ function finScroll() { const s = $('#cfScroll'); if (!s) return; const i = +s.da
  * Income (sales by channel, debts paid, advances) − expenses = balance; then for each account (Cash, MTN MoMo,
  * Orange Money…): brought forward from the day before + money in − spent − withdrawn = balance at the end of the day.
  * Everything comes from the cash ledger, so it always agrees with the Summary, Transactions and Cash Flow. */
-function dayCash(d) {
-  const L = finLedger(); const today = L.filter((x) => x.date === d);
-  const b4 = KC.cashPosition(K.raw, S(), KC.addDays(d, -1)).accounts, end = KC.cashPosition(K.raw, S(), d).accounts;
+/** the places whose own money can be counted apart: shown as a choice when there is more than one */
+function dcPlaces() { const ps = placeList(); return ps.length > 1 ? ps : []; }
+function dayCash(d, loc) {
+  loc = loc || ''; const ids = loc ? new Set(accAll().filter((a) => KC.accLoc(a) === loc).map((a) => a.id)) : null;
+  const L = finLedger(); const today = L.filter((x) => x.date === d && (!ids || ids.has(x.accId)));
+  const pos = (asOf) => { if (!ids) return KC.cashPosition(K.raw, S(), asOf).accounts; const o = {}; KC.cashPosition(K.raw, S(), asOf).rows.forEach((r) => { if (ids.has(r.id) && (r.n || r.opening || Math.abs(r.book) > 0.005)) o[r.name] = (o[r.name] || 0) + r.book; }); return o; };
+  const b4 = pos(KC.addDays(d, -1)), end = pos(d);
   // a payment on a sale: paid at the till, a debt (a sale from an earlier day, or a payment added after the sale
   // was made, even the same day), or an advance (items not picked up yet)
   const kind = (x) => { const k = salePayKind(x); return k === 'tip' ? 'tips' : k === 'debt' || k === 'advance' ? k : 'sales'; };
@@ -236,17 +240,19 @@ function dayCash(d) {
     if (x.key === 'drawing') { (drawn[x.id] = drawn[x.id] || { label: x.who ? 'Withdrawal — ' + x.who : 'Withdrawal', account: x.account, amount: 0, id: x.id }).amount += x.amount; }
     if (x.key === 'moveOut') { (drawn['mv' + x.id] = drawn['mv' + x.id] || { label: x.label || 'Moved', account: x.account, amount: 0, id: x.id }).amount += x.amount; }
   });
-  FIN_CHANNELS.forEach(([k]) => A_(k)); Object.keys(end).forEach((k) => { if (Math.round(num(end[k])) || Math.round(num(b4[k]))) A_(k); });
+  if (!loc || loc === 'main') FIN_CHANNELS.forEach(([k]) => A_(k)); else accAll().filter((a) => ids.has(a.id) && !a.archived).forEach((a) => A_(a.name)); Object.keys(end).forEach((k) => { if (Math.round(num(end[k])) || Math.round(num(b4[k]))) A_(k); });
   const salesT = Object.values(inc.sales).reduce((a, v) => a + v, 0); const income = salesT + inc.debt + inc.advance + inc.tips;
   const expenses = Object.values(outs).sort((a, b) => b.amount - a.amount); const expT = expenses.reduce((a, e) => a + e.amount, 0);
   const order = FIN_CHANNELS.map(([k]) => k); const accounts = Object.values(acc).sort((a, b) => (order.indexOf(a.k) + 1 || 9) - (order.indexOf(b.k) + 1 || 9));
   accounts.forEach((a) => { a.total = a.bf + a.today + a.other; });
-  return { d, inc, salesT, income, expenses, expT, accounts, withdrawals: Object.values(drawn), onHand: accounts.reduce((s, a) => s + a.end, 0), since: KC.openingCash(K.raw, S()).date };
+  const chans = !loc || loc === 'main' ? FIN_CHANNELS.map(([k, l]) => [k, l]) : accAll().filter((a) => ids.has(a.id) && !a.archived).map((a) => [a.name, a.name]); // a shop's sales lines are its own till and wallets
+  return { d, loc, chans, place: loc ? (placeGet(loc) || {}).name || '' : '', inc, salesT, income, expenses, expT, accounts, withdrawals: Object.values(drawn), onHand: accounts.reduce((s, a) => s + a.end, 0), since: KC.openingCash(K.raw, S()).date };
 }
 const dcRow = (l, v, cls) => '<div class="row between cl' + (cls ? ' ' + cls : '') + '"><span>' + l + '</span><b class="money' + (v < -0.5 ? ' f-neg' : '') + '">' + F(v) + '</b></div>';
+const dcLoc = () => { const ps = dcPlaces(); const v = K.ui.dcLoc !== undefined ? K.ui.dcLoc : can('allLocations') || !K.loc ? '' : K.loc; return ps.some((p) => p.id === v) ? v : ''; };
 function finDayCash() {
-  const d = K.ui.dcDate || todayStr(); const c = dayCash(d);
-  let h = '<div class="fin-bar"><div class="fin-step"><button class="icon-btn" data-a="dcStep" data-d="-1" aria-label="Previous day">' + ic('chev', 'sm rot180') + '</button><input type="date" class="inp" value="' + d + '" data-c="dcDate" aria-label="Day"><button class="icon-btn" data-a="dcStep" data-d="1" aria-label="Next day"' + (d >= todayStr() ? ' disabled' : '') + '>' + ic('chev', 'sm') + '</button></div>' +
+  const d = K.ui.dcDate || todayStr(); const c = dayCash(d, dcLoc()); const ps = dcPlaces();
+  let h = '<div class="fin-bar">' + (ps.length ? '<select class="inp dc-loc" data-c="dcLoc" aria-label="Place">' + (can('allLocations') || !K.loc ? '<option value="">All places</option>' : '') + ps.filter((p) => can('allLocations') || !K.loc || p.id === K.loc).map((p) => '<option value="' + esc(p.id) + '"' + (p.id === c.loc ? ' selected' : '') + '>' + esc(p.name) + '</option>').join('') + '</select>' : '') + '<div class="fin-step"><button class="icon-btn" data-a="dcStep" data-d="-1" aria-label="Previous day">' + ic('chev', 'sm rot180') + '</button><input type="date" class="inp" value="' + d + '" data-c="dcDate" aria-label="Day"><button class="icon-btn" data-a="dcStep" data-d="1" aria-label="Next day"' + (d >= todayStr() ? ' disabled' : '') + '>' + ic('chev', 'sm') + '</button></div>' +
     '<button class="btn" data-a="dcCopy">' + ic('copy', 'sm') + 'Copy for WhatsApp</button></div>';
   const rec = [
     can('expenses') ? '<button class="btn" data-a="expEdit" data-d="' + d + '">' + ic('wallet', 'sm') + 'Expense</button>' : '',
@@ -257,8 +263,8 @@ function finDayCash() {
   if (!c.since && can('capital')) h += '<div class="hint mb">Set your <a href="#" data-a="capOpening">starting capital</a> so the amounts brought forward (B/F) start from the right balance.</div>';
   // income · expenses · overall
   h += '<div class="dc-grid">' +
-    '<section class="card pad dc-card"><h3 class="mb">Income</h3>' + FIN_CHANNELS.map(([k, l]) => dcRow('Sales ' + l, c.inc.sales[k] || 0)).join('') +
-      Object.keys(c.inc.sales).filter((k) => !FIN_CHANNELS.some(([x]) => x === k)).map((k) => dcRow('Sales ' + esc(k), c.inc.sales[k])).join('') +
+    '<section class="card pad dc-card"><h3 class="mb">Income</h3>' + c.chans.map(([k, l]) => dcRow('Sales ' + esc(l), c.inc.sales[k] || 0)).join('') +
+      Object.keys(c.inc.sales).filter((k) => !c.chans.some(([x]) => x === k)).map((k) => dcRow('Sales ' + esc(k), c.inc.sales[k])).join('') +
       dcRow('Sales total', c.salesT, 'b dc-sub') + dcRow('Debt payments', c.inc.debt) + dcRow('Advances', c.inc.advance) + (c.inc.tips ? dcRow('Tips (for staff)', c.inc.tips) : '') + dcRow('Total income', c.income, 'b dc-tot') + '</section>' +
     '<section class="card pad dc-card"><h3 class="mb">Expenses</h3>' + (c.expenses.length ? c.expenses.map((e) => dcRow(esc(e.label) + ' <span class="tiny muted">· ' + esc(e.account) + '</span>', e.amount, e.src === 'expenses' && can('expenses') ? 'dc-link" data-a="expEdit" data-id="' + esc(e.id) : '')).join('') : '<div class="muted small cl">Nothing paid out.</div>') + dcRow('Total expenses', c.expT, 'b dc-tot') +
       (c.withdrawals.length ? '<div class="dc-wd">' + c.withdrawals.map((w) => dcRow(esc(w.label) + ' <span class="tiny muted">· ' + esc(w.account) + '</span>', w.amount, can('capital') ? 'dc-link" data-a="capEntry" data-id="' + esc(w.id) : '')).join('') + '</div>' : '') + '</section>' +
@@ -273,8 +279,8 @@ function finDayCash() {
 }
 function dayCashText(c) {
   const L = (l, v) => l + ' = ' + F(v); const B = (l, v) => '*' + l + ' = ' + F(v) + '*';
-  const t = ['*Cash report — ' + fmtDate(c.d) + (S().businessName ? ' · ' + S().businessName : '') + '*', '', '*Income*']
-    .concat(FIN_CHANNELS.map(([k, l]) => L('Sales ' + l, c.inc.sales[k] || 0)), [L('Sales total', c.salesT), L('Debt payments', c.inc.debt), L('Advances', c.inc.advance)], c.inc.tips ? [L('Tips (for staff)', c.inc.tips)] : [], [B('Total', c.income), '', '*Expenses*'])
+  const t = ['*Cash report — ' + fmtDate(c.d) + (c.place ? ' · ' + c.place : S().businessName ? ' · ' + S().businessName : '') + '*', '', '*Income*']
+    .concat(c.chans.map(([k, l]) => L('Sales ' + l, c.inc.sales[k] || 0)), [L('Sales total', c.salesT), L('Debt payments', c.inc.debt), L('Advances', c.inc.advance)], c.inc.tips ? [L('Tips (for staff)', c.inc.tips)] : [], [B('Total', c.income), '', '*Expenses*'])
     .concat(c.expenses.map((e) => L(e.label + ' (' + e.account + ')', e.amount)), [B('Total', c.expT), '', '*Overall summary*', 'Income: ' + F(c.income), 'Expenses: ' + F(c.expT), '*Balance: ' + F(c.income - c.expT) + '*']);
   c.accounts.forEach((a) => { t.push('', '*' + a.k + '*', a.k + ' B/F: ' + F(a.bf), a.k + ' today: ' + F(a.today)); if (a.other) t.push('Other money in: ' + F(a.other)); t.push(a.k + ' total: ' + F(a.total), 'Spent: ' + F(a.spent), 'Withdrawal: ' + F(a.out), '*' + a.k + ' balance: ' + F(a.end) + '*'); });
   t.push('', '*Money on hand*'); c.accounts.forEach((a) => t.push(a.k + ': ' + F(a.end))); t.push('*Total: ' + F(c.onHand) + '*');
@@ -282,7 +288,8 @@ function dayCashText(c) {
 }
 A.dcStep = (el) => { const d = KC.addDays(K.ui.dcDate || todayStr(), num(el.dataset.d)); K.ui.dcDate = d > todayStr() ? todayStr() : d; render(true); };
 CH.dcDate = (el) => { K.ui.dcDate = el.value || todayStr(); render(true); };
-A.dcCopy = () => copyText(dayCashText(dayCash(K.ui.dcDate || todayStr())));
+A.dcCopy = () => copyText(dayCashText(dayCash(K.ui.dcDate || todayStr(), dcLoc())));
+CH.dcLoc = (el) => { K.ui.dcLoc = el.value; render(true); };
 
 /* record from the Cash handover tab: a customer paying a debt or an advance on an order, on the chosen day */
 A.dcPayIn = (el) => {

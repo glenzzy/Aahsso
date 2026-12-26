@@ -255,7 +255,7 @@
   }
   const RETURN_REASONS = ['Damaged / defective', 'Expired', 'Wrong item given', 'Customer changed mind', 'Not as described', 'Other'];
   const TRANSFER_REASONS = ['Restock a branch', 'Customer order at another branch', 'Return to main warehouse', 'Rebalance slow stock', 'Other'];
-  const CURRENCIES = [['XAF', 'FCFA', 'Central African CFA franc (Cameroon, Gabon, Congo, Chad, CAR, Eq. Guinea)'], ['XOF', 'CFA', 'West African CFA franc (Senegal, Côte d\'Ivoire, Mali, Burkina, Benin, Togo, Niger)'], ['NGN', '₦', 'Nigerian naira'], ['GHS', 'GH₵', 'Ghanaian cedi'], ['RWF', 'RF', 'Rwandan franc'], ['GNF', 'FG', 'Guinean franc'], ['KES', 'KSh', 'Kenyan shilling'], ['UGX', 'USh', 'Ugandan shilling'], ['TZS', 'TSh', 'Tanzanian shilling'], ['ZAR', 'R', 'South African rand'], ['CDF', 'FC', 'Congolese franc'], ['USD', '$', 'US dollar'], ['EUR', '€', 'Euro'], ['GBP', '£', 'British pound'], ['CAD', 'C$', 'Canadian dollar'], ['CNY', '¥', 'Chinese yuan'], ['AED', 'AED', 'UAE dirham']];
+  const CURRENCIES = [['XAF', 'FCFA', 'Central African CFA franc (Cameroon, Gabon, Congo, Chad, CAR, Eq. Guinea)'], ['XOF', 'CFA', 'West African CFA franc (Senegal, Côte d\'Ivoire, Mali, Burkina, Benin, Togo, Niger)'], ['NGN', '₦', 'Nigerian naira'], ['GHS', 'GH₵', 'Ghanaian cedi'], ['RWF', 'RF', 'Rwandan franc'], ['GNF', 'FG', 'Guinean franc'], ['KES', 'KSh', 'Kenyan shilling'], ['UGX', 'USh', 'Ugandan shilling'], ['TZS', 'TSh', 'Tanzanian shilling'], ['ZAR', 'R', 'South African rand'], ['CDF', 'FC', 'Congolese franc'], ['USD', '$', 'US dollar'], ['EUR', '€', 'Euro'], ['GBP', '£', 'British pound'], ['CAD', 'C$', 'Canadian dollar'], ['CNY', '¥', 'Chinese yuan'], ['AED', 'AED', 'UAE dirham'], ['GMD', 'D', 'Gambian dalasi']];
   // daily running costs first (recorded at the end of each day), then the monthly ones
   const EXPENSE_CATS = ['Food & drinks', 'Water', 'Local transport', 'Fuel', 'Phone & internet', 'Warehouse rent', 'Salaries & wages', 'Electricity & water', 'Marketing', 'Taxes & licences', 'MoMo / bank fees', 'Security', 'Repairs & maintenance', 'Insurance', 'Other'];
 
@@ -1011,7 +1011,7 @@
   function saleFacts(raw, C, opts) {
     opts = opts || {}; const out = [];
     (opts.sales || raw.sales || []).forEach((s) => {
-      const t = C.saleX[s.id]; if (!t || t.status === 'cancelled') return;
+      const t = C.saleX[s.id]; if (!t || t.status === 'cancelled' || s.opening) return; // a debt from before the start is not a sale
       const date = dOf(s); if (opts.from && date < opts.from) return; if (opts.to && date > opts.to) return;
       const hour = s.createdAt ? new Date(s.createdAt).getHours() : null;
       (s.lines || []).forEach((ln) => {
@@ -1391,11 +1391,15 @@
   }
   /** the starting position: what the business had, what it owed on loans, what the owners put in, and the profit (or loss) made before */
   function openingTotals(op, raw, S) {
-    const money = Object.values(openingMoney(raw, S || raw.settings || {}).home).reduce((a, v) => a + v, 0);
-    const has = money + Math.max(0, num(op.stock)) + Math.max(0, num(op.equipment));
+    S = S || raw.settings || {}; const base = S.currency || 'XAF';
+    const money = Object.values(openingMoney(raw, S).home).reduce((a, v) => a + v, 0);
+    // what customers owed and what was owed to suppliers on the starting date (kept as a sale and a bill marked opening)
+    const receivables = (raw.sales || []).filter((s) => s && s.opening && s.status !== 'cancelled').reduce((a, s) => a + Math.max(0, saleTotals(s).total), 0);
+    const payables = (raw.bills || []).filter((b) => b && b.opening && b.status !== 'cancelled').reduce((a, b) => a + Math.max(0, num(b.amount)) * ((b.currency || base) === base ? 1 : num(b.fxRate) || rateOf(S, b.currency, null, b.date)), 0);
+    const has = money + Math.max(0, num(op.stock)) + Math.max(0, num(op.equipment)) + receivables;
     const loans = (raw.loans || []).filter((l) => l && l.opening && !l.deleted).reduce((s, l) => s + Math.max(0, num(l.principal)), 0);
     const capital = (raw.capital || []).filter((e) => isCapEntry(e) && e.opening && e.type === 'injection').reduce((s, e) => s + Math.max(0, num(e.amount)), 0);
-    return { money, has, loans, capital, earlier: has - loans - capital };
+    return { money, has, receivables, payables, loans, capital, earlier: has - loans - payables - capital };
   }
   /** loan interest paid in a period: an expense in Profit & loss */
   const capitalInterest = (raw, from, to) => (raw.capital || []).filter((e) => isCapEntry(e) && e.type === 'repayment' && String(e.date || '') >= from && String(e.date || '') <= to).reduce((s, e) => s + Math.min(Math.max(0, num(e.amount)), Math.max(0, num(e.interest))), 0);
@@ -1510,10 +1514,10 @@
     TG: ['XOF', '228', ['Moov Money']], ML: ['XOF', '223', ['Orange Money', 'Wave']], BF: ['XOF', '226', ['Orange Money', 'Moov Money']], GH: ['GHS', '233', ['MTN MoMo', 'Telecel Cash']],
     KE: ['KES', '254', ['M-PESA', 'Airtel Money']], RW: ['RWF', '250', ['MTN MoMo', 'Airtel Money']], UG: ['UGX', '256', ['MTN MoMo', 'Airtel Money']], TZ: ['TZS', '255', ['M-PESA', 'Airtel Money']],
     CD: ['CDF', '243', ['M-PESA', 'Orange Money', 'Airtel Money']], GN: ['GNF', '224', ['Orange Money', 'MTN MoMo']], ZA: ['ZAR', '27', []],
-    GB: ['GBP', '44', ['PayPal']], CA: ['CAD', '1', ['Interac', 'PayPal']], DE: ['EUR', '49', ['PayPal']], BE: ['EUR', '32', ['PayPal']], IT: ['EUR', '39', ['PayPal']], ES: ['EUR', '34', ['PayPal']], NL: ['EUR', '31', ['PayPal']],
+    GM: ['GMD', '220', ['Wave', 'Afrimoney', 'QMoney']], GB: ['GBP', '44', ['PayPal']], CA: ['CAD', '1', ['Interac', 'PayPal']], DE: ['EUR', '49', ['PayPal']], BE: ['EUR', '32', ['PayPal']], IT: ['EUR', '39', ['PayPal']], ES: ['EUR', '34', ['PayPal']], NL: ['EUR', '31', ['PayPal']],
   };
   const COUNTRY_CODES = Object.keys(COUNTRY_INFO);
-  const HOME_COUNTRY = { XAF: 'CM', XOF: 'CI', NGN: 'NG', GHS: 'GH', KES: 'KE', RWF: 'RW', UGX: 'UG', TZS: 'TZ', CDF: 'CD', GNF: 'GN', ZAR: 'ZA', USD: 'US', EUR: 'FR', GBP: 'GB', CAD: 'CA', CNY: 'CN', AED: 'AE' };
+  const HOME_COUNTRY = { XAF: 'CM', XOF: 'CI', NGN: 'NG', GHS: 'GH', KES: 'KE', RWF: 'RW', UGX: 'UG', TZS: 'TZ', CDF: 'CD', GNF: 'GN', ZAR: 'ZA', USD: 'US', EUR: 'FR', GBP: 'GB', CAD: 'CA', CNY: 'CN', AED: 'AE', GMD: 'GM' };
   const homeCountry = (S) => (S && S.country) || HOME_COUNTRY[(S && S.currency) || 'XAF'] || '';
   /** usual currency of a country (the person can still choose another) */
   const currencyFor = (country) => (COUNTRY_INFO[country] || [])[0] || 'USD';
@@ -1528,6 +1532,9 @@
     if (s.startsWith('+237') && !/^\+2376\d{8}$/.test(s)) return null; // Cameroon mobiles: 9 digits starting with 6
     return s;
   }
+  /** wallets that can be reached with an email or a tag ($name, @name) as well as a phone number */
+  const HANDLE_SERVICES = ['Zelle', 'Cash App', 'PayPal', 'Venmo', 'Alipay', 'WeChat Pay', 'Lydia', 'Interac'];
+  const readHandle = (text, service) => { const t = String(text || '').trim(); return HANDLE_SERVICES.includes(service) && /^([$@][\w.-]{1,40}|[^\s@]+@[^\s@]+\.[^\s@]+)$/.test(t) ? t : null; };
   const BUILTIN_ACCOUNTS = [['cash', 'Cash', 'cash', ''], ['mtn', 'MTN MoMo', 'mobile', 'MTN MoMo'], ['om', 'Orange Money', 'mobile', 'Orange Money'], ['mobile', 'Mobile money', 'mobile', ''], ['bank', 'Bank', 'bank', '']];
   const BUILTIN_IDS = BUILTIN_ACCOUNTS.map((b) => b[0]);
   const LEGACY_ACC = { Cash: 'cash', 'MTN MoMo': 'mtn', 'Orange Money': 'om', 'Mobile money': 'mobile', Bank: 'bank' };
@@ -1539,14 +1546,25 @@
     saved.forEach((a) => { if (!BUILTIN_IDS.includes(a.id)) list.push(Object.assign({ kind: 'cash', country: homeCountry(S) }, a, { currency: a.currency || base, builtin: false })); });
     return list;
   }
+  /** the place an account belongs to: a location id, or '' for the company (a bank, money abroad…). The built-in
+   *  till and wallets are at the main location unless the business moved them. */
+  const accLoc = (a) => (!a ? '' : a.locationId !== undefined && a.locationId !== null ? String(a.locationId) : a.builtin && a.kind !== 'bank' ? 'main' : '');
   /** which account a record's money went through: the one it names, else (for money in another currency) the
-   *  business's account in that currency, else the built-in account for how it was paid */
+   *  business's account in that currency, else the place's own till or wallet for how it was paid (a sale at the
+   *  Yaoundé shop paid in cash goes to that shop's cash), else the built-in account for how it was paid */
   function accountPicker(raw, S, list) {
     S = S || raw.settings || {}; list = list || moneyAccounts(raw, S); const base = S.currency || 'XAF'; const byId = {}; list.forEach((a) => (byId[a.id] = a));
-    const pick = (accountId, method, cur, date) => {
+    const live = (a, date) => !a.archived && (!a.since || !date || a.since <= String(date).slice(0, 10));
+    const pick = (accountId, method, cur, date, loc) => {
       if (accountId && byId[accountId]) return byId[accountId];
-      if (cur && cur !== base) { const f = list.find((a) => !a.builtin && !a.archived && a.currency === cur && (!a.since || !date || a.since <= String(date).slice(0, 10))); if (f) return f; }
-      return byId[LEGACY_ACC[accountOf(method)]] || byId.cash;
+      if (cur && cur !== base) { const f = list.find((a) => !a.builtin && live(a, date) && a.currency === cur); if (f) return f; }
+      const legacy = byId[LEGACY_ACC[accountOf(method)]] || byId.cash;
+      if (loc) {
+        const at = list.filter((a) => !a.builtin && live(a, date) && a.currency === base && accLoc(a) === String(loc) && a.kind === legacy.kind);
+        const f = legacy.kind === 'mobile' && legacy.provider ? at.find((a) => a.provider === legacy.provider) : at[0];
+        if (f) return f;
+      }
+      return legacy;
     };
     return { list, byId, pick };
   }
@@ -1569,6 +1587,7 @@
     const taken = BUILTIN_ACCOUNTS.map((b) => b[1]).concat((others || []).filter((o) => o && o.id !== a.id && !o.deleted && !BUILTIN_IDS.includes(o.id)).map((o) => o.name));
     if (taken.some((n) => String(n || '').trim().toLowerCase() === name.toLowerCase())) return 'You already have an account called ' + name;
     if (a.phone && normPhone(a.phone, a.country) === null) return 'Check the phone number of ' + name;
+    if (a.handle && readHandle(a.handle, a.provider) === null) return 'Check the email or tag of ' + name;
     if (a.last4 && !/^\d{4}$/.test(String(a.last4))) return 'Only the last 4 digits of the bank account';
     return '';
   }
@@ -1644,7 +1663,7 @@
     const AP = accountPicker(raw, S); const r2 = (v) => Math.round(num(v) * 100) / 100;
     const push = (date, key, dir, amount, x) => {
       const a = r2(amount); if (!a || !date) return; date = String(date).slice(0, 10); x = x || {};
-      const ac = x.acc || AP.pick(x.accountId, x.method, x.rc, date);
+      const ac = x.acc || AP.pick(x.accountId, x.method, x.rc, date, x.locationId);
       const camt = x.camt !== undefined && x.camt !== null && x.camt !== '' && isFinite(num(x.camt)) && num(x.camt) !== 0 ? Math.abs(r2(x.camt)) : ac.currency === base ? Math.abs(a) : Math.abs(r2(a / (rateOf(S, ac.currency, null, date) || 1)));
       const o = Object.assign({ date, key, section: cfRow(key)[0], dir, amount: Math.abs(a) }, x, { account: ac.name, accId: ac.id, cur: ac.currency, camt });
       delete o.acc; out.push(o);
@@ -1678,7 +1697,7 @@
     });
     // expenses (salaries, rent, transport…; running costs of equipment too) — amount is the home value; fAmount the amount in the account's currency
     (raw.expenses || []).forEach((e) => {
-      if (e.deleted) return; const ec = e.currency || base; const ac = AP.pick(e.accountId, e.method, ec, e.date);
+      if (e.deleted) return; const ec = e.currency || base; const ac = AP.pick(e.accountId, e.method, ec, e.date, e.locationId || 'main');
       push(e.date, 'exp:' + (e.category || 'Other expenses'), -1, e.amount, { acc: ac, camt: ec !== base && ac.currency === ec ? num(e.fAmount) : undefined, method: e.method, ref: '', who: e.vendor || '', label: e.description || e.category || 'Expense', src: 'expenses', id: e.id, locationId: e.locationId || 'main' });
     });
     // supplier claims: money given back
@@ -1799,6 +1818,46 @@
     ab.rows.forEach((r) => { if (r.n || r.opening || Math.abs(r.book) > 0.005) acc[r.name] = (acc[r.name] || 0) + r.book; });
     return { accounts: acc, total: Object.values(acc).reduce((a, v) => a + v, 0), value: ab.total, since: ab.since, rows: ab.rows };
   }
+  /** the business's places: the main location (named in Settings) and its branches, each with a country */
+  function placesOf(raw, S) {
+    S = S || raw.settings || {}; const home = homeCountry(S);
+    const main = { id: 'main', main: true, name: S.mainLocationName || 'Main location', type: S.mainLocationType || '', country: S.mainLocationCountry || home, manager: S.mainLocationManager || '' };
+    return [main].concat((raw.locations || []).filter((l) => l && l.id && !l.archived && !l.deleted).map((l) => Object.assign({}, l, { country: l.country || home })));
+  }
+  /** What is where: for each place, its goods at cost and its own money (cash, mobile money, bank, each in its own
+   *  currency); money that belongs to the company, by country; goods bought abroad and not shipped yet; and what is
+   *  on the way (at sea, or moving between branches). value = at the rate of the day (from accountBalances). */
+  function whereIs(raw, S, C, AB) {
+    S = S || raw.settings || {}; const base = S.currency || 'XAF'; const home = homeCountry(S);
+    AB = AB || accountBalances(raw, S); const places = placesOf(raw, S); const byP = {}; places.forEach((p) => (byP[p.id] = p));
+    const rows = []; const idx = {};
+    const row = (key, name, kind, country) => { if (!idx[key]) { idx[key] = { key, name, kind, country, goods: 0, cash: {}, mobile: {}, bank: {}, money: 0, total: 0 }; rows.push(idx[key]); } return idx[key]; };
+    places.forEach((p) => row(p.id, p.name, 'place', p.country));
+    let onTheWay = 0;
+    (raw.lots || []).forEach((l) => {
+      const x = C.lotX[l.id]; if (!x) return; const u = num(x.landedUnit) || num(x.paidX);
+      if (x.stage === 'warehouse') {
+        onTheWay += num(x.moving) * u; if (x.reservedFor) return;
+        const av = Math.max(0, num(x.available)); if (!(av > 0)) return;
+        const parts = Object.entries(x.byLoc || {}).filter(([, q]) => q > 0); const all = parts.reduce((a, [, q]) => a + q, 0); if (!all) return;
+        parts.forEach(([k, q]) => { const p = byP[k] || { name: 'Other place', country: home }; row(k, p.name, 'place', p.country).goods += av * u * q / all; });
+      } else if (x.stage === 'us') { const c = S.buyCountry || (l.currency && l.currency !== base ? HOME_COUNTRY[l.currency] : '') || 'US'; row('abroad:' + c, 'Bought, not shipped yet', 'abroad', c).goods += num(l.qty) * u; }
+      else onTheWay += num(l.qty) * u;
+    });
+    AB.rows.forEach((a) => {
+      if (!(a.used || Math.abs(a.bal) > 0.005) || Math.abs(a.bal) < 0.005) return;
+      const loc = accLoc(a); const p = loc && byP[loc];
+      const r = p ? idx[loc] : row('co:' + (a.country || home), 'Company', 'company', a.country || home);
+      const k = a.kind === 'mobile' ? 'mobile' : a.kind === 'bank' ? 'bank' : 'cash';
+      r[k][a.currency] = (r[k][a.currency] || 0) + a.bal; r.money += a.value;
+    });
+    rows.forEach((r) => (r.total = r.goods + r.money));
+    // countries: home first, then the others by name of their code; in each, places then company
+    const countries = [...new Set(rows.map((r) => r.country))].sort((a, b) => (a === home ? -1 : b === home ? 1 : a.localeCompare(b)));
+    const order = { place: 0, abroad: 1, company: 2 };
+    const groups = countries.map((c) => { const list = rows.filter((r) => r.country === c && (r.total || r.kind === 'place')).sort((a, b) => order[a.kind] - order[b.kind]); return { country: c, rows: list, goods: list.reduce((a, r) => a + r.goods, 0), money: list.reduce((a, r) => a + r.money, 0), total: list.reduce((a, r) => a + r.total, 0) }; }).filter((g) => g.rows.length);
+    return { rows, groups, onTheWay, places };
+  }
   /** What the business is worth today: what it has (money at the rate of the day, stock and goods on the way at
    *  cost, what customers owe, equipment) minus what it owes (supplier bills — in their currency, at the rate of the
    *  day — and loans). And why it changed since the starting position: profit (opts.profit, from Profit & Loss),
@@ -1810,10 +1869,11 @@
     const money = AB.rows.filter((r) => r.used || Math.abs(r.bal) > 0.005);
     const cash = {}; money.forEach((r) => { cash[r.currency] = (cash[r.currency] || 0) + r.bal; });
     const moneyT = money.reduce((a, r) => a + r.value, 0);
-    // stock in the shop / warehouse at cost, and goods bought but not arrived yet
-    let stock = 0, transit = 0;
+    // stock in the shop / warehouse at cost, and goods bought but not arrived yet (or moving between branches)
+    let stock = 0;
     Object.values(C.prodX || {}).forEach((px) => { stock += num(px.stockValue); });
-    (raw.lots || []).forEach((l) => { const x = C.lotX[l.id]; if (!x || x.stage === 'warehouse') return; transit += (num(x.landedUnit) || num(x.paidX)) * num(l.qty); });
+    const where = whereIs(raw, S, C, AB);
+    const transit = where.onTheWay + where.rows.filter((r) => r.kind === 'abroad').reduce((a, r) => a + r.goods, 0);
     const receivables = (raw.sales || []).reduce((a, s) => { const x = C.saleX[s.id]; return a + (x && x.status !== 'cancelled' && s.status !== 'cancelled' ? Math.max(0, num(x.balance)) : 0); }, 0);
     const equipment = (raw.assets || []).length ? assetTotals((raw.assets || []).filter((a) => !assetGone(a)), S, day, day).book : 0;
     // what we owe suppliers, in each bill's currency
@@ -1823,20 +1883,22 @@
       const o = owe[c] = owe[c] || { currency: c, owed: 0, book: 0, value: 0, n: 0 }; o.owed += t.balance; o.book += t.balanceX; o.value += t.balance * rt(c); o.n++; payBook += t.balanceX;
     });
     const payables = Object.values(owe); const payT = payables.reduce((a, o) => a + o.value, 0);
-    const cap = capitalSummary(raw, { today: day }); const loans = num(cap.debt);
+    // loans: a loan in another currency is repaid in that currency, so it moves with the rate too
+    const cap = capitalSummary(raw, { today: day }); let loans = 0, loanBook = 0;
+    Object.values(cap.loans).forEach((y) => { const c = y.l.currency || base; const k = c !== base && num(y.l.fxRate) > 0 ? rt(c) / num(y.l.fxRate) : 1; loanBook += y.outstanding; loans += y.outstanding * k; });
     const assets = moneyT + stock + transit + receivables + equipment, liabilities = payT + loans, net = assets - liabilities;
     // why it changed since the starting position
     const since = om.date || '';
-    const unrealMoney = money.reduce((a, r) => a + r.fx, 0), unrealBills = payables.reduce((a, o) => a + (o.book - o.value), 0);
+    const unrealMoney = money.reduce((a, r) => a + r.fx, 0), unrealBills = payables.reduce((a, o) => a + (o.book - o.value), 0), unrealLoans = loanBook - loans;
     const realized = ML.realized.filter((x) => !since || x.date >= since).reduce((a, x) => a + x.amount, 0);
-    const exchange = unrealMoney + unrealBills + realized;
+    const exchange = unrealMoney + unrealBills + unrealLoans + realized;
     const ownersIn = (raw.capital || []).filter((e) => isCapEntry(e) && !e.opening && (!since || String(e.date || '') >= since) && String(e.date || '') <= day && (e.type === 'injection' || e.type === 'drawing')).reduce((a, e) => a + (e.type === 'injection' ? 1 : -1) * Math.max(0, num(e.amount)), 0);
-    const start = cap.start ? cap.start.has - cap.start.loans : null;
+    const start = cap.start ? cap.start.has - cap.start.loans - num(cap.start.payables) : null;
     const profit = opts.profit === undefined || opts.profit === null ? null : num(opts.profit);
     const other = start === null || profit === null ? null : net - (start + profit + exchange + ownersIn);
     return { date: day, base, rates: Object.assign({}, ...Object.keys(cash).concat(Object.keys(owe)).filter((c) => c !== base).map((c) => ({ [c]: rt(c) }))),
-      money, cash, moneyT, stock, transit, receivables, equipment, payables, payT, loans, assets, liabilities, net,
-      exchange: { total: exchange, money: unrealMoney, bills: unrealBills, realized, lines: ML.realized }, since, start, profit, owners: ownersIn, other };
+      money, cash, moneyT, stock, transit, receivables, equipment, payables, payT, loans, assets, liabilities, net, where,
+      exchange: { total: exchange, money: unrealMoney, bills: unrealBills, loans: unrealLoans, realized, lines: ML.realized }, since, start, profit, owners: ownersIn, other };
   }
   const ACT_TYPES = { sales: 'Sales', payments: 'Payments', lots: 'Purchases', products: 'Items & prices', shipments: 'Containers', adjustments: 'Stock & losses', losses: 'Stock & losses', claims: 'Returns & claims', transfers: 'Transfers', audits: 'Stock counts', customers: 'Customers', handovers: 'Cash handover', bills: 'Suppliers & bills', suppliers: 'Suppliers & bills', expenses: 'Expenses', settings: 'Settings & team', members: 'Settings & team', locations: 'Settings & team', reminders: 'Reminders', assets: 'Assets', funders: 'Capital & loans', loans: 'Capital & loans', capital: 'Capital & loans', staff: 'Staff', attendance: 'Attendance', leaves: 'Leave', payroll: 'Payroll', tills: 'Cash handover' };
   /** L = lookups {product(id), customer(id), loc(id), ship(id), F(amount), money(v,cur)} → [{type, text, reason, amount, ref}] (one change can produce several lines) */
@@ -2161,7 +2223,7 @@
   function creditLimitOf(S, c) { if (!c) return null; const v = c.creditLimit; if (v !== undefined && v !== null && v !== '') return num(v); const d = S.defaultCreditLimit; return d !== undefined && d !== null && d !== '' ? num(d) : null; }
 
   return { ASSET_CATS, ASSET_LIFE, ASSET_STATUSES, ASSET_GONE, DEP_METHODS, assetCost, assetStart, assetLife, assetMethod, assetBookOn, assetValue, assetDepreciation, assetTotals, assetSchedule, assetGone, assetCheck,
-    PACK_NAMES, packsOf, packText, lineQtyText, STD_UOM, DEFAULT_UNITS, unitsOf, isStdUnit, uomKey, uomBase, uomFactor, uomDecimal, uomPlural, uomsOf, sellUnitsOf, uomAutoPrice, LOSS_CAUSES, lossCause, lossCauseOf, lossCheck, ACT_TYPES, describeChange, rolesWith, rateOf, histRate, fxHistWith, ACC_KINDS, COUNTRY_INFO, COUNTRY_CODES, BUILTIN_IDS, homeCountry, currencyFor, walletServices, normPhone, moneyAccounts, accountPicker, methodOfAccount, accountCheck, moveCheck, moveHome, moneyLedger, openingMoney, accountBalances, netWorth, replacementCost, RETURN_REASONS, TRANSFER_REASONS, CURRENCIES, validateTransfer, isWholesale, autoPrice, priceFloor, collectedBy, billTotals, dueDateOf, lotCap, customerBalance, creditLimitOf, num, roundTo, DEFAULT_SETTINGS, DEFAULT_MOMO_FEE_TABLES, CATEGORIES, SOURCE_TYPES, EXPENSE_STAGES, EXPENSE_PHASES, expenseStage, allocTax, sellingPrices, PROMO_TYPES, promoStatus, promoActive, promoCovers, promoPriceOf, localDay, currencySymbolOf, shipPhase, CONDITIONS, WORKING, DELIVERY_MODES, OUR_DELIVERY, DELIVERY_PAY_WHEN, deliveryRule, handOverBlock, DELIVERY_PAYERS, DELIVERY_STATUSES, deliveryModeLabel, isDelivery, deliveryFeeDue, cleanDelivery, shopCatalog, FEATURES, FEATURE_KEYS, EDITIONS, EDITION_KEYS, editionOf, editionLabel, editionShort, BAR_CATEGORIES, locWord, limitLabel, editionHas, featuresOf, featureOn, anyOn, PERM_FEATURE, permFeatureOn, ROUTE_FEATURE, routeFeatureOn, COLLECTION_FEATURE, HIDDEN_WHEN_OFF, permsWithFeatures, staffIdOf, PAY_TYPES, isWeekKey, weekOf, inPeriod, payEvery, periodOf, LEAVE_TYPES, LEAVE_STATUS, CLOCK, STAFF_DEFAULTS, DEFAULT_SHIFTS, dowOf, shiftsOf, isOvernight, shiftMins, shiftTimes, rotaId, planOf, plannedShift, clockDayFor, staffRules, dayState, clockNext, leaveDates, leavePaid, leaveBalance, leaveOverlaps, staffMonth, payslipDraft, tillMoves, monthDays, datesBetween, shopSlugify, shopSlugError, SHOP_SLUG_RE, publicItem, validateShopOrder, PAY_METHODS, SALE_PAY_METHODS, PURCHASE_PAY_METHODS, newTxnId, EQUITY_ROLES, LENDER_ROLES, CAPITAL_TYPES, CAPITAL_METHODS, loanSchedule, capitalSummary, openingTotals, capitalInterest, capitalCheck, geoDistance, GEO_MIN_RADIUS, clockPlace, clockWhere, mustClock, isClockedIn, stockCapOf, stockShown, orderOuts, serveBlocked, kitchenOnly, CF_SECTIONS, CF_ROWS, cfRow, accountOf, cashLedger, openingCash, cfPeriods, cashFlow, cashPosition, isMobileMoney, momoNetwork, MOMO_USES, momoAccountsFor, calcMomoFee, validatePayment, saleTxnId, billTxnId, paymentFees, SHIP_STATUSES, COST_CATEGORIES, ADJ_REASONS, EXPENSE_CATS, saleTotals, saleTip, SOCIALS, socialLinks, computeAll, allocate, validateSale, lotCostAt, lotCostChanged, stampSaleCosts,
+    PACK_NAMES, packsOf, packText, lineQtyText, STD_UOM, DEFAULT_UNITS, unitsOf, isStdUnit, uomKey, uomBase, uomFactor, uomDecimal, uomPlural, uomsOf, sellUnitsOf, uomAutoPrice, LOSS_CAUSES, lossCause, lossCauseOf, lossCheck, ACT_TYPES, describeChange, rolesWith, rateOf, histRate, fxHistWith, ACC_KINDS, COUNTRY_INFO, COUNTRY_CODES, BUILTIN_IDS, homeCountry, currencyFor, walletServices, normPhone, moneyAccounts, accountPicker, methodOfAccount, accountCheck, moveCheck, moveHome, moneyLedger, openingMoney, accountBalances, netWorth, replacementCost, accLoc, placesOf, whereIs, HANDLE_SERVICES, readHandle, RETURN_REASONS, TRANSFER_REASONS, CURRENCIES, validateTransfer, isWholesale, autoPrice, priceFloor, collectedBy, billTotals, dueDateOf, lotCap, customerBalance, creditLimitOf, num, roundTo, DEFAULT_SETTINGS, DEFAULT_MOMO_FEE_TABLES, CATEGORIES, SOURCE_TYPES, EXPENSE_STAGES, EXPENSE_PHASES, expenseStage, allocTax, sellingPrices, PROMO_TYPES, promoStatus, promoActive, promoCovers, promoPriceOf, localDay, currencySymbolOf, shipPhase, CONDITIONS, WORKING, DELIVERY_MODES, OUR_DELIVERY, DELIVERY_PAY_WHEN, deliveryRule, handOverBlock, DELIVERY_PAYERS, DELIVERY_STATUSES, deliveryModeLabel, isDelivery, deliveryFeeDue, cleanDelivery, shopCatalog, FEATURES, FEATURE_KEYS, EDITIONS, EDITION_KEYS, editionOf, editionLabel, editionShort, BAR_CATEGORIES, locWord, limitLabel, editionHas, featuresOf, featureOn, anyOn, PERM_FEATURE, permFeatureOn, ROUTE_FEATURE, routeFeatureOn, COLLECTION_FEATURE, HIDDEN_WHEN_OFF, permsWithFeatures, staffIdOf, PAY_TYPES, isWeekKey, weekOf, inPeriod, payEvery, periodOf, LEAVE_TYPES, LEAVE_STATUS, CLOCK, STAFF_DEFAULTS, DEFAULT_SHIFTS, dowOf, shiftsOf, isOvernight, shiftMins, shiftTimes, rotaId, planOf, plannedShift, clockDayFor, staffRules, dayState, clockNext, leaveDates, leavePaid, leaveBalance, leaveOverlaps, staffMonth, payslipDraft, tillMoves, monthDays, datesBetween, shopSlugify, shopSlugError, SHOP_SLUG_RE, publicItem, validateShopOrder, PAY_METHODS, SALE_PAY_METHODS, PURCHASE_PAY_METHODS, newTxnId, EQUITY_ROLES, LENDER_ROLES, CAPITAL_TYPES, CAPITAL_METHODS, loanSchedule, capitalSummary, openingTotals, capitalInterest, capitalCheck, geoDistance, GEO_MIN_RADIUS, clockPlace, clockWhere, mustClock, isClockedIn, stockCapOf, stockShown, orderOuts, serveBlocked, kitchenOnly, CF_SECTIONS, CF_ROWS, cfRow, accountOf, cashLedger, openingCash, cfPeriods, cashFlow, cashPosition, isMobileMoney, momoNetwork, MOMO_USES, momoAccountsFor, calcMomoFee, validatePayment, saleTxnId, billTxnId, paymentFees, SHIP_STATUSES, COST_CATEGORIES, ADJ_REASONS, EXPENSE_CATS, saleTotals, saleTip, SOCIALS, socialLinks, computeAll, allocate, validateSale, lotCostAt, lotCostChanged, stampSaleCosts,
     servedUnpaid, tabReturned, stockMovements, MOVE_TYPES, orderNoText, venueClock, recipeShort, isBatch, saleUses, takeawayOf, validateTakeaway, takeawayStage, RESTO_FEATURES, VENUE_TYPES, venueLabel, VENUE_PLANS, venueStations, stationOf, MENU_CATS, DRINK_CATS, hhActive, menuPrice, menuUnits, allocUpTo, allocMenu, tabLines, validateMenuOrder, orderState, loyaltyPoints, RESV_STATUSES, menuKind,
     PERMS, ROLES, permsFor, SELL_UNITS, SIZE_UNITS, convertSize, sizeLabel, saleFacts, groupBy, summarize, inventoryHealth, projections, addDays, daysBetween };
 });

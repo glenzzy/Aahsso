@@ -37,7 +37,7 @@ VIEWS.buy = {
     let groups = purchaseGroups(lots);
     if (q) groups = groups.filter((g) => (g.vendor + ' ' + g.po + ' ' + g.txnId + ' ' + g.source + ' ' + (g.first.vendorPhone || '') + ' ' + g.lots.map((l) => ((byId('products', l.productId) || {}).name || '') + ' ' + (l.lotNumber || '')).join(' ') + ' ' + (g.bill ? (g.bill.payments || []).map((p) => p.ref || '').join(' ') : '')).toLowerCase().includes(q));
     K._buyGroups = groups;
-    const m = monthStr(); const mLots = K.raw.lots.filter((l) => (l.purchaseDate || '').slice(0, 7) === m);
+    const m = monthStr(); const mLots = K.raw.lots.filter((l) => !l.opening && (l.purchaseDate || '').slice(0, 7) === m); // starting stock was not bought this month
     const spent = mLots.reduce((a, l) => a + K.C.lotX[l.id].paidX * num(l.qty), 0), tax = mLots.reduce((a, l) => a + K.C.lotX[l.id].taxX * num(l.qty), 0);
     const owed = purchaseGroups(K.raw.lots).reduce((a, g) => a + (g.bx && g.bill.status !== 'cancelled' ? Math.max(0, g.bx.balanceX) : 0), 0);
     const wait = waitingLots(); const waitU = wait.reduce((a, l) => a + num(l.qty), 0);

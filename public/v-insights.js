@@ -20,7 +20,7 @@ const Insights = (() => {
   /* ---------- one builder per page: returns { sum: 'short line in the header', parts: [html, …] } ---------- */
   const B = {};
   B.sales = () => {
-    const ds = daysBack(14); const per = {}; visibleSales().forEach((s) => { const x = K.C.saleX[s.id]; if (!x || x.status === 'cancelled') return; const d = saleDate(s); if (d >= ds[0]) per[d] = (per[d] || 0) + x.net; });
+    const ds = daysBack(14); const per = {}; visibleSales().forEach((s) => { const x = K.C.saleX[s.id]; if (!x || x.status === 'cancelled' || s.opening) return; const d = saleDate(s); if (d >= ds[0]) per[d] = (per[d] || 0) + x.net; });
     const t = per[today()] || 0, y = per[KC.addDays(today(), -1)] || 0; const owed = sum(visibleSales(), (s) => { const x = K.C.saleX[s.id]; return x && x.status !== 'cancelled' ? Math.max(0, x.balance) : 0; });
     const pays = {}; visibleSales().forEach((s) => (s.payments || []).forEach((p) => { if (p.date >= ds[0] && num(p.amount) > 0) pays[p.method || 'Cash'] = (pays[p.method || 'Cash'] || 0) + num(p.amount); }));
     if (!Object.keys(per).length && !owed) return null;
