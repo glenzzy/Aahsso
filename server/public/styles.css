@@ -3697,3 +3697,61 @@ label.f>.f-l .itip{margin-left:4px}
 .mv-bal.bad{color:var(--bad);font-weight:500}
 .mv-g>.mv-note{grid-column:1/-1;margin-top:0}
 .mv-same>.mv-nf{grid-column:1/-1}
+
+/* ---------- net worth: what you have and what you owe (a small balance sheet) ---------- */
+.bs{padding:0;overflow:hidden}
+.bs-top{padding:16px 20px 0}.bs-top h3{margin:0;font-size:14px}
+.bs-cols{display:grid;grid-template-columns:1fr 1fr;gap:0}
+.bs-side{padding:14px 20px 18px;min-width:0}
+.bs-side+.bs-side{border-left:1px solid var(--line2)}
+.bs-h{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding-bottom:10px;margin-bottom:6px;border-bottom:2px solid var(--ink)}
+.bs-h span{font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--ink2)}
+.bs-h b{font-size:18px;font-weight:600;white-space:nowrap}
+.bs-bar{display:flex;height:8px;border-radius:999px;overflow:hidden;background:var(--line2);margin:10px 0 6px}
+.bs-bar i{display:block;height:100%}
+.bs-m{background:var(--brand)}.bs-bar .bs-g,.bs-key .bs-g{background:var(--accent)}.bs-o{background:var(--info)}
+.bs-key{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:10.5px;color:var(--ink2);margin-bottom:4px}
+.bs-key span{display:inline-flex;align-items:center;gap:5px}.bs-key i{width:8px;height:8px;border-radius:2px;display:inline-block}
+div.bs-g{margin-top:12px}
+.bs-gh{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:4px 0;font-size:10.5px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--ink3)}
+.bs-gh b{font-size:11.5px;letter-spacing:0;color:var(--ink2);font-weight:600}
+.bs-l{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(96px,auto);gap:4px 12px;align-items:baseline;padding:8px 0;border-top:1px solid var(--line2);font-size:12.5px}
+.bs-l:not(:has(.bs-own)){grid-template-columns:minmax(0,1fr) minmax(96px,auto)}
+.bs-n{display:flex;flex-direction:column;min-width:0}
+.bs-n span{font-weight:500}
+.bs-n small{font-size:10.5px;color:var(--ink3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bs-n em{font-style:normal;font-size:10.5px;color:var(--bad);margin-top:2px}
+.bs-own{font-size:11.5px;color:var(--ink3);white-space:nowrap}
+.bs-l>b{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.bs-l.neg>b{color:var(--bad)}
+.bs-none{display:flex;align-items:center;gap:8px;padding:14px 12px;margin-top:10px;border-radius:10px;background:var(--bg);font-size:12px;color:var(--ink2)}
+.bs-none.ok{background:var(--okSoft);color:var(--ok)}
+.bs-cash{margin-top:16px;padding:14px;border-radius:12px;background:var(--bg)}
+.bs-ch{display:flex;align-items:center;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--ink2);margin-bottom:6px}
+.bs-cv{display:flex;flex-direction:column;padding:4px 0}
+.bs-cv b{font-size:19px;font-weight:600}
+.bs-cv small{font-size:10.5px;color:var(--ink3)}
+.bs-cv.neg b{color:var(--bad)}
+.bs-warn{display:flex;gap:8px;align-items:flex-start;margin:8px 0 0;padding:8px 10px;border-radius:8px;background:var(--badSoft);color:#8f2f20;font-size:11.5px}
+.bs-warn svg{flex:none;margin-top:2px}
+.bs-eq{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:10px 16px;padding:14px 20px;background:var(--bg);border-top:1px solid var(--line2)}
+.bs-eq>div{display:flex;flex-direction:column;align-items:flex-end}
+.bs-eq small{font-size:10.5px;color:var(--ink3)}
+.bs-eq b{font-size:14px;font-weight:600;white-space:nowrap}
+.bs-eq>i{font-style:normal;font-size:16px;color:var(--ink3)}
+.bs-net{padding:6px 12px;border-radius:10px;background:var(--ink);color:#fff}
+.bs-net small{color:#aab6c2}.bs-net b{font-size:16px}
+.bs-net.neg{background:var(--bad)}
+@media (max-width:820px){
+  .bs-cols{grid-template-columns:1fr}
+  .bs-side+.bs-side{border-left:0;border-top:1px solid var(--line2)}
+  .bs-top,.bs-side,.bs-eq{padding-left:14px;padding-right:14px}
+  .bs-l{grid-template-columns:minmax(0,1fr) auto}
+  .bs-l .bs-own{grid-column:1;grid-row:2;font-size:10.5px}
+  .bs-l>b{grid-column:2;grid-row:1}
+  .bs-eq{justify-content:space-between;gap:8px}
+  .bs-eq>div{align-items:flex-start}
+  .bs-eq>i{display:none}
+  .bs-eq>div:not(.bs-net){flex:1 1 40%}
+  .bs-net{flex:1 1 100%;flex-direction:row!important;justify-content:space-between;align-items:center!important}
+}

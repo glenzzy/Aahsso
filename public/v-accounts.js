@@ -339,28 +339,41 @@ function finNetWorth() {
       steps.map(([l, v, sb, k], i) => '<div class="nw-b nw-' + k + '"><div class="nw-bl"><span>' + (i ? (v < 0 ? '− ' : '+ ') : '') + esc(l) + '</span><small>' + esc(sb) + '</small></div><div class="nw-bt"><i class="' + (i && v < 0 ? 'neg' : '') + '" style="width:' + Math.max(1, Math.round(Math.abs(v) / big * 100)) + '%"></i></div><b class="money' + (i && v < 0 ? ' f-neg' : '') + '">' + V(Math.abs(v)) + '</b></div>').join('') +
       '<div class="nw-b nw-now"><div class="nw-bl"><span>= Now</span></div><div class="nw-bt"><i style="width:' + Math.max(1, Math.round(Math.abs(nw.net) / big * 100)) + '%"></i></div><b class="money">' + V(nw.net) + '</b></div></div></div>';
   } // no starting position yet: the Financials page already asks for it at the top
-  // the details, folded: every account, what is owed, the rates, the costs abroad
-  const line = (l, own, home, sub) => '<div class="nw-l"><span>' + l + (sub ? '<small>' + sub + '</small>' : '') + '</span>' + (own ? '<span class="money muted">' + own + '</span>' : '<span></span>') + '<b class="money' + (home < -0.5 ? ' f-neg' : '') + '">' + V(home) + '</b></div>';
-  h += '<div class="card pad mb nw-more"><details><summary>What you have and what you owe</summary><div class="fin-row mt"><div><div class="row between mb"><b>What you have</b><b class="money">' + V(nw.assets) + '</b></div>' +
-    nw.money.map((r) => line(esc(r.name), isFx(r.currency) || show !== base ? money(r.bal, r.currency) : '', r.value, esc(accSub(r)))).join('') +
-    (nw.stock ? line('Stock', '', nw.stock, 'at what it cost') : '') + (nw.transit ? line('Goods on the way', '', nw.transit, 'bought, not arrived yet') : '') +
-    (nw.receivables ? line('Customers owe you', '', nw.receivables) : '') + (nw.equipment ? line('Equipment', '', nw.equipment, 'value after wear') : '') + '</div>' +
-    '<div><div class="row between mb"><b>What you owe</b><b class="money">' + V(nw.liabilities) + '</b></div>' +
-    (nw.payables.length ? nw.payables.map((p) => line(isFx(p.currency) ? 'Suppliers, in ' + p.currency : 'Suppliers', isFx(p.currency) ? money(p.owed, p.currency) : '', p.value, p.n + ' bill' + (p.n === 1 ? '' : 's'))).join('') : '') +
-    (nw.loans ? line('Loans', '', nw.loans, 'still to repay') : '') + (!nw.payables.length && !nw.loans ? '<div class="hint">Nothing owed.</div>' : '') +
-    '<div class="nw-cash"><b>Cash you can spend</b>' + Object.entries(nw.cash).map(([c, v]) => '<div><b class="money">' + money(v, c) + '</b><small>' + (c === base ? 'for costs at home' : 'for buying and costs where ' + c + ' is used') + '</small></div>').join('') + '</div></div></div></details>';
+  // what you have and what you owe: a small balance sheet, grouped, with the totals and how they make the net worth
+  const row = (l, sub, own, home, warn) => '<div class="bs-l' + (home < -0.5 ? ' neg' : '') + '"><div class="bs-n"><span>' + l + '</span>' + (sub ? '<small>' + sub + '</small>' : '') + (warn ? '<em>' + warn + '</em>' : '') + '</div>' +
+    (own ? '<span class="bs-own money">' + own + '</span>' : '') + '<b class="money">' + V(home) + '</b></div>';
+  const grp = (t, total, rows) => rows.length ? '<div class="bs-g"><div class="bs-gh"><span>' + t + '</span><b class="money">' + V(total) + '</b></div>' + rows.join('') + '</div>' : '';
+  const moneyT = nw.money.reduce((a, r) => a + r.value, 0), goodsT = nw.stock + nw.transit, otherT = nw.receivables + nw.equipment;
+  const have = grp('Money', moneyT, nw.money.map((r) => row(esc(r.name), accSub(r) === r.name ? '' : esc(accSub(r)), isFx(r.currency) || show !== base ? money(r.bal, r.currency) : '', r.value, r.value < -0.5 ? 'Below zero: more went out than came in. Check its starting balance.' : ''))) +
+    grp('Goods', goodsT, [nw.stock ? row('Stock', 'at what it cost', '', nw.stock) : '', nw.transit ? row('Goods on the way', 'bought, not arrived yet', '', nw.transit) : ''].filter(Boolean)) +
+    grp('Other things you own', otherT, [nw.receivables ? row('Customers owe you', '', '', nw.receivables) : '', nw.equipment ? row('Equipment', 'value after wear', '', nw.equipment) : ''].filter(Boolean));
+  const owe = grp('Suppliers', nw.payables.reduce((a, p) => a + p.value, 0), nw.payables.map((p) => row(isFx(p.currency) ? 'Bills in ' + esc(p.currency) : 'Bills', p.n + ' bill' + (p.n === 1 ? '' : 's'), isFx(p.currency) ? money(p.owed, p.currency) : '', p.value))) +
+    grp('Loans', nw.loans, nw.loans ? [row('Loans', 'still to repay', '', nw.loans)] : []);
+  // the mix of what you have, as one bar (only the parts above zero)
+  const mix = [['Money', moneyT, 'm'], ['Goods', goodsT, 'g'], ['Owed to you & equipment', otherT, 'o']].filter((x) => x[1] > 0.5); const mixT = mix.reduce((a, x) => a + x[1], 0);
+  const bar = mix.length > 1 ? '<div class="bs-bar">' + mix.map(([, v, k]) => '<i class="bs-' + k + '" style="width:' + (v / mixT * 100).toFixed(1) + '%"></i>').join('') + '</div><div class="bs-key">' + mix.map(([l, v, k]) => '<span><i class="bs-' + k + '"></i>' + l + ' ' + Math.round(v / mixT * 100) + '%</span>').join('') + '</div>' : '';
+  const cash = Object.entries(nw.cash);
+  const spend = cash.length ? '<div class="bs-cash"><div class="bs-ch">Cash you can spend' + infoTip('Your money in every till, wallet and bank, in each currency. Goods, equipment and what customers owe you are not cash yet.') + '</div>' +
+    cash.map(([c, v]) => '<div class="bs-cv' + (v < -0.5 ? ' neg' : '') + '"><b class="money">' + money(v, c) + '</b><small>' + (c === base ? 'for costs at home' : 'for buying and costs where ' + esc(c) + ' is used') + '</small></div>').join('') +
+    (cash.some(([, v]) => v < -0.5) ? '<p class="bs-warn">' + ic('alert', 'sm') + '<span>Below zero means more money was recorded going out than coming in. Set or check the starting capital, so each account starts from what it really held.</span></p>' : '') + '</div>' : '';
+  h += '<section class="card mb bs">' + '<header class="bs-top"><h3>What you have and what you owe</h3></header><div class="bs-cols">' +
+    '<div class="bs-side"><div class="bs-h"><span>What you have</span><b class="money">' + V(nw.assets) + '</b></div>' + bar + (have || '<div class="bs-none">Nothing yet.</div>') + '</div>' +
+    '<div class="bs-side"><div class="bs-h"><span>What you owe</span><b class="money">' + V(nw.liabilities) + '</b></div>' + (owe || '<div class="bs-none ok">' + ic('check', 'sm') + 'You owe nothing: no bills to pay and no loans.</div>') + spend + '</div></div>' +
+    '<footer class="bs-eq"><div><small>What you have</small><b class="money">' + V(nw.assets) + '</b></div><i>−</i><div><small>What you owe</small><b class="money">' + V(nw.liabilities) + '</b></div><i>=</i><div class="bs-net' + (nw.net < -0.5 ? ' neg' : '') + '"><small>Net worth</small><b class="money">' + V(nw.net) + '</b></div></footer></section>';
+  // folded below: the exchange rates and the running costs abroad, when there are any
+  let more = '';
   if (fxCurs.length) {
     const ex = nw.exchange; const rows = [['Money held in other currencies', ex.money], ['Bills owed in other currencies', ex.bills], ['Loans in other currencies', ex.loans], ['Paid at another rate than the bill', ex.realized]].filter((x) => Math.round(x[1]));
-    h += '<details><summary>Exchange rates <b class="money ' + (ex.total < 0 ? 'f-neg' : 'f-pos') + '">' + (ex.total < 0 ? '−' : '+') + V(Math.abs(ex.total)) + '</b></summary><div class="mt">' +
+    more += '<details><summary>Exchange rates <b class="money ' + (ex.total < 0 ? 'f-neg' : 'f-pos') + '">' + (ex.total < 0 ? '−' : '+') + V(Math.abs(ex.total)) + '</b></summary><div class="mt">' +
       (rows.length ? rows.map(([l, v]) => '<div class="row between cl"><span>' + l + '</span><span class="money ' + (v < 0 ? 'f-neg' : 'f-pos') + '">' + (v < 0 ? '−' : '+') + V(Math.abs(v)) + '</span></div>').join('') : '<div class="hint">No change from the rate yet.</div>') +
       '<p class="tiny muted mt">Not part of the profit: your stock keeps the rate of the day it was bought. Today: ' + fxCurs.map((c) => '1 ' + c + ' = ' + fmtRate(rt(c)) + ' ' + baseSym()).join(' · ') + '.</p></div></details>';
   }
   const m = monthStr(); const L = KC.cashLedger(K.raw, S()).filter((x) => x.src === 'expenses' && x.date.slice(0, 7) === m);
   if (L.length) {
     const by = {}; L.forEach((x) => { const a = accGet(x.accId) || {}; const k = (a.country || '') + '|' + x.cur; (by[k] = by[k] || { country: a.country || '', cur: x.cur, own: 0, home: 0 }); by[k].own += x.camt; by[k].home += x.amount; });
-    h += '<details><summary>Running costs this month, by country</summary><div class="mt">' + Object.values(by).map((g) => '<div class="row between cl"><span>' + esc(countryName(g.country) || 'Other') + '</span><span class="money">' + ownAndHome(g.own, g.cur, g.home) + '</span></div>').join('') + '</div></details>';
+    more += '<details><summary>Running costs this month, by country</summary><div class="mt">' + Object.values(by).map((g) => '<div class="row between cl"><span>' + esc(countryName(g.country) || 'Other') + '</span><span class="money">' + ownAndHome(g.own, g.cur, g.home) + '</span></div>').join('') + '</div></details>';
   }
-  h += '</div>';
+  if (more) h += '<div class="card pad mb nw-more">' + more + '</div>';
   return h;
 }
 A.nwCur = (el) => { K.ui.nwCur = el.dataset.v; render(true); };
