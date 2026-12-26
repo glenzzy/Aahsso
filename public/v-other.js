@@ -72,9 +72,10 @@ function homeWelcome(hello) {
     ['sell', 'Start selling', 'At the shop, by phone or online', visibleSales().length > 0, can('sell')],
   ].filter((x) => x[4]);
   const next = steps.find((x) => !x[3]);
-  return '<div class="welcome"><div class="hint">' + fmtDate(todayStr()) + '</div><h1>' + hello + (K.me.name ? ', ' + esc(K.me.name.split(' ')[0]) : '') + '</h1>' +
+  const guide = typeof setupCard === 'function' && navOk('setup'); // owners: the setup guide, in short
+  return '<div class="welcome' + (guide ? ' su-welcome' : '') + '"><div class="hint">' + fmtDate(todayStr()) + '</div><h1>' + hello + (K.me.name ? ', ' + esc(K.me.name.split(' ')[0]) : '') + '</h1>' +
     '<p class="muted">' + (isStore() ? 'Aahsso keeps your shop in order: what you buy, what you sell, what you have left and who owes you.' : 'Aahsso follows your goods from the shop where you buy them to the customer who buys them from you.') + '</p><button class="btn tour-btn mb2" data-a="tourStart"><span class="tour-q" aria-hidden="true">?</span>Take the 1-minute tour</button>' +
-    '<ol class="wsteps card">' + steps.map(([r, t, d, done], i) => '<li class="' + (done ? 'done' : x_(next, r) ? 'now' : '') + '" data-a="go" data-r="' + r + '" role="button" tabindex="0"><span class="ws-n">' + (done ? ic('check', 'sm') : i + 1) + '</span><div class="grow"><div class="ws-t">' + t + '</div><div class="hint">' + d + '</div></div>' + (x_(next, r) ? '<span class="btn sm pri">Start</span>' : ic('chev', 'sm')) + '</li>').join('') + '</ol></div>';
+    (guide ? setupCard() + '</div>' : '<ol class="wsteps card">' + steps.map(([r, t, d, done], i) => '<li class="' + (done ? 'done' : x_(next, r) ? 'now' : '') + '" data-a="go" data-r="' + r + '" role="button" tabindex="0"><span class="ws-n">' + (done ? ic('check', 'sm') : i + 1) + '</span><div class="grow"><div class="ws-t">' + t + '</div><div class="hint">' + d + '</div></div>' + (x_(next, r) ? '<span class="btn sm pri">Start</span>' : ic('chev', 'sm')) + '</li>').join('') + '</ol></div>');
 }
 const x_ = (next, r) => !!next && next[0] === r;
 document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches && e.target.matches('.wsteps li')) e.target.click(); });
@@ -88,10 +89,11 @@ VIEWS.home = {
     const todos = homeTodos();
     const empty = !K.raw.products.length && can('purchases');
     const byMode = Object.entries(d.byMethod).filter(([, v]) => v).map(([k, v]) => k.replace('Orange Money', 'OM').replace('MTN MoMo', 'MoMo') + ' ' + fmt(v)).join(' · ');
-    if (typeof isResto === 'function' && isResto()) return restoHome(hello);
+    const sb = typeof setupBanner === 'function' ? setupBanner() : ''; // setup not finished: a slim reminder on top
+    if (typeof isResto === 'function' && isResto()) return sb + restoHome(hello);
     if (empty) return homeWelcome(hello);
-    if (isStore()) return storeHome(hello, t, d, todos, recent);
-    return '<div class="home-head"><div><div class="hint">' + fmtDate(t) + (can('salesAll') ? '' : ' · your sales') + '</div><h1>' + hello + (K.me.name ? ', ' + esc(K.me.name.split(' ')[0]) : '') + '</h1></div><div class="row gap6"><button class="btn tour-btn" data-a="tourStart"><span class="tour-q" aria-hidden="true">?</span>How Aahsso works</button>' + (can('sell') ? '<a class="btn pri lg desk-only" href="#sell">' + ic('sell') + 'New sale</a>' : '') + '</div></div>' + phaseHead('', true) +
+    if (isStore()) return sb + storeHome(hello, t, d, todos, recent);
+    return sb + '<div class="home-head"><div><div class="hint">' + fmtDate(t) + (can('salesAll') ? '' : ' · your sales') + '</div><h1>' + hello + (K.me.name ? ', ' + esc(K.me.name.split(' ')[0]) : '') + '</h1></div><div class="row gap6"><button class="btn tour-btn" data-a="tourStart"><span class="tour-q" aria-hidden="true">?</span>How Aahsso works</button>' + (can('sell') ? '<a class="btn pri lg desk-only" href="#sell">' + ic('sell') + 'New sale</a>' : '') + '</div></div>' + phaseHead('', true) +
       ((K.info.mode === 'saas' || K.raw.staff.length) && has('attendance') ? '<div class="mb2">' + clockCard(true) + '</div>' : '') +
       '<div class="kpis kp-fold mb2' + foldCls('homeKpis') + '">' + kpi('Sales today', F(d.revenue), d.n + ' receipt' + (d.n === 1 ? '' : 's') + (seeCost() && d.revenue ? ' · profit ' + fmt(d.profit) : '')) + kpi('Collected today', F(d.collected), byMode || 'Nothing yet') +
         kpi('Owed to you', F(receivables()), owing + ' open sale' + (owing === 1 ? '' : 's')) + kpi('This month', F(mo.revenue), seeCost() ? 'profit ' + fmt(mo.profit) : mo.n + ' receipts') + '</div>' + foldBtn('homeKpis', 'Owed to you · this month') +
@@ -480,7 +482,7 @@ const setDirty = () => { K.viewDirty = true; const b = $('#setBar'); if (b) b.cl
   if (e.target.closest('#set-currency')) fxExamples();
   if (e.target.id === 'remTpl' || e.target.closest('#set-money') || e.target.name === 'businessName') remPreview();
 }));
-A.setGo = (el) => { const t = $('#set-' + el.dataset.v); if (t) window.scrollTo({ top: t.getBoundingClientRect().top + window.scrollY - 70, behavior: 'smooth' }); };
+A.setGo = (el) => { const t = $('#set-' + el.dataset.v); const tr = $('.su-trail'); if (t) window.scrollTo({ top: t.getBoundingClientRect().top + window.scrollY - 70 - (tr && getComputedStyle(tr).position === 'sticky' ? tr.offsetHeight + 12 : 0), behavior: 'smooth' }); }; // under the setup guide bar too
 A.setDiscard = async () => { if (await confirmBox('Discard the changes you made on this page?', 'Discard', true)) { K.viewDirty = false; render(true); } };
 A.fxAdd = () => { const used = $$('[data-fxc]').map((s) => s.value); const base = ($('#baseCur') || {}).value || baseCode(); const next = (KC.CURRENCIES.find((c) => c[0] !== base && !used.includes(c[0])) || ['USD'])[0]; $('#fxBox').insertAdjacentHTML('beforeend', fxRow(next, '', base)); $$('#fxBox [data-fxr]').pop().focus(); setDirty(); fxExamples(); };
 A.fxDel = (el) => { el.closest('[data-fxrow]').remove(); setDirty(); };

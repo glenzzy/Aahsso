@@ -19,9 +19,9 @@ const homeLocked = () => K.raw.sales.some((s) => !s.opening) || K.raw.lots.some(
 const canBranches = () => has('branches') && can('settings') && (!planMax('maxLocations') || placeList().length < planMax('maxLocations'));
 const importer = () => !isStore();
 
-A.capOpening = () => {
+A.capOpening = (el) => {
   const op = byId('capital', 'opening');
-  if (op) return openingWizard(op.mode || 'existing');
+  if (op) return openingWizard(op.mode || 'existing', el && el.dataset && el.dataset.step ? +el.dataset.step : 0); // from the setup guide: straight to that step
   const sh = openSheet({ title: 'Starting capital', body: '<p class="cap-sub">How is the business starting with Aahsso?</p><div class="cap-choice">' +
     '<button type="button" data-mode="new"><i>' + ic('plus') + '</i><b>New business</b><span>Starting today. Just enter what each owner puts in.</span><em>Start with a clean slate</em></button>' +
     '<button type="button" data-mode="existing"><i>' + ic('chart') + '</i><b>Existing business</b><span>Already running. Enter your places, money, goods, owners and debts as of a date.</span><em>Run the setup</em></button></div>' });
@@ -29,7 +29,7 @@ A.capOpening = () => {
   sh.addEventListener('click', (e) => { const b = e.target.closest('[data-mode]'); if (b) { closeSheet(); openingWizard(b.dataset.mode); } });
 };
 
-function openingWizard(mode) {
+function openingWizard(mode, at) {
   const op = byId('capital', 'opening') || {}; const S0 = S(); const base0 = baseCode();
   const W = { mode, step: 0, open: '', date: op.date || todayStr(), rates: Object.assign({}, op.rates || {}), home: S0.currency || 'XAF', second: S0.currency2 || '', buyCountry: S0.buyCountry || 'US',
     places: [], accs: [], goods: [], equip: [], owners: [], loans: [], sups: [], custs: [], del: { goods: [], equip: [], sups: [], custs: [] } };
@@ -56,6 +56,8 @@ function openingWizard(mode) {
   const STEPS = mode === 'new' ? [['places', 'Places'], ['owners', 'Owners'], ['review', 'Review']] : [['places', 'Places'], ['money', 'Money'], ['goods', 'Goods'], ['owners', 'Owners'], ['debts', 'Debts'], ['review', 'Review']];
   const sh = openSheet({ title: 'Starting capital', wide: true, body: '<div class="wz-steps"></div><div class="wz-grid"><div class="wz-body"></div><aside class="wz-live" aria-live="polite"></aside></div>', foot: '<button class="btn grow" id="wzBack"></button><button class="btn pri grow" id="wzNext"></button>' });
   sh.classList.add('cap-sheet', 'wz', 'wz2'); sh._sticky = true;
+  const editing = !!op.id; // set before: every step was checked once, so any step can be opened
+  if (editing && at > 0 && at < STEPS.length) W.step = at;
 
   /* ---------- values ---------- */
   const rateOf = (c) => (c === base() ? 1 : num(W.rates[c]) || KC.rateOf(S(), c, null, W.date));
@@ -238,7 +240,7 @@ function openingWizard(mode) {
   };
   const show = (focusId) => {
     const [k] = STEPS[W.step];
-    $('.wz-steps', sh).innerHTML = STEPS.map(([, l], i) => '<button type="button" data-step="' + i + '" class="' + (i < W.step ? 'done' : i === W.step ? 'on' : '') + '"' + (i > W.step ? ' disabled' : '') + '><i>' + (i < W.step ? ic('check', 'sm') : i + 1) + '</i><em>' + l + '</em></button>').join('');
+    $('.wz-steps', sh).innerHTML = STEPS.map(([, l], i) => '<button type="button" data-step="' + i + '" class="' + (i < W.step ? 'done' : i === W.step ? 'on' : '') + '"' + (i > W.step && !editing ? ' disabled' : '') + '><i>' + (i < W.step ? ic('check', 'sm') : i + 1) + '</i><em>' + l + '</em></button>').join('');
     $('.wz-body', sh).innerHTML = STEP[k]() + lists();
     $('#wzBack', sh).textContent = W.step ? 'Back' : 'Cancel';
     $('#wzNext', sh).innerHTML = k === 'review' ? ic('check') + 'Start' : 'Next';
@@ -299,7 +301,7 @@ function openingWizard(mode) {
   sh.addEventListener('click', (e) => {
     const t = e.target;
     if (t.closest('.itip')) return;
-    const st = t.closest('[data-step]'); if (st && !st.disabled) { W.step = +st.dataset.step; W.open = ''; show(); return; }
+    const st = t.closest('[data-step]'); if (st && !st.disabled) { const to = +st.dataset.step; if (to === W.step) return; if (to > W.step) { leave().then((ok) => { if (ok) { W.step = to; W.open = ''; show(); } }); return; } W.step = to; W.open = ''; show(); return; }
     const n = t.closest('[data-newacc]'); if (n) { newAcc(n.dataset.newacc, n.dataset.country || ''); return; }
     const ed = t.closest('[data-accedit]'); if (ed) { accForm(ed.dataset.accedit, { done: () => show() }); return; }
     const op = t.closest('[data-open]'); if (op) { W.open = W.open === op.dataset.open ? '' : op.dataset.open; const k = W.open.split('.')[0]; show(W.open ? W.open + '.' + FIRST[k] : ''); return; }
@@ -320,10 +322,14 @@ function openingWizard(mode) {
     set(p, e.target.value); show(p);
   });
   $('#wzBack', sh).onclick = () => { if (!W.step) return closeSheet(); W.step--; W.open = ''; show(); };
+  /** leaving a step forward: it must be right, and Places are saved then */
+  async function leave() {
+    const bad = check(); if (bad) { show(); toast(bad, true); return false; }
+    if (STEPS[W.step][0] === 'places') { const b = $('#wzNext', sh); b.disabled = true; const ok = await savePlaces(); b.disabled = false; if (!ok) return false; W.places = placeList().map((p) => Object.assign({}, W.places.find((x) => x.id === p.id) || {}, { id: p.id, main: !!p.main, name: p.main ? S().mainLocationName || '' : p.name, type: p.type || (W.places.find((x) => x.id === p.id) || {}).type, country: p.country, manager: p.manager || '' })); }
+    return true;
+  }
   $('#wzNext', sh).onclick = async () => {
-    const bad = check(); if (bad) { show(); return toast(bad, true); }
-    const k = STEPS[W.step][0];
-    if (k === 'places') { const b = $('#wzNext', sh); b.disabled = true; const ok = await savePlaces(); b.disabled = false; if (!ok) return; W.places = placeList().map((p) => Object.assign({}, W.places.find((x) => x.id === p.id) || {}, { id: p.id, main: !!p.main, name: p.main ? S().mainLocationName || '' : p.name, type: p.type || (W.places.find((x) => x.id === p.id) || {}).type, country: p.country, manager: p.manager || '' })); }
+    if (!(await leave())) return;
     if (W.step < STEPS.length - 1) { W.step++; W.open = ''; show(); $('.sb', sh).scrollTop = 0; return; }
     const b = $('#wzNext', sh); b.disabled = true; try { await saveOpening(W, oldLoans, { rateOf, toHome, ownerCur, ownerHome, ownerAcc, moneyRows, usedCurs, stockBefore, equipBefore, gUnits, totals }); } finally { b.disabled = false; }
   };
