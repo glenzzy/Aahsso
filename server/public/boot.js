@@ -203,7 +203,7 @@ A.reqAccess = async () => {
     if (col === 'settings') K.raw.settings = docs.find((d) => d.id === 'main') || {};
     else K.raw[col] = docs;
     waiting.delete(col);
-    if (!waiting.size && typeof seedMarket === 'function') setTimeout(seedMarket, 600); // Aahsso Store: the Market supplier
+    if (!waiting.size && !K._mkCalled && typeof seedMarket === 'function') { K._mkCalled = true; setTimeout(seedMarket, 600); } // Aahsso Store: the Market supplier — once, not on every refresh (a refused save refreshes the list, which looped)
     if (!waiting.size && info.mode !== 'local') { if (K.sync !== 'ok') { setTimeout(flushOutbox, 300); if (info.mode === 'cloud' && !planGate() && info.isOwner && K.me.id && K.raw.settings.ownerId !== K.me.id) setTimeout(() => saveSettings({ ownerId: K.me.id, ownerName: K.me.name || 'Owner' }), 1500); } K.sync = 'ok'; clearTimeout(timer); }
     cacheSoon();
     if (info.mode !== 'cloud' || !waiting.has('members')) {

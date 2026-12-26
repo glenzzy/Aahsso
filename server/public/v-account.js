@@ -577,7 +577,7 @@ async function refreshEntitlements() {
   try {
     const was = planGate(); const me = await K.store.req('GET', '/api/me');
     Object.assign(K.info, { features: me.features || {}, subscription: me.subscription || null, limits: me.limits || {}, tenant: me.tenant, needsPlan: !!me.needsPlan }); resolveAccess();
-    if (was && !planGate()) { if (typeof seedMarket === 'function') setTimeout(seedMarket, 600); flushOutbox(); K._bill = null; toast('Your plan has started — welcome to Aahsso!'); go('home'); render(true); } // the plan started: into the app
+    if (was && !planGate()) { K.readOnly = false; if (typeof seedMarket === 'function') setTimeout(seedMarket, 600); flushOutbox(); K._bill = null; toast('Your plan has started — welcome to Aahsso!'); go('home'); render(true); } // the plan started: into the app
   } catch (e) { }
 }
 A.billCopy = (el) => copyText(el.dataset.v);

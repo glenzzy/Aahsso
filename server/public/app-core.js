@@ -280,14 +280,17 @@ function enqueue(col, id, data) {
 }
 let _flushing = false;
 async function flushOutbox() {
-  if (_flushing || !K.outbox.length || !K.store || planGate()) return; _flushing = true; shellSync();
+  if (_flushing || !K.outbox.length || !K.store || planGate()) return;
+  if (K.readOnly && Date.now() - (K._roTry || 0) < 120000) return; // subscription ended: try again now and then, not every 15 s
+  _flushing = true; shellSync();
   try {
     while (K.outbox.length) {
       const o = K.outbox[0];
-      try { if (o.data) await withTimeout(K.store.put(o.col, o.id, o.data), 15000); else await withTimeout(K.store.del(o.col, o.id), 15000); K.outbox.shift(); persistOutbox(); }
+      try { if (o.data) await withTimeout(K.store.put(o.col, o.id, o.data), 15000); else await withTimeout(K.store.del(o.col, o.id), 15000); K.outbox.shift(); persistOutbox(); if (K.readOnly) K.readOnly = false; }
       catch (e) {
         if (isNetErr(e)) break;
         if (isPlanErr(e)) { planNudge(); break; } // kept on this phone: sent once a plan is chosen
+        if (isSubErr(e)) { subNudge(true); break; } // kept on this phone: sent once the subscription is renewed
         K.outbox.shift(); persistOutbox();
         // kept (never thrown away): a manager approves it, or it is tried again / discarded — see "need attention"
         K.failed.push({ col: o.col, id: o.id, data: o.data, error: e.message || e.code, code: e.code || '', details: e.details, at: o.at }); persistFailed();
@@ -314,6 +317,15 @@ function applyOutbox(col, docs) {
 let _planNudgeAt = 0;
 function planNudge() { if (Date.now() - _planNudgeAt < 20000) return; _planNudgeAt = Date.now(); toast('Choose a plan to start using Aahsso.', true); if (!/^#(plans|billing)$/.test(location.hash)) location.hash = '#plans'; }
 const isPlanErr = (e) => !!(e && e.code === 'choose_plan');
+/* subscription ended: the server refuses every save. Say it once (again only when the person saves something themselves,
+   and not more than every few seconds); background work and offline changes wait quietly — no toast per save */
+let _subNudgeAt = 0;
+const isSubErr = (e) => !!(e && e.code === 'subscription');
+function subNudge(quiet) {
+  const first = !K.readOnly; K.readOnly = true; K._roTry = Date.now(); shellSync();
+  if ((quiet && !first) || Date.now() - _subNudgeAt < 8000) return; _subNudgeAt = Date.now();
+  toast('Your subscription has ended — renew it to keep recording. You can still view and export your data.', true);
+}
 async function save(col, obj) {
   if (planGate()) { if (K.store && K.store._refresh) K.store._refresh(col); return false; } // the app is closed until a plan is chosen: background setup waits
   const prev = col === 'settings' ? JSON.parse(JSON.stringify(K.raw.settings || {})) : (K.raw[col] || []).find((x) => x.id === obj.id);
@@ -326,7 +338,7 @@ async function save(col, obj) {
   const after = () => { if (col === 'products' && typeof syncMenuPrices === 'function' && (!prevCopy || prevCopy.priceMax !== obj.priceMax || JSON.stringify(prevCopy.packs || []) !== JSON.stringify(obj.packs || []))) syncMenuPrices(obj); }; // one selling price everywhere
   if (K.outbox.length || navigator.onLine === false) { enqueue(col, obj.id, copy); flushOutbox(); cacheSoon(); logIt(true); after(); return true; }
   const done = col === 'settings' ? () => {} : inflight(col, obj.id, copy);
-  try { await putWithApprovals(col, obj, copy); done(); cacheSoon(); logIt(); after(); return true; }
+  try { await putWithApprovals(col, obj, copy); done(); if (K.readOnly) { K.readOnly = false; shellSync(); } cacheSoon(); logIt(); after(); return true; } // a save went through: recording is open again
   catch (e) {
     done();
     if (e && e.code === 'not_approved') { if (K.store._refresh) K.store._refresh(col); toast('Not saved — no manager approved it', true); return false; }
@@ -334,6 +346,7 @@ async function save(col, obj) {
     console.error(e);
     if (K.store._refresh) K.store._refresh(col);
     if (isPlanErr(e)) { planNudge(); return false; }
+    if (isSubErr(e)) { subNudge(); return false; }
     toast(e && e.code === 'quota_exceeded' ? 'Storage is full — export a backup and archive old records.' : 'Could not save: ' + (e.message || e.code || 'error') + (e.details ? ' — ' + e.details.join('; ') : ''), true);
     return false;
   }
@@ -423,12 +436,14 @@ function shellSync() {
   const n = K.outbox.length; const f = (K.failed || []).length;
   const pill = (cls, inner, title, act) => { el.innerHTML = '<button type="button" class="net ' + cls + '" data-a="' + (act || 'syncInfo') + '" title="' + esc(title) + '">' + inner + '</button>'; el.removeAttribute('title'); };
   if (K.info && K.info.mode === 'local') return pill('warn', '<span class="dot warn"></span>This phone only', 'Not connected to an account: data is saved on this phone only');
+  if (K.readOnly) return pill('bad', '<span class="dot bad"></span>Recording paused' + (n ? '<span class="net-n"> · ' + n + ' waiting</span>' : ''), 'Subscription ended — renew to keep recording. You can still view and export your data.' + (n ? ' Changes kept on this phone are sent once it is renewed.' : ''), 'roInfo');
   if (f) return pill('bad', '<span class="dot bad"></span>' + f + ' need attention', 'Changes made offline that the server did not accept yet', 'syncIssues');
   if (!NET.online) return pill('off', '<span class="dot off"></span>Offline' + (n ? '<span class="net-n"> · ' + n + ' saved</span>' : ''), n ? n + ' change' + (n === 1 ? '' : 's') + ' saved on this phone — sent automatically when back online' : 'No connection — you can keep working, everything is saved on this phone');
   if (n || _flushing) return pill('busy', '<span class="ld-c sm" aria-hidden="true"></span>Syncing' + (n ? ' ' + n : '') + '…', 'Sending your changes to the server');
   if (K.sync === 'loading') return pill('busy', '<span class="ld-c sm" aria-hidden="true"></span>Loading…', 'Getting your data');
   return pill('on', '<span class="dot"></span>Online<span class="net-n"> · Synced</span>', 'Online — everything is saved on the server');
 }
+A_LATE.roInfo = () => { if (typeof canBilling === 'function' && canBilling() && K.info.mode === 'saas') go('billing'); else toast('Recording is paused until the business owner renews the subscription.', true); }; // the "Recording paused" pill
 A_LATE.syncInfo = () => {
   const n = K.outbox.length; const ago = NET.at ? fmtDT(NET.at) : '';
   const row = (k, v) => '<div class="net-row"><span>' + k + '</span><b>' + v + '</b></div>';

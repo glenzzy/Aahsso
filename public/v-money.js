@@ -285,7 +285,7 @@ const supKey = (n) => String(n || '').trim().toLowerCase();
 /** Aahsso Store: a ready "Market" supplier for things bought at the market — made once per business (deleting it keeps it gone) */
 let _mkSeeding = false;
 async function seedMarket() {
-  if (_mkSeeding || planGate() || !isStore() || !K.raw.settings || K.raw.settings.marketSeeded || !(can('suppliers') || can('purchases'))) return; _mkSeeding = true;
+  if (_mkSeeding || K.readOnly || planGate() || !isStore() || !K.raw.settings || K.raw.settings.marketSeeded || !(can('suppliers') || can('purchases'))) return; _mkSeeding = true;
   try {
     if (!K.raw.suppliers.some((s) => supKey(s.name) === 'market')) await save('suppliers', { id: 'su_market', name: 'Market', type: 'Market', phone: '', notes: 'For things bought at the market' });
     await saveSettings({ marketSeeded: true });

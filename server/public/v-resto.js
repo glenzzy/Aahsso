@@ -99,7 +99,7 @@ function restoWatch(col, docs) {
     if (_seen.kds && can('kds') && !can('serve')) { const at = K.route === 'barscreen' ? 'bar' : K.route === 'kds' ? 'kitchen' : ''; const f = acc.filter((o) => !_seen.kds.has(o.id) && (!at || (o.lines || []).some((l) => (l.station || 'kitchen') === at))); if (f.length) ding((at === 'bar' ? 'New drinks · ' : at === 'kitchen' ? 'New food · ' : 'New ticket · ') + (f[0].tableLabel || 'Counter')); }
     _seen.ro = new Set(nw.map((o) => o.id)); _seen.kds = new Set(acc.map((o) => o.id));
   }
-  if (col === 'sales' && can('bills') && !K._tabSweep) { K._tabSweep = setTimeout(() => { K._tabSweep = null; (K.raw.tabs || []).filter((t) => t.status === 'open' && (t.saleIds || []).length && !dueLines(t).length && tabOwing(t) < 0.5).forEach((t) => save('tabs', Object.assign({}, t, { status: 'paid', closedAt: new Date().toISOString(), closedBy: K.me.name || '' }))); }, 1500); }
+  if (col === 'sales' && can('bills') && !K._tabSweep && !K.readOnly) { K._tabSweep = setTimeout(() => { K._tabSweep = null; (K.raw.tabs || []).filter((t) => t.status === 'open' && (t.saleIds || []).length && !dueLines(t).length && tabOwing(t) < 0.5).forEach((t) => save('tabs', Object.assign({}, t, { status: 'paid', closedAt: new Date().toISOString(), closedBy: K.me.name || '' }))); }, 1500); }
   if (col === 'tables') {
     setTimeout(bellPrompt, 0);
     const calls = new Map(docs.filter((t) => t.call && t.call.at).map((t) => [t.id, t.call.at]));
