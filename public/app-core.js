@@ -710,7 +710,7 @@ function render(force) {
   }
   if (clockLocked() && K.route !== 'profile') { $('#view').innerHTML = clockLockView(); $('#fab').classList.add('hide'); return; }
   const v = VIEWS[K.route];
-  $('#view').innerHTML = subTabs(K.route) + v.render();
+  $('#view').innerHTML = (typeof nextBanner === 'function' ? nextBanner() : '') + subTabs(K.route) + v.render(); // the next setup step, on every screen
   if (v.after) v.after();
   $('#fab').classList.toggle('hide', !['home', 'sales', 'customers'].includes(K.route));
 }

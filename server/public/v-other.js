@@ -60,22 +60,62 @@ function homeTodos() {
   if (can('assets')) { const due = K.raw.assets.filter((a) => assetDue(a).length); if (due.length) add('warn', 'truck', due.length + ' asset reminder' + (due.length === 1 ? '' : 's'), due[0].name + ': ' + dueText(assetDue(due[0])[0]), 'data-a="go" data-r="assets"'); }
   const rank = { bad: 0, warn: 1, info: 2 }; return out.sort((a, b) => rank[a.level] - rank[b.level]);
 }
+/* ---------- Getting started: one list of steps, in order ----------
+ * The same steps (and the same headings) everywhere: the Home checklist, and the "Next step" banner at the top of
+ * every screen until the business is set up. A step is done by doing it; one that does not apply can be skipped. */
+const STEP_SKIP = () => 'aahsso-steps-skip-' + ((K.info.tenant && K.info.tenant.id) || '');
+const STEP_OFF = () => 'aahsso-steps-off-' + ((K.info.tenant && K.info.tenant.id) || '');
+const stepSkipped = () => { try { return JSON.parse(localStorage.getItem(STEP_SKIP()) || '[]'); } catch (e) { return []; } };
+/** [{k, title, desc, done, ok (allowed here), act (attributes of the button), route, tab}] */
+function setupSteps() {
+  const named = S().businessName && S().businessName !== KC.DEFAULT_SETTINGS.businessName; const skip = stepSkipped();
+  const resto = typeof isResto === 'function' && isResto();
+  const st = [
+    { k: 'accounts', title: 'Add your accounts', desc: 'Cash, mobile money and banks, each in its own currency', done: K.raw.accounts.some((x) => !x.deleted), ok: canAccounts() && navOk('finance'), act: 'data-a="goAccounts"', route: 'finance', tab: 'accounts' },
+    { k: 'opening', title: 'Set your starting position', desc: 'The money you had in each account when you started with Aahsso', done: !!byId('capital', 'opening'), ok: can('capital') && navOk('finance'), act: 'data-a="capOpening"' },
+    { k: 'capital', title: 'Set your capital structure', desc: 'Owners, the money they put in, and any loans', done: !!((K.raw.funders || []).length || (K.raw.loans || []).length), ok: can('capital') && navOk('capital'), act: 'data-a="go" data-r="capital"', route: 'capital' },
+    ...(resto ? [
+      { k: 'menu', title: 'Add your menu', desc: 'What you serve: price, category and photo', done: rMenu().length > 0, ok: can('menu') && navOk('menu'), act: 'data-a="go" data-r="menu"', route: 'menu' },
+      { k: 'floor', title: 'Add your tables', desc: 'Areas and tables, and print their QR codes', done: (K.raw.tables || []).length > 0, ok: can('tables') && navOk('floor'), act: 'data-a="go" data-r="floor"', route: 'floor' },
+      { k: 'buy', title: 'Record what you bought', desc: 'The drinks and food in stock', done: K.raw.lots.length > 0, ok: can('purchases') && navOk('buy'), act: 'data-a="go" data-r="buy"', route: 'buy' },
+    ] : [
+      { k: 'settings', title: 'Add your business details', desc: 'Name, logo and MoMo numbers for receipts', done: named, ok: can('settings'), act: 'data-a="go" data-r="settings"', route: 'settings' },
+      { k: 'buy', title: 'Record what you bought', desc: (isStore() ? 'Supplier, items and price' : 'Seller, items and tax') + ' — from a receipt or an Excel list', done: K.raw.lots.length > 0, ok: can('purchases') && navOk('buy'), act: 'data-a="go" data-r="buy"', route: 'buy' },
+      { k: 'ship', title: 'Put it in a shipment', desc: 'Container, loading and shipping costs', done: K.raw.shipments.length > 0, ok: can('containers') && navOk('ship'), act: 'data-a="go" data-r="ship"', route: 'ship' },
+      { k: 'receive', title: 'Receive it locally', desc: 'Customs, unloading and prices', done: K.raw.shipments.some((x) => stIdx(x.status) >= 5), ok: can('containers') && navOk('receive'), act: 'data-a="go" data-r="receive"', route: 'receive' },
+      { k: 'sell', title: 'Start selling', desc: 'At the shop, by phone or online', done: visibleSales().length > 0, ok: can('sell') && navOk('sell'), act: 'data-a="go" data-r="sell"', route: 'sell' },
+    ]),
+  ].filter((x) => x.ok);
+  st.forEach((x) => { x.skipped = !x.done && skip.includes(x.k); });
+  return st;
+}
+/** the next step, or null when everything is done (or the guide was put away) */
+function nextStep() {
+  if (K.info.supportView || !K.member) return null;
+  try { if (localStorage.getItem(STEP_OFF()) === '1') return null; } catch (e) { }
+  const st = setupSteps(); const i = st.findIndex((x) => !x.done && !x.skipped); if (i < 0) return null;
+  return Object.assign({ n: i + 1, of: st.length, steps: st }, st[i]);
+}
+/** "Next step" at the top of every screen (not on Home while its own checklist shows) */
+function nextBanner() {
+  const x = nextStep(); if (!x || planGate()) return '';
+  if (K.route === 'home' && !K.raw.products.length && can('purchases')) return '';
+  const here = x.route && x.route === K.route && (!x.tab || K.ui.finTab === x.tab);
+  return '<div class="nx-bar" role="region" aria-label="Next step"><div class="nx-i">' + x.n + '</div><div class="grow nx-t"><div class="nx-k">Next step · ' + x.n + ' of ' + x.of +
+    '<span class="nx-dots" aria-hidden="true">' + x.steps.map((s, k) => '<i class="' + (s.done || s.skipped ? 'd' : k === x.n - 1 ? 'on' : '') + '"></i>').join('') + '</span></div><b>' + esc(x.title) + '</b><div class="tiny muted">' + esc(x.desc) + '</div></div>' +
+    '<div class="nx-a">' + (here ? '<span class="tiny muted">On this page</span>' : '<button class="btn pri" ' + x.act + '>Start this step</button>') +
+    '<button class="nx-skip" data-a="stepSkip" data-k="' + x.k + '">Skip this step</button></div>' +
+    '<button class="icon-btn nx-x" data-a="stepsOff" aria-label="Hide the guide" title="Hide the guide">' + ic('x', 'sm') + '</button></div>';
+}
+A.stepSkip = (el) => { const s = stepSkipped(); if (!s.includes(el.dataset.k)) s.push(el.dataset.k); try { localStorage.setItem(STEP_SKIP(), JSON.stringify(s)); } catch (e) { } render(true); };
+A.stepsOff = async () => { if (!(await confirmBox('Hide the step-by-step guide? You can still follow the steps on Home.', 'Hide'))) return; try { localStorage.setItem(STEP_OFF(), '1'); } catch (e) { } render(true); };
 /* First visit: no stock yet → one calm "get started" path instead of empty numbers and lists. */
 function homeWelcome(hello) {
-  const named = S().businessName && S().businessName !== KC.DEFAULT_SETTINGS.businessName;
-  const steps = [
-    ['accounts', 'Add your accounts', 'Cash, mobile money and banks, each in its own currency', K.raw.accounts.some((x) => !x.deleted), canAccounts() && navOk('finance')],
-    ['capital', 'Set your capital structure', 'Owners, the money they put in, loans and your starting capital', capitalSet(), can('capital') && navOk('capital')],
-    ['settings', 'Add your business details', 'Name, logo and MoMo numbers for receipts', named, can('settings')],
-    ['buy', 'Record what you bought', (isStore() ? 'Supplier, items and price' : 'Seller, items and tax') + ' — from a receipt or an Excel list', K.raw.lots.length > 0, can('purchases')],
-    ['ship', 'Put it in a shipment', 'Container, loading and shipping costs', K.raw.shipments.length > 0, can('containers')],
-    ['receive', 'Receive it locally', 'Customs, unloading and prices', K.raw.shipments.some((s) => stIdx(s.status) >= 5), can('containers')],
-    ['sell', 'Start selling', 'At the shop, by phone or online', visibleSales().length > 0, can('sell')],
-  ].filter((x) => x[4]);
+  const steps = setupSteps().map((x) => [x.k, x.title, x.desc, x.done || x.skipped, true, x.act]);
   const next = steps.find((x) => !x[3]);
   return '<div class="welcome"><div class="hint">' + fmtDate(todayStr()) + '</div><h1>' + hello + (K.me.name ? ', ' + esc(K.me.name.split(' ')[0]) : '') + '</h1>' +
     '<p class="muted">' + (isStore() ? 'Aahsso keeps your shop in order: what you buy, what you sell, what you have left and who owes you.' : 'Aahsso follows your goods from the shop where you buy them to the customer who buys them from you.') + '</p><button class="btn tour-btn mb2" data-a="tourStart"><span class="tour-q" aria-hidden="true">?</span>Take the 1-minute tour</button>' +
-    '<ol class="wsteps card">' + steps.map(([r, t, d, done], i) => '<li class="' + (done ? 'done' : x_(next, r) ? 'now' : '') + '" ' + (r === 'accounts' ? 'data-a="goAccounts"' : 'data-a="go" data-r="' + r + '"') + ' role="button" tabindex="0"><span class="ws-n">' + (done ? ic('check', 'sm') : i + 1) + '</span><div class="grow"><div class="ws-t">' + t + '</div><div class="hint">' + d + '</div></div>' + (x_(next, r) ? '<span class="btn sm pri">Start</span>' : ic('chev', 'sm')) + '</li>').join('') + '</ol></div>';
+    '<ol class="wsteps card">' + steps.map(([r, t, d, done, , act], i) => '<li class="' + (done ? 'done' : x_(next, r) ? 'now' : '') + '" ' + act + ' role="button" tabindex="0"><span class="ws-n">' + (done ? ic('check', 'sm') : i + 1) + '</span><div class="grow"><div class="ws-t">' + t + '</div><div class="hint">' + d + '</div></div>' + (x_(next, r) ? '<span class="btn sm pri">Start</span>' : ic('chev', 'sm')) + '</li>').join('') + '</ol></div>';
 }
 /** Financials → Accounts, where money accounts and their currencies are set up */
 A.goAccounts = () => { go('finance'); K.ui.finTab = 'accounts'; render(true); };
