@@ -1,10 +1,10 @@
 /* Aahsso — starting capital: where the business stands on the day it starts with Aahsso.
-   Six steps: Places (the shops and warehouses, the currencies) → Money (each till, bank and wallet, in its own currency)
+   Six steps: Location & Currency (the shops and warehouses, the currencies) → Money (each till, bank and wallet, in its own currency)
    → Goods (stock at each place, equipment) → Owners (what each put in) → Debts (loans, suppliers you owe, customers
    who owe you) → Review. A panel beside the steps shows the net worth as it is typed.
    Everything typed becomes a real record: products and stock at their place, equipment, supplier bills, customers'
    debts and loans — so stock, net worth, the cash handover and the debts lists all start from the same day.
-   (A new business only has Places → Owners → Review: the owners' money is all it has.) */
+   (A new business only has Location & Currency → Owners → Review: the owners' money is all it has.) */
 if (!IP.flag) IP.flag = '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>';
 if (!IP.store) IP.store = '<path d="M4 10v10h16V10M3 10l2-6h14l2 6M3 10h18M9 20v-5h6v5"/>';
 if (!IP.box) IP.box = '<path d="M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8M12 13v8"/>';
@@ -53,7 +53,7 @@ function openingWizard(mode) {
   W.owners = equityFunders().map((f) => { const e = byId('capital', 'opi_' + f.id); const fx = e && e.currency && e.currency !== base0; return { id: f.id, name: f.name, role: f.role || 'Owner', amount: e ? (fx ? num(e.fAmount) : num(e.amount)) : '', cur: fx ? e.currency : base0, rate: fx ? num(e.fxRate) : '', acc: (e && e.accountId) || '', stake: num(f.stakePct) }; });
   if (!W.owners.length) W.owners.push({ id: '', name: K.me.name && K.me.name !== 'Owner' ? K.me.name : '', role: 'Owner', amount: '', cur: base0, rate: '', acc: '', stake: 100 });
   const oldLoans = K.raw.loans.filter((l) => l.opening && !l.deleted);
-  const STEPS = mode === 'new' ? [['places', 'Places'], ['owners', 'Owners'], ['review', 'Review']] : [['places', 'Places'], ['money', 'Money'], ['goods', 'Goods'], ['owners', 'Owners'], ['debts', 'Debts'], ['review', 'Review']];
+  const STEPS = mode === 'new' ? [['places', 'Location & Currency'], ['owners', 'Owners'], ['review', 'Review']] : [['places', 'Location & Currency'], ['money', 'Money'], ['goods', 'Goods'], ['owners', 'Owners'], ['debts', 'Debts'], ['review', 'Review']];
   const sh = openSheet({ title: 'Starting capital', wide: true, body: '<div class="wz-steps"></div><div class="wz-grid"><div class="wz-body"></div><aside class="wz-live" aria-live="polite"></aside></div>', foot: '<button class="btn grow" id="wzBack"></button><button class="btn pri grow" id="wzNext"></button>' });
   sh.classList.add('cap-sheet', 'wz', 'wz2'); sh._sticky = true;
 

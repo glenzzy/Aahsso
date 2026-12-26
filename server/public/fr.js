@@ -9014,4 +9014,5 @@ i18nStart({"% / year":"% / an",
 "The drinks and food in stock":"Les boissons et la nourriture en stock",
 "Start this step":"Commencer cette étape",
 "Business location":"Emplacement de l’entreprise",
+"Location & Currency":"Emplacement et devise",
 });
