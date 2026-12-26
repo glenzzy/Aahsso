@@ -15,7 +15,7 @@ const rateNow = (c, date) => KC.rateOf(S(), c, null, date || '');
 const ACC_IC = { cash: 'wallet', bank: 'bank', mobile: 'phone' };
 const canAccounts = () => can('settings') || can('capital');
 const canMove = () => can('capital') || can('handover');
-const SHORT_COUNTRY = { US: 'USA', GB: 'UK', AE: 'UAE' };
+const SHORT_COUNTRY = { US: 'USA', GB: 'UK', AE: 'UAE', HK: 'Hong Kong' };
 function countryName(code) { if (!code) return ''; if (window.LANG !== 'fr' && SHORT_COUNTRY[code]) return SHORT_COUNTRY[code]; try { return new Intl.DisplayNames([window.LANG === 'fr' ? 'fr' : 'en'], { type: 'region' }).of(code) || code; } catch (e) { return code; } }
 /** a heading with its help behind an (i) */
 const tipHead = (title, tip, tag) => '<' + (tag || 'h3') + ' class="tip-h">' + title + (tip ? infoTip(tip, 'About ' + title) : '') + '</' + (tag || 'h3') + '>';
@@ -68,7 +68,7 @@ const someFx = () => accAll().some((a) => !a.archived && isFx(a.currency));
 A.accNew = (el) => accForm(null, { kind: (el && el.dataset && el.dataset.k) || 'bank' });
 A.accEdit = (el) => accForm(el.dataset.id);
 function countryOpts(v) {
-  const top = ['CM', 'US', 'CN', 'AE', 'NG', 'FR'];
+  const top = ['CM', 'US', 'CN', 'AE', 'TR', 'IN', 'NG', 'FR'];
   const rest = KC.COUNTRY_CODES.filter((c) => !top.includes(c)).sort((x, y) => countryName(x).localeCompare(countryName(y)));
   const o = (c) => '<option value="' + c + '"' + (c === v ? ' selected' : '') + '>' + esc(countryName(c)) + '</option>';
   return top.map(o).join('') + '<option disabled>──────</option>' + rest.map(o).join('');

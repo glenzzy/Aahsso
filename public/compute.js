@@ -255,7 +255,12 @@
   }
   const RETURN_REASONS = ['Damaged / defective', 'Expired', 'Wrong item given', 'Customer changed mind', 'Not as described', 'Other'];
   const TRANSFER_REASONS = ['Restock a branch', 'Customer order at another branch', 'Return to main warehouse', 'Rebalance slow stock', 'Other'];
-  const CURRENCIES = [['XAF', 'FCFA', 'Central African CFA franc (Cameroon, Gabon, Congo, Chad, CAR, Eq. Guinea)'], ['XOF', 'CFA', 'West African CFA franc (Senegal, Côte d\'Ivoire, Mali, Burkina, Benin, Togo, Niger)'], ['NGN', '₦', 'Nigerian naira'], ['GHS', 'GH₵', 'Ghanaian cedi'], ['RWF', 'RF', 'Rwandan franc'], ['GNF', 'FG', 'Guinean franc'], ['KES', 'KSh', 'Kenyan shilling'], ['UGX', 'USh', 'Ugandan shilling'], ['TZS', 'TSh', 'Tanzanian shilling'], ['ZAR', 'R', 'South African rand'], ['CDF', 'FC', 'Congolese franc'], ['USD', '$', 'US dollar'], ['EUR', '€', 'Euro'], ['GBP', '£', 'British pound'], ['CAD', 'C$', 'Canadian dollar'], ['CNY', '¥', 'Chinese yuan'], ['AED', 'AED', 'UAE dirham'], ['GMD', 'D', 'Gambian dalasi']];
+  const CURRENCIES = [['XAF', 'FCFA', 'Central African CFA franc (Cameroon, Gabon, Congo, Chad, CAR, Eq. Guinea)'], ['XOF', 'CFA', 'West African CFA franc (Senegal, Côte d\'Ivoire, Mali, Burkina, Benin, Togo, Niger)'], ['NGN', '₦', 'Nigerian naira'], ['GHS', 'GH₵', 'Ghanaian cedi'], ['RWF', 'RF', 'Rwandan franc'], ['GNF', 'FG', 'Guinean franc'], ['KES', 'KSh', 'Kenyan shilling'], ['UGX', 'USh', 'Ugandan shilling'], ['TZS', 'TSh', 'Tanzanian shilling'], ['ZAR', 'R', 'South African rand'], ['CDF', 'FC', 'Congolese franc'], ['USD', '$', 'US dollar'], ['EUR', '€', 'Euro'], ['GBP', '£', 'British pound'], ['CAD', 'C$', 'Canadian dollar'], ['CNY', '¥', 'Chinese yuan'], ['AED', 'AED', 'UAE dirham'], ['GMD', 'D', 'Gambian dalasi'],
+    ['TRY', '₺', 'Turkish lira'], ['INR', '₹', 'Indian rupee'], ['JPY', 'JP¥', 'Japanese yen'], ['KRW', '₩', 'South Korean won'], ['THB', '฿', 'Thai baht'], ['VND', '₫', 'Vietnamese dong'],
+    ['MYR', 'RM', 'Malaysian ringgit'], ['IDR', 'Rp', 'Indonesian rupiah'], ['SGD', 'S$', 'Singapore dollar'], ['HKD', 'HK$', 'Hong Kong dollar'], ['PKR', 'PKR', 'Pakistani rupee'], ['BDT', '৳', 'Bangladeshi taka'],
+    ['SAR', 'SAR', 'Saudi riyal'], ['QAR', 'QAR', 'Qatari riyal'], ['OMR', 'OMR', 'Omani rial'], ['EGP', 'E£', 'Egyptian pound'], ['MAD', 'MAD', 'Moroccan dirham'], ['TND', 'TND', 'Tunisian dinar'],
+    ['BRL', 'R$', 'Brazilian real'], ['MXN', 'MX$', 'Mexican peso'], ['AUD', 'A$', 'Australian dollar'], ['CHF', 'CHF', 'Swiss franc'], ['PLN', 'zł', 'Polish złoty'], ['SEK', 'SEK', 'Swedish krona'],
+    ['BIF', 'FBu', 'Burundian franc'], ['ETB', 'Br', 'Ethiopian birr']];
   // daily running costs first (recorded at the end of each day), then the monthly ones
   const EXPENSE_CATS = ['Food & drinks', 'Water', 'Local transport', 'Fuel', 'Phone & internet', 'Warehouse rent', 'Salaries & wages', 'Electricity & water', 'Marketing', 'Taxes & licences', 'MoMo / bank fees', 'Security', 'Repairs & maintenance', 'Insurance', 'Other'];
 
@@ -1515,9 +1520,15 @@
     KE: ['KES', '254', ['M-PESA', 'Airtel Money']], RW: ['RWF', '250', ['MTN MoMo', 'Airtel Money']], UG: ['UGX', '256', ['MTN MoMo', 'Airtel Money']], TZ: ['TZS', '255', ['M-PESA', 'Airtel Money']],
     CD: ['CDF', '243', ['M-PESA', 'Orange Money', 'Airtel Money']], GN: ['GNF', '224', ['Orange Money', 'MTN MoMo']], ZA: ['ZAR', '27', []],
     GM: ['GMD', '220', ['Wave', 'Afrimoney', 'QMoney']], GB: ['GBP', '44', ['PayPal']], CA: ['CAD', '1', ['Interac', 'PayPal']], DE: ['EUR', '49', ['PayPal']], BE: ['EUR', '32', ['PayPal']], IT: ['EUR', '39', ['PayPal']], ES: ['EUR', '34', ['PayPal']], NL: ['EUR', '31', ['PayPal']],
+    // where businesses often buy: Asia, the Middle East, North Africa, the Americas, the rest of Europe
+    TR: ['TRY', '90', ['PayPal']], IN: ['INR', '91', ['Paytm', 'PhonePe', 'Google Pay']], JP: ['JPY', '81', ['PayPay']], KR: ['KRW', '82', ['KakaoPay']], TH: ['THB', '66', ['PromptPay']],
+    VN: ['VND', '84', ['MoMo (Vietnam)']], MY: ['MYR', '60', ['Touch ’n Go']], ID: ['IDR', '62', ['GoPay', 'OVO']], SG: ['SGD', '65', ['PayNow']], HK: ['HKD', '852', ['PayMe', 'Alipay']],
+    PK: ['PKR', '92', ['JazzCash', 'Easypaisa']], BD: ['BDT', '880', ['bKash']], SA: ['SAR', '966', ['STC Pay']], QA: ['QAR', '974', []], OM: ['OMR', '968', []], EG: ['EGP', '20', ['Vodafone Cash']],
+    MA: ['MAD', '212', []], TN: ['TND', '216', []], BR: ['BRL', '55', ['Pix']], MX: ['MXN', '52', []], AU: ['AUD', '61', ['PayPal']], CH: ['CHF', '41', ['TWINT']], PL: ['PLN', '48', ['BLIK']],
+    PT: ['EUR', '351', ['MB Way']], GR: ['EUR', '30', []], SE: ['SEK', '46', ['Swish']], NE: ['XOF', '227', ['Airtel Money', 'Moov Money']], BI: ['BIF', '257', ['Lumicash']], ET: ['ETB', '251', ['telebirr']],
   };
   const COUNTRY_CODES = Object.keys(COUNTRY_INFO);
-  const HOME_COUNTRY = { XAF: 'CM', XOF: 'CI', NGN: 'NG', GHS: 'GH', KES: 'KE', RWF: 'RW', UGX: 'UG', TZS: 'TZ', CDF: 'CD', GNF: 'GN', ZAR: 'ZA', USD: 'US', EUR: 'FR', GBP: 'GB', CAD: 'CA', CNY: 'CN', AED: 'AE', GMD: 'GM' };
+  const HOME_COUNTRY = { XAF: 'CM', XOF: 'CI', NGN: 'NG', GHS: 'GH', KES: 'KE', RWF: 'RW', UGX: 'UG', TZS: 'TZ', CDF: 'CD', GNF: 'GN', ZAR: 'ZA', USD: 'US', EUR: 'FR', GBP: 'GB', CAD: 'CA', CNY: 'CN', AED: 'AE', GMD: 'GM', TRY: 'TR', INR: 'IN', JPY: 'JP', KRW: 'KR', THB: 'TH', VND: 'VN', MYR: 'MY', IDR: 'ID', SGD: 'SG', HKD: 'HK', PKR: 'PK', BDT: 'BD', SAR: 'SA', QAR: 'QA', OMR: 'OM', EGP: 'EG', MAD: 'MA', TND: 'TN', BRL: 'BR', MXN: 'MX', AUD: 'AU', CHF: 'CH', PLN: 'PL', SEK: 'SE', BIF: 'BI', ETB: 'ET' };
   const homeCountry = (S) => (S && S.country) || HOME_COUNTRY[(S && S.currency) || 'XAF'] || '';
   /** usual currency of a country (the person can still choose another) */
   const currencyFor = (country) => (COUNTRY_INFO[country] || [])[0] || 'USD';
