@@ -3,7 +3,7 @@
    Everything reads KC.cashLedger (sales, supplier bills, expenses incl. salaries, claims, equipment, capital & loans),
    so the tabs always agree; the starting capital gives the opening cash. */
 
-const FIN_TABS = [['summary', 'Summary', 'reports'], ['networth', 'Net worth', 'reports'], ['accounts', 'Accounts', 'reports'], ['daycash', 'Daily report', 'reports'], ['transactions', 'Transactions', 'reports'], ['cashflow', 'Cash Flow', 'reports'], ['pl', 'Profit & Loss', 'reports'], ['capital', 'Capital Structure', 'capital']];
+const FIN_TABS = [['summary', 'Summary', 'reports'], ['networth', 'Net worth', 'reports'], ['daycash', 'Daily report', 'reports'], ['transactions', 'Transactions', 'reports'], ['cashflow', 'Cash Flow', 'reports'], ['pl', 'Profit & Loss', 'reports'], ['accounts', 'Accounts', 'reports'], ['capital', 'Capital Structure', 'capital']];
 const finTabs = () => FIN_TABS.filter((t) => (t[0] === 'networth' ? can('reports') && seeCost() : t[0] === 'accounts' ? can('reports') || can('capital') || can('handover') : can(t[2])));
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const finLedger = () => KC.cashLedger(K.raw, S());
