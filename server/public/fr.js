@@ -9041,4 +9041,8 @@ i18nStart({"% / year":"% / an",
 "Swedish krona":"Couronne suédoise",
 "Burundian franc":"Franc burundais",
 "Ethiopian birr":"Birr éthiopien",
+"Every country you buy from. Goods you buy abroad wait there until they are shipped. They show as “bought, not shipped” in that country.":"Chaque pays où vous achetez. Les marchandises achetées à l’étranger y attendent d’être expédiées. Elles apparaissent comme « achetées, pas encore expédiées » dans ce pays.",
+"Add a country":"Ajouter un pays",
+"{0} is already in the list":"{0} est déjà dans la liste",
+"Country {0}":"Pays {0}",
 });

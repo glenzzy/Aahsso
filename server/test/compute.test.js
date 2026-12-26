@@ -940,3 +940,9 @@ test('closing the day: the count gap is booked, the day and the days before it a
   assert.equal(KC.lockCheck('expenses', { id: 'e2', date: '2026-12-19', amount: 500, method: 'Cash' }, null, raw, S), null, 'reopened: free again');
   assert.equal(KC.accountBalances(raw, S).rows.find((r) => r.id === 'cash').bal, 49000, 'and the gap is taken off');
 });
+
+test('where a business buys: several countries, the first is the main one', () => {
+  assert.deepEqual(KC.buyCountriesOf({}), ['US'], 'the USA by default');
+  assert.deepEqual(KC.buyCountriesOf({ buyCountry: 'CN' }), ['CN'], 'older businesses: their one country');
+  assert.deepEqual(KC.buyCountriesOf({ buyCountry: 'CN', buyCountries: ['CN', 'TR', 'XX', 'TR', 'AE'] }), ['CN', 'TR', 'AE'], 'no unknown or repeated countries');
+});
