@@ -93,7 +93,11 @@ function openingWizard(mode) {
   }
 
   /* ---------- pieces ---------- */
-  const H = (t, tip) => '<div class="wz-h"><h3>' + t + '</h3>' + (tip ? infoTip(tip, 'About ' + t) : '') + '</div>';
+  const H = (t, tip, plus) => '<div class="wz-h"><h3>' + t + '</h3>' + (tip ? infoTip(tip, 'About ' + t) : '') + (plus || '') + '</div>';
+  /** the round + after a heading: opens its little menu (W.pop) */
+  const plusBtn = (k, label, off) => '<button type="button" class="wz-plus' + (W.pop === k ? ' on' : '') + '" data-pop="' + k + '" aria-label="' + esc(label) + '" title="' + esc(label) + '" aria-expanded="' + (W.pop === k) + '"' + (off ? ' disabled' : '') + '>' + ic('plus', 'sm') + '</button>';
+  const norm = (v) => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const BUY_TOP = ['CN', 'US', 'AE', 'TR', 'IN', 'FR', 'NG', 'GB', 'DE'];
   const inpW = (p, v, a) => '<input class="inp" data-p="' + p + '" value="' + esc(v ?? '') + '" autocomplete="off" ' + (a || '') + '>';
   const selW = (p, opts, v, a) => '<select class="inp" data-p="' + p + '" ' + (a || '') + '>' + opts.map((o) => { const [k, l] = Array.isArray(o) ? o : [o, o]; return '<option value="' + esc(k) + '"' + (String(k) === String(v) ? ' selected' : '') + '>' + esc(l) + '</option>'; }).join('') + '</select>';
   const F_ = (cls, label, inner) => '<label class="f ' + cls + '"><span class="wz-lb">' + label + '</span>' + inner + '</label>';
@@ -151,11 +155,18 @@ function openingWizard(mode) {
   const STEP = {
     places: () => {
       const locked = homeLocked(); const curs = KC.CURRENCIES.map((c) => [c[0], c[0] === 'XAF' ? 'FCFA' : c[0] + ' — ' + c[2]]);
-      return H('Business location', 'Every shop, warehouse or branch. Goods and money are kept apart for each one, under the person in charge.') + list('places') +
-        '<div class="wz-adds">' + (canBranches() ? addBtn('places', 'Shop', ' data-type="Shop"') + addBtn('places', 'Warehouse', ' data-type="Warehouse"') : '<span class="tiny muted">One place on your plan' + infoTip(has('branches') ? 'Your plan allows ' + planMax('maxLocations') + ' places. Upgrade for more.' : 'Branches are not on your plan. Upgrade to add more shops or warehouses.') + '</span>') + '</div>' +
-        (importer() && mode !== 'new' ? H('Where you buy', 'Every country you buy from. Goods you buy abroad wait there until they are shipped. They show as “bought, not shipped” in that country.') +
-          '<div class="wz-buy">' + W.buyCountries.map((c, i) => '<div class="wz-buyr"><select class="inp" data-bc="' + i + '" aria-label="Country ' + (i + 1) + '">' + countryOpts(c) + '</select>' + ('<button type="button" class="icon-btn" data-bcrm="' + i + '" aria-label="Remove ' + esc(countryName(c)) + '" title="Remove">' + ic('x', 'sm') + '</button>') + '</div>').join('') + '</div>' +
-          '<div class="wz-adds"><button type="button" class="wz-add" data-bcadd="1">' + ic('plus', 'sm') + 'Add a country</button></div>' : '') +
+      const PL = [['Shop', 'store', 'Where you sell to customers'], ['Warehouse', 'home', 'Where you keep stock'], ['Online', 'globe', 'A shop on the internet']];
+      const home = KC.homeCountry(S()); const free = BUY_TOP.concat(KC.COUNTRY_CODES.filter((c) => !BUY_TOP.includes(c)).sort((a, b) => countryName(a).localeCompare(countryName(b)))).filter((c) => c !== home && !W.buyCountries.includes(c));
+      return H('Add location', 'Every shop, warehouse or branch. Goods and money are kept apart for each one, under the person in charge.', plusBtn('places', 'Add a location', !canBranches())) +
+        (W.pop === 'places' ? '<div class="wz-pop wz-pmenu" role="menu">' + PL.map(([t, i, d]) => '<button type="button" role="menuitem" data-add="places" data-type="' + t + '">' + ic(i, 'sm') + '<span><b>' + t + '</b><small>' + d + '</small></span></button>').join('') + '</div>' : '') +
+        list('places') +
+        (canBranches() ? '' : '<div class="tiny muted wz-note">One place on your plan' + infoTip(has('branches') ? 'Your plan allows ' + planMax('maxLocations') + ' places. Upgrade for more.' : 'Branches are not on your plan. Upgrade to add more shops or warehouses.') + '</div>') +
+        (importer() && mode !== 'new' ? H('Where you buy', 'Every country you buy from. Goods you buy abroad wait there until they are shipped. They show as “bought, not shipped” in that country.', plusBtn('buy', 'Add a country')) +
+          (W.pop === 'buy' ? '<div class="wz-pop wz-cpick"><div class="search">' + ic('search') + '<input class="inp" id="wzBcQ" placeholder="Search a country" autocomplete="off" aria-label="Search a country"></div><div class="wz-clist" role="listbox">' +
+            free.map((c, i) => (i === BUY_TOP.filter((x) => free.includes(x)).length && i ? '<div class="wz-csep"></div>' : '') + '<button type="button" role="option" data-bcpick="' + c + '" data-n="' + esc(norm(countryName(c) + ' ' + c + ' ' + KC.currencyFor(c))) + '"><span class="wz-flag">' + flagOf(c) + '</span><span class="grow">' + esc(countryName(c)) + '</span><small>' + KC.currencyFor(c) + '</small></button>').join('') +
+            '<div class="wz-cnone hide">No country found</div></div></div>' : '') +
+          (W.buyCountries.length ? '<div class="wz-ctrys">' + W.buyCountries.map((c, i) => '<div class="wz-ctry' + (W.flash === c ? ' new' : '') + '"><span class="wz-flag">' + flagOf(c) + '</span><span class="grow"><b>' + esc(countryName(c)) + '</b>' + (i === 0 ? '<small>Main</small>' : '') + '</span><span class="wz-cur">' + KC.currencyFor(c) + '</span><button type="button" class="icon-btn" data-bcrm="' + i + '" aria-label="Remove ' + esc(countryName(c)) + '" title="Remove">' + ic('x', 'sm') + '</button></div>').join('') + '</div>'
+            : '<div class="wz-empty-l">No country yet. Tap <b>+</b> to add where you buy.</div>') : '') +
         H('Currencies', 'Totals are in the main currency and also shown in the second one. The main currency locks once something is recorded, because every amount is saved in it.') +
         '<div class="wzg">' + F_('c6', 'Main currency' + (locked ? infoTip('Locked: records are already saved in ' + esc(W.home) + '.') : ''), selW('home', curs, W.home, locked ? 'disabled' : '')) + F_('c6', 'Also show in', selW('second', [['', 'Nothing else']].concat(curs.filter(([c]) => c !== W.home)), W.second)) + '</div>';
     },
@@ -305,18 +316,25 @@ function openingWizard(mode) {
   sh.addEventListener('click', (e) => {
     const t = e.target;
     if (t.closest('.itip')) return;
-    const st = t.closest('[data-step]'); if (st && !st.disabled) { W.step = +st.dataset.step; W.open = ''; show(); return; }
+    const st = t.closest('[data-step]'); if (st && !st.disabled) { W.step = +st.dataset.step; W.open = ''; W.pop = ''; show(); return; }
     const n = t.closest('[data-newacc]'); if (n) { newAcc(n.dataset.newacc, n.dataset.country || ''); return; }
     const ed = t.closest('[data-accedit]'); if (ed) { accForm(ed.dataset.accedit, { done: () => show() }); return; }
     const op = t.closest('[data-open]'); if (op) { W.open = W.open === op.dataset.open ? '' : op.dataset.open; const k = W.open.split('.')[0]; show(W.open ? W.open + '.' + FIRST[k] : ''); return; }
     // where you buy: add, remove a country (goods waiting in a removed country move to the first one)
+    const pop = t.closest('[data-pop]'); if (pop) { W.pop = W.pop === pop.dataset.pop ? '' : pop.dataset.pop; show(); if (W.pop === 'buy') setTimeout(() => { const q = $('#wzBcQ', sh); if (q) q.focus(); }, 30); return; }
+    const pk = t.closest('[data-bcpick]'); if (pk) { const c = pk.dataset.bcpick; if (!W.buyCountries.includes(c)) W.buyCountries.push(c); W.pop = ''; W.flash = c; show(); setTimeout(() => { W.flash = ''; }, 1200); return; }
+    if (W.pop && !t.closest('.wz-pop')) { W.pop = ''; if (!t.closest('[data-add]')) { show(); return; } } // a click elsewhere closes the little menu
     if (t.closest('[data-bcadd]')) { const pick = ['CN', 'US', 'AE', 'TR', 'IN', 'FR', 'NG', 'GB', 'DE'].concat(KC.COUNTRY_CODES).find((c) => c !== KC.homeCountry(S()) && !W.buyCountries.includes(c)); if (pick) W.buyCountries.push(pick); show(); return; }
     const bcr = t.closest('[data-bcrm]'); if (bcr) { const c = W.buyCountries[+bcr.dataset.bcrm]; if (W.goods.some((g) => g.place === 'abroad:' + c)) { toast('Some goods are still waiting in ' + countryName(c) + ' · Change where they are first (Goods step)', true); return; } W.buyCountries.splice(+bcr.dataset.bcrm, 1); show(); return; }
-    const ad = t.closest('[data-add]'); if (ad) { const k = ad.dataset.add; W[k].push(NEW[k](ad)); W.open = k + '.' + (W[k].length - 1); show(W.open + '.' + FIRST[k]); return; }
+    const ad = t.closest('[data-add]'); if (ad) { W.pop = ''; const k = ad.dataset.add; W[k].push(NEW[k](ad)); W.open = k + '.' + (W[k].length - 1); show(W.open + '.' + FIRST[k]); return; }
     const rm = t.closest('[data-rm]'); if (rm) { const [k, i] = rm.dataset.rm.split('.'); const x = W[k][+i]; if (x.locked) return; const key = { goods: 'lotId', equip: 'assetId', sups: 'billId', custs: 'saleId' }[k]; if (key && x[key]) W.del[k].push(x[key]); W[k].splice(+i, 1); W.open = ''; show(); return; }
     if (t.closest('[data-live]')) { sh.classList.toggle('wz-live-on'); }
   });
   sh.addEventListener('input', (e) => {
+    if (e.target.id === 'wzBcQ') { // filter the countries as you type
+      const q = norm(e.target.value).trim(); let n = 0; $$('[data-bcpick]', sh).forEach((b) => { const on = !q || b.dataset.n.includes(q); b.classList.toggle('hide', !on); if (on) n++; });
+      $$('.wz-csep', sh).forEach((x) => x.classList.toggle('hide', !!q)); const no = $('.wz-cnone', sh); if (no) no.classList.toggle('hide', n > 0); return;
+    }
     const p = e.target.dataset.p; if (!p || e.target.tagName === 'SELECT') return; set(p, e.target.value);
     const k = p.split('.'); if (k.length === 3) { head(k[0] + '.' + k[1]); if (k[0] === 'accs') { const r = W.accs[+k[1]]; const el = $('[data-he="accs.' + k[1] + '"]', sh); if (el && r) el.textContent = eqHome(r.amount, accCur(r)); } }
     if (k[0] === 'owners' && k[2] === 'stake') { const s2 = W.owners.reduce((a, r) => a + num(r.stake), 0); const box = $('.wz-stake', sh); if (box) { box.className = 'wz-stake ' + (s2 > 100.001 ? 'bad' : s2 < 99.999 ? 'warn' : 'ok'); box.innerHTML = '<span>Total stake</span><b>' + Math.round(s2 * 100) / 100 + '%</b><span>' + (s2 > 100.001 ? 'more than 100%' : s2 < 99.999 ? Math.round((100 - s2) * 100) / 100 + '% not given yet' : 'all given') + '</span>'; } }
@@ -330,6 +348,10 @@ function openingWizard(mode) {
     if (p === 'home') { W.home = e.target.value; if (W.second === W.home) W.second = ''; W.owners.forEach((r) => { if (!r.id && !num(r.amount)) r.cur = W.home; }); show(p); return; }
     set(p, e.target.value); show(p);
   });
+  sh.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && W.pop) { e.stopPropagation(); W.pop = ''; show(); return; }
+    if (e.key === 'Enter' && e.target.id === 'wzBcQ') { e.preventDefault(); const b = $$('[data-bcpick]', sh).find((x) => !x.classList.contains('hide')); if (b) b.click(); }
+  }, true);
   $('#wzBack', sh).onclick = () => { if (!W.step) return closeSheet(); W.step--; W.open = ''; show(); };
   $('#wzNext', sh).onclick = async () => {
     const bad = check(); if (bad) { show(); return toast(bad, true); }
