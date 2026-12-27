@@ -9181,4 +9181,5 @@ i18nStart({"% / year":"% / an",
 "to add where you buy.":"pour ajouter où vous achetez.",
 "No country yet":"Aucun pays pour l’instant",
 "Main country":"Pays principal",
+"Add where you buy from":"Ajouter où vous achetez",
 });
