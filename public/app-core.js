@@ -121,7 +121,7 @@ const seeCost = () => can('costs');
 /** a business with no plan yet (new, or a paid plan not paid): only Choose your plan / Billing until a plan starts */
 const planGate = () => !!(K.info && K.info.mode === 'saas' && !K.info.supportView && K.info.needsPlan);
 /** a small (i) that shows its help text on hover or tap — keeps forms clean */
-const infoTip = (html, label) => html ? '<span class="itip" role="button" tabindex="0" aria-label="' + esc(label || 'More info') + '" aria-expanded="false"><span class="itip-i" aria-hidden="true">i</span><span class="itip-b" role="tooltip">' + html + '</span></span>' : '';
+const infoTip = (html, label) => html ? '<span class="itip" role="button" tabindex="0" aria-label="' + esc(label || 'More info') + '" aria-expanded="false"><span class="itip-i" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="4.4" r="1.25" fill="currentColor"/><path d="M8 7.3v4.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><span class="itip-b" role="tooltip">' + html + '</span></span>' : '';
 /** turn the grey help lines under headings, labels and switches into (i) tips (root: a page or a section) */
 function tipHints(root) {
   $$('p.hint:not(.keep)', root).forEach((p) => {
