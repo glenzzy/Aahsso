@@ -65,6 +65,8 @@ function homeTodos() {
  * every screen until the business is set up. A step is done by doing it; one that does not apply can be skipped. */
 const STEP_SKIP = () => 'aahsso-steps-skip-' + ((K.info.tenant && K.info.tenant.id) || '');
 const STEP_OFF = () => 'aahsso-steps-off-' + ((K.info.tenant && K.info.tenant.id) || '');
+const STEP_REVIEWED = () => 'aahsso-steps-reviewed-' + ((K.info.tenant && K.info.tenant.id) || '');
+const setupReviewed = () => { try { return localStorage.getItem(STEP_REVIEWED()) === '1'; } catch (e) { return false; } };
 const stepSkipped = () => { try { return JSON.parse(localStorage.getItem(STEP_SKIP()) || '[]'); } catch (e) { return []; } };
 /** [{k, title, desc, done, ok (allowed here), act (attributes of the button), route, tab}] */
 function setupSteps() {
@@ -86,6 +88,8 @@ function setupSteps() {
       { k: 'sell', title: 'Start selling', desc: 'At the shop, by phone or online', done: visibleSales().length > 0, ok: can('sell') && navOk('sell'), act: 'data-a="go" data-r="sell"', route: 'sell' },
     ]),
   ].filter((x) => x.ok);
+  // last: look over everything once, then carry on with the app
+  if (st.length) st.push({ k: 'review', title: 'Review your setup', desc: 'Check that everything is ready, then carry on', done: setupReviewed(), ok: true, act: 'data-a="setupReview"' });
   st.forEach((x) => { x.skipped = !x.done && skip.includes(x.k); });
   return st;
 }
@@ -96,32 +100,79 @@ function nextStep() {
   const st = setupSteps(); const i = st.findIndex((x) => !x.done && !x.skipped); if (i < 0) return null;
   return Object.assign({ n: i + 1, of: st.length, steps: st }, st[i]);
 }
-/** "Next step" at the top of every screen (not on Home while its own checklist shows) */
+/** "Next step" at the top of every screen (not on Home while its own checklist shows).
+ *  It shows the step to do now, or an earlier one the user went back to (K.ui.stepView): Previous and Next walk
+ *  through every step, done or not, so a finished step can always be looked at again. */
 function nextBanner() {
   const x = nextStep(); if (!x || planGate()) return '';
   if (K.route === 'home' && !K.raw.products.length && can('purchases')) return '';
-  const here = x.route && x.route === K.route && (!x.tab || K.ui.finTab === x.tab);
-  const done = x.steps.filter((s) => s.done).length; const pct = Math.round(done / x.of * 100); const at = x.n - 1;
-  const after = x.steps.slice(at + 1).find((s) => !s.done && !s.skipped); // the step that comes next
-  const before = x.steps.slice(0, at).reverse().find((s) => s.skipped); // one passed earlier: Back goes to it
+  const st = x.steps; const pend = x.n - 1;
+  let at = pend; const vi = K.ui.stepView ? st.findIndex((s) => s.k === K.ui.stepView) : -1;
+  if (vi >= 0 && vi < pend) at = vi; else K.ui.stepView = null;
+  const cur = st[at]; const browsing = at < pend;
+  const here = cur.route && cur.route === K.route && (!cur.tab || K.ui.finTab === cur.tab);
+  const done = st.filter((s) => s.done).length; const pct = Math.round(done / x.of * 100);
+  const before = at > 0 ? st[at - 1] : null; // Previous: the step just before, done or not
+  const after = browsing ? st[at + 1] : st.slice(at + 1).find((s) => !s.done && !s.skipped);
+  const state = cur.done ? ' · <span class="nx-ok">' + ic('check', 'sm') + 'done</span>' : cur.skipped ? ' · <span>skipped</span>' : here ? ' · <span>you’re on it</span>' : '';
   const ring = '<svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15.5" class="nx-r0"/><circle cx="18" cy="18" r="15.5" class="nx-r1" stroke-dasharray="' + (pct * 0.974).toFixed(1) + ' 100"/></svg>';
-  // left: the step to do now (tap it to open it) · right: what comes after, with Back / Next
+  // left: the step shown (tap it to open it) · right: ‹ Previous · what comes next · Next ›
   return '<div class="nx-bar" role="navigation" aria-label="Getting started"><div class="nx-ring" role="img" aria-label="' + done + ' / ' + x.of + '" title="' + done + ' / ' + x.of + '">' + ring + '</div>' +
-    '<div class="grow nx-t"><div class="nx-k"><span>Step ' + x.n + ' of ' + x.of + '</span>' + (here ? ' · <span>you’re on it</span>' : '') + '</div>' +
-      (here ? '<b>' + esc(x.title) + '</b>' : '<button type="button" class="nx-now" ' + x.act + '>' + esc(x.title) + ic('chev', 'sm') + '</button>') + '</div>' +
-    // ‹ Previous · what comes next · Next ›  (read left to right, like turning pages)
+    '<div class="grow nx-t"><div class="nx-k"><span>Step ' + (at + 1) + ' of ' + x.of + '</span>' + state + '</div>' +
+      (here ? '<b>' + esc(cur.title) + '</b>' : '<button type="button" class="nx-now" ' + cur.act + '>' + esc(cur.title) + ic('chev', 'sm') + '</button>') + '</div>' +
     '<div class="nx-nav">' + (before ? '<button type="button" class="btn sm nx-prev" data-a="stepBack" data-k="' + before.k + '" title="Back to: ' + esc(before.title) + '">' + ic('chev', 'sm nx-flip') + 'Previous</button>' : '') +
       '<div class="nx-nt"><span>' + (after ? 'Next step' : 'Last step') + '</span>' + (after ? '<b>' + esc(after.title) + '</b>' : '') + '</div>' +
-      '<button type="button" class="btn sm pri" data-a="stepNext" data-k="' + x.k + '">' + (after ? 'Next' : 'Finish') + ic('chev', 'sm') + '</button></div>' +
+      '<button type="button" class="btn sm pri" data-a="stepNext" data-k="' + cur.k + '">' + (after ? 'Next' : cur.k === 'review' ? 'Review' : 'Finish') + ic('chev', 'sm') + '</button></div>' +
     '<button class="icon-btn nx-x" data-a="stepsOff" aria-label="Hide the guide" title="Hide the guide">' + ic('x', 'sm') + '</button></div>';
 }
 A.stepSkip = (el) => { const s = stepSkipped(); if (!s.includes(el.dataset.k)) s.push(el.dataset.k); try { localStorage.setItem(STEP_SKIP(), JSON.stringify(s)); } catch (e) { } render(true); };
+const stepUnskip = (k) => { const s = stepSkipped().filter((x) => x !== k); try { localStorage.setItem(STEP_SKIP(), JSON.stringify(s)); } catch (e) { } };
 /** run a step's own way in (its page, its window) */
 const stepOpen = (st) => { const t = document.createElement('div'); t.innerHTML = '<button ' + st.act + '></button>'; const b = t.firstChild; if (A[b.dataset.a]) A[b.dataset.a](b); };
-/** Next: leave this step for later (it stays on Home) and open the one after */
-A.stepNext = (el) => { A.stepSkip(el); const x = nextStep(); if (x) stepOpen(x); else toast('Setup done — the steps stay on Home if you need them'); };
-/** Back: the step passed before comes back, and opens */
-A.stepBack = (el) => { const s = stepSkipped().filter((k) => k !== el.dataset.k); try { localStorage.setItem(STEP_SKIP(), JSON.stringify(s)); } catch (e) { } render(true); const x = nextStep(); if (x) stepOpen(x); };
+const pendingIdx = (st) => st.findIndex((x) => !x.done && !x.skipped);
+/** Next: when looking back, go one step forward; on the step to do now, leave it for later and open the one after;
+ *  on the last step, open the final review */
+A.stepNext = (el) => {
+  const st = setupSteps(); const i = st.findIndex((x) => x.k === el.dataset.k); const pend = pendingIdx(st);
+  if (K.ui.stepView && i >= 0 && pend >= 0 && i < pend) { const t = st[i + 1]; K.ui.stepView = i + 1 < pend ? t.k : null; render(true); stepOpen(t); return; }
+  if (el.dataset.k === 'review') { A.setupReview(); return; }
+  K.ui.stepView = null; A.stepSkip(el); const x = nextStep(); if (x) stepOpen(x); else toast('Setup done — the steps stay on Home if you need them');
+};
+/** Previous: the step before comes back (a skipped one is no longer skipped), and opens */
+A.stepBack = (el) => {
+  const k = el.dataset.k; stepUnskip(k);
+  const st = setupSteps(); const i = st.findIndex((x) => x.k === k); const pend = pendingIdx(st);
+  K.ui.stepView = i >= 0 && (pend < 0 || i < pend) ? k : null; render(true); if (i >= 0) stepOpen(st[i]);
+};
+/* ---------- Final review: everything set up, in one place, before carrying on ---------- */
+function setupFacts(k) {
+  const n = (a, one, many) => a + ' ' + (a === 1 ? one : many || one + 's');
+  const op = byId('capital', 'opening'); const accs = K.raw.accounts.filter((a) => !a.deleted && !a.archived);
+  switch (k) {
+    case 'accounts': return accs.length ? n(accs.length, 'account') + ': ' + accs.slice(0, 4).map((a) => a.name).join(', ') + (accs.length > 4 ? '…' : '') : '';
+    case 'opening': return op ? 'As of ' + fmtDate(op.date) : '';
+    case 'capital': { const f = (K.raw.funders || []).length, l = (K.raw.loans || []).filter((x) => !x.deleted).length; return f || l ? [f ? n(f, 'owner') : '', l ? n(l, 'loan') : ''].filter(Boolean).join(' · ') : ''; }
+    case 'settings': return S().businessName || '';
+    case 'buy': return K.raw.lots.length ? n(K.raw.products.length, 'product') + ' in stock records' : '';
+    case 'ship': return K.raw.shipments.length ? n(K.raw.shipments.length, 'shipment') : '';
+    case 'receive': { const r = K.raw.shipments.filter((x) => stIdx(x.status) >= 5).length; return r ? n(r, 'shipment') + ' received' : ''; }
+    case 'sell': { const v = visibleSales().length; return v ? n(v, 'sale') : ''; }
+    case 'menu': return typeof rMenu === 'function' && rMenu().length ? n(rMenu().length, 'item') + ' on the menu' : '';
+    case 'floor': return (K.raw.tables || []).length ? n(K.raw.tables.length, 'table') : '';
+    default: return '';
+  }
+}
+A.setupReview = () => {
+  const st = setupSteps().filter((x) => x.k !== 'review'); const left = st.filter((x) => !x.done);
+  const row = (x) => '<li class="sr-row' + (x.done ? ' ok' : '') + '"><span class="sr-ic">' + ic(x.done ? 'check' : 'alert', 'sm') + '</span><div class="grow"><b>' + esc(x.title) + '</b><small>' + esc(x.done ? setupFacts(x.k) || x.desc : (x.skipped ? 'Skipped · ' : 'Not done yet · ') + x.desc) + '</small></div>' +
+    '<button type="button" class="btn sm' + (x.done ? '' : ' pri') + '" data-a="setupDo" data-k="' + x.k + '">' + (x.done ? 'Check' : 'Do it now') + '</button></li>';
+  openSheet({ title: 'Review your setup',
+    body: '<div class="sr-top ' + (left.length ? 'warn' : 'ok') + '">' + ic(left.length ? 'alert' : 'check') + '<div><b>' + (left.length ? left.length + ' of ' + st.length + ' steps still to do' : 'Everything is set up') + '</b><small>' + (left.length ? 'You can carry on now and finish them later from Home.' : 'Look over each step once. Tap Check to open one again.') + '</small></div></div>' +
+      '<ul class="sr-list">' + st.map(row).join('') + '</ul>',
+    foot: '<button class="btn grow" data-a="sheetClose">Not yet</button><button class="btn pri grow" data-a="setupDone">' + (left.length ? 'Carry on anyway' : 'Looks good, let’s go') + '</button>' });
+};
+A.setupDo = (el) => { closeSheet(); const k = el.dataset.k; stepUnskip(k); const st = setupSteps(); const i = st.findIndex((x) => x.k === k); const pend = pendingIdx(st); K.ui.stepView = i >= 0 && pend >= 0 && i < pend ? k : null; render(true); if (i >= 0) stepOpen(st[i]); };
+A.setupDone = () => { try { localStorage.setItem(STEP_REVIEWED(), '1'); } catch (e) { } K.ui.stepView = null; closeSheet(); render(true); toast('You’re all set. The steps stay on Home if you need them.'); };
 A.stepsOff = async () => { if (!(await confirmBox('Hide the step-by-step guide? You can still follow the steps on Home.', 'Hide'))) return; try { localStorage.setItem(STEP_OFF(), '1'); } catch (e) { } render(true); };
 /* First visit: no stock yet → one calm "get started" path instead of empty numbers and lists. */
 function homeWelcome(hello) {
