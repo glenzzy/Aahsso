@@ -3787,15 +3787,19 @@ tr.dc-on td{background:var(--accentSoft)}
 .mv-early{color:var(--warn);font-weight:600}
 .right.mv-off .money{text-decoration:line-through;color:var(--ink3,#9aa)}
 /* Next step: the setup guide at the top of every screen */
-.nx-bar{position:relative;display:flex;align-items:center;gap:14px;padding:14px 44px 14px 16px;border-radius:14px;border:1px dashed var(--brand);background:color-mix(in srgb,var(--brand) 5%,var(--card));margin-bottom:14px}
-.nx-ring{position:relative;width:46px;height:46px;flex:none}.nx-ring svg{width:46px;height:46px;transform:rotate(-90deg)}.nx-ring circle{fill:none;stroke-width:3.5}.nx-r0{stroke:var(--line)}.nx-r1{stroke:var(--brand);stroke-linecap:round;transition:stroke-dasharray .4s}.nx-ring span{position:absolute;inset:0;display:grid;place-items:center;font-size:11.5px;font-weight:700;color:var(--brand)}
-.nx-here{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;color:var(--brand);padding:6px 0}
-.nx-t{min-width:0}.nx-t b{display:block;font-size:14.5px;margin:1px 0}
-.nx-k{font-size:12px;font-weight:600;color:var(--brand)}
-.nx-a{display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex:none}
-.nx-skip{background:none;border:0;padding:2px 0;font-size:12px;color:var(--ink2);cursor:pointer;text-decoration:underline}
-.nx-x{position:absolute;top:8px;right:8px}
-@media (max-width:600px){.nx-bar{flex-wrap:wrap;padding:12px 40px 12px 12px}.nx-a{width:100%;flex-direction:row-reverse;justify-content:space-between;align-items:center}.nx-a .btn{flex:1 1 auto}}
+.nx-bar{position:relative;display:flex;align-items:center;gap:12px;padding:8px 40px 8px 12px;border-radius:12px;border:1px solid color-mix(in srgb,var(--brand) 30%,var(--line));background:color-mix(in srgb,var(--brand) 4%,var(--card));margin-bottom:14px}
+.nx-ring{position:relative;width:28px;height:28px;flex:none}.nx-ring svg{width:28px;height:28px;transform:rotate(-90deg)}.nx-ring circle{fill:none;stroke-width:3.5}.nx-r0{stroke:var(--line)}.nx-r1{stroke:var(--brand);stroke-linecap:round;transition:stroke-dasharray .4s}.nx-ring span{position:absolute;inset:0;display:grid;place-items:center;font-size:9.5px;font-weight:700;color:var(--brand)}
+.nx-t{min-width:0}.nx-t b{display:block;font-size:13px;font-weight:600}
+.nx-k{font-size:11px;color:var(--ink3)}
+.nx-now{display:inline-flex;align-items:center;gap:4px;border:0;background:none;padding:0;font:600 13px var(--font);color:var(--ink);cursor:pointer;text-align:left}
+.nx-now:hover{color:var(--brand);text-decoration:underline}
+.nx-nav{display:flex;align-items:center;gap:8px;flex:none;min-width:0}
+.nx-nt{display:flex;flex-direction:column;align-items:flex-end;line-height:1.25;min-width:0;max-width:240px;margin-right:4px}
+.nx-nt span{font-size:11px;color:var(--ink3)}
+.nx-nt b{font-size:12.5px;font-weight:600;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:240px}
+.nx-flip{transform:scaleX(-1)}
+.nx-x{position:absolute;top:50%;right:6px;transform:translateY(-50%)}
+@media (max-width:600px){.nx-bar{flex-wrap:wrap;padding:8px 36px 8px 10px;gap:8px 10px}.nx-nav{width:100%;justify-content:flex-end}.nx-nt{margin-right:auto;align-items:flex-start}.nx-x{top:8px;transform:none}}
 /* starting capital: the countries you buy from */
 .wz-buy{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:6px}
 .wz-buyr{display:flex;align-items:center;gap:6px}.wz-buyr .inp{flex:1;min-width:0}

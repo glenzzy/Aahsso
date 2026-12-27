@@ -101,16 +101,26 @@ function nextBanner() {
   const x = nextStep(); if (!x || planGate()) return '';
   if (K.route === 'home' && !K.raw.products.length && can('purchases')) return '';
   const here = x.route && x.route === K.route && (!x.tab || K.ui.finTab === x.tab);
-  const done = x.steps.filter((s) => s.done || s.skipped).length; const pct = Math.round(done / x.of * 100);
-  // how far along, not which number this step is: a ring and "4 of 8 done" (steps done out of order still read right)
+  const done = x.steps.filter((s) => s.done).length; const pct = Math.round(done / x.of * 100); const at = x.n - 1;
+  const after = x.steps.slice(at + 1).find((s) => !s.done && !s.skipped); // the step that comes next
+  const before = x.steps.slice(0, at).reverse().find((s) => s.skipped); // one passed earlier: Back goes to it
   const ring = '<svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15.5" class="nx-r0"/><circle cx="18" cy="18" r="15.5" class="nx-r1" stroke-dasharray="' + (pct * 0.974).toFixed(1) + ' 100"/></svg>';
-  return '<div class="nx-bar" role="region" aria-label="Getting started"><div class="nx-ring" title="' + done + ' / ' + x.of + '">' + ring + '<span>' + done + '/' + x.of + '</span></div>' +
-    '<div class="grow nx-t"><div class="nx-k">' + (done ? '<span>Getting started</span> · <span>' + done + ' of ' + x.of + ' done</span>' : 'Getting started') + '</div><b>' + (here ? 'You’re here: ' : 'Up next: ') + esc(x.title) + '</b><div class="tiny muted">' + esc(x.desc) + '</div></div>' +
-    '<div class="nx-a">' + (here ? '<span class="nx-here">' + ic('check', 'sm') + 'Do it on this page</span>' : '<button class="btn pri" ' + x.act + '>Let’s do it</button>') +
-    '<button class="nx-skip" data-a="stepSkip" data-k="' + x.k + '">Skip for now</button></div>' +
+  // left: the step to do now (tap it to open it) · right: what comes after, with Back / Next
+  return '<div class="nx-bar" role="navigation" aria-label="Getting started"><div class="nx-ring" role="img" aria-label="' + done + ' / ' + x.of + '" title="' + done + ' / ' + x.of + '">' + ring + '</div>' +
+    '<div class="grow nx-t"><div class="nx-k"><span>Step ' + x.n + ' of ' + x.of + '</span>' + (here ? ' · <span>you’re on it</span>' : '') + '</div>' +
+      (here ? '<b>' + esc(x.title) + '</b>' : '<button type="button" class="nx-now" ' + x.act + '>' + esc(x.title) + ic('chev', 'sm') + '</button>') + '</div>' +
+    '<div class="nx-nav">' + (after ? '<div class="nx-nt"><span>Next</span><b>' + esc(after.title) + '</b></div>' : '<div class="nx-nt"><span>Last step</span></div>') +
+      (before ? '<button type="button" class="btn sm" data-a="stepBack" data-k="' + before.k + '" aria-label="Back to: ' + esc(before.title) + '" title="Back to: ' + esc(before.title) + '">' + ic('chev', 'sm nx-flip') + '</button>' : '') +
+      '<button type="button" class="btn sm pri" data-a="stepNext" data-k="' + x.k + '">' + (after ? 'Next' : 'Finish') + ic('chev', 'sm') + '</button></div>' +
     '<button class="icon-btn nx-x" data-a="stepsOff" aria-label="Hide the guide" title="Hide the guide">' + ic('x', 'sm') + '</button></div>';
 }
 A.stepSkip = (el) => { const s = stepSkipped(); if (!s.includes(el.dataset.k)) s.push(el.dataset.k); try { localStorage.setItem(STEP_SKIP(), JSON.stringify(s)); } catch (e) { } render(true); };
+/** run a step's own way in (its page, its window) */
+const stepOpen = (st) => { const t = document.createElement('div'); t.innerHTML = '<button ' + st.act + '></button>'; const b = t.firstChild; if (A[b.dataset.a]) A[b.dataset.a](b); };
+/** Next: leave this step for later (it stays on Home) and open the one after */
+A.stepNext = (el) => { A.stepSkip(el); const x = nextStep(); if (x) stepOpen(x); else toast('Setup done — the steps stay on Home if you need them'); };
+/** Back: the step passed before comes back, and opens */
+A.stepBack = (el) => { const s = stepSkipped().filter((k) => k !== el.dataset.k); try { localStorage.setItem(STEP_SKIP(), JSON.stringify(s)); } catch (e) { } render(true); const x = nextStep(); if (x) stepOpen(x); };
 A.stepsOff = async () => { if (!(await confirmBox('Hide the step-by-step guide? You can still follow the steps on Home.', 'Hide'))) return; try { localStorage.setItem(STEP_OFF(), '1'); } catch (e) { } render(true); };
 /* First visit: no stock yet → one calm "get started" path instead of empty numbers and lists. */
 function homeWelcome(hello) {

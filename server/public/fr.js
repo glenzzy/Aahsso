@@ -9166,4 +9166,8 @@ i18nStart({"% / year":"% / an",
 "Skip for now":"Passer pour l’instant",
 "Let’s do it":"C’est parti",
 "Do it on this page":"À faire sur cette page",
+"you’re on it":"vous y êtes",
+"Last step":"Dernière étape",
+"Back to":"Retour à",
+"Setup done — the steps stay on Home if you need them":"Configuration terminée — les étapes restent sur l’Accueil si besoin",
 });
