@@ -109,8 +109,9 @@ function nextBanner() {
   return '<div class="nx-bar" role="navigation" aria-label="Getting started"><div class="nx-ring" role="img" aria-label="' + done + ' / ' + x.of + '" title="' + done + ' / ' + x.of + '">' + ring + '</div>' +
     '<div class="grow nx-t"><div class="nx-k"><span>Step ' + x.n + ' of ' + x.of + '</span>' + (here ? ' · <span>you’re on it</span>' : '') + '</div>' +
       (here ? '<b>' + esc(x.title) + '</b>' : '<button type="button" class="nx-now" ' + x.act + '>' + esc(x.title) + ic('chev', 'sm') + '</button>') + '</div>' +
-    '<div class="nx-nav">' + (after ? '<div class="nx-nt"><span>Next</span><b>' + esc(after.title) + '</b></div>' : '<div class="nx-nt"><span>Last step</span></div>') +
-      (before ? '<button type="button" class="btn sm" data-a="stepBack" data-k="' + before.k + '" aria-label="Back to: ' + esc(before.title) + '" title="Back to: ' + esc(before.title) + '">' + ic('chev', 'sm nx-flip') + '</button>' : '') +
+    // ‹ Previous · what comes next · Next ›  (read left to right, like turning pages)
+    '<div class="nx-nav">' + (before ? '<button type="button" class="btn sm nx-prev" data-a="stepBack" data-k="' + before.k + '" title="Back to: ' + esc(before.title) + '">' + ic('chev', 'sm nx-flip') + 'Previous</button>' : '') +
+      '<div class="nx-nt"><span>' + (after ? 'Next step' : 'Last step') + '</span>' + (after ? '<b>' + esc(after.title) + '</b>' : '') + '</div>' +
       '<button type="button" class="btn sm pri" data-a="stepNext" data-k="' + x.k + '">' + (after ? 'Next' : 'Finish') + ic('chev', 'sm') + '</button></div>' +
     '<button class="icon-btn nx-x" data-a="stepsOff" aria-label="Hide the guide" title="Hide the guide">' + ic('x', 'sm') + '</button></div>';
 }

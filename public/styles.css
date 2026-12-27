@@ -3794,12 +3794,13 @@ tr.dc-on td{background:var(--accentSoft)}
 .nx-now{display:inline-flex;align-items:center;gap:4px;border:0;background:none;padding:0;font:600 13px var(--font);color:var(--ink);cursor:pointer;text-align:left}
 .nx-now:hover{color:var(--brand);text-decoration:underline}
 .nx-nav{display:flex;align-items:center;gap:8px;flex:none;min-width:0}
-.nx-nt{display:flex;flex-direction:column;align-items:flex-end;line-height:1.25;min-width:0;max-width:240px;margin-right:4px}
+.nx-nt{display:flex;flex-direction:column;align-items:flex-start;line-height:1.25;min-width:0;max-width:240px;margin:0 4px}
+.nx-prev{gap:2px;padding-left:6px}
 .nx-nt span{font-size:11px;color:var(--ink3)}
 .nx-nt b{font-size:12.5px;font-weight:600;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:240px}
 .nx-flip{transform:scaleX(-1)}
 .nx-x{position:absolute;top:50%;right:6px;transform:translateY(-50%)}
-@media (max-width:600px){.nx-bar{flex-wrap:wrap;padding:8px 36px 8px 10px;gap:8px 10px}.nx-nav{width:100%;justify-content:flex-end}.nx-nt{margin-right:auto;align-items:flex-start}.nx-x{top:8px;transform:none}}
+@media (max-width:600px){.nx-bar{flex-wrap:wrap;padding:8px 36px 8px 10px;gap:8px 10px}.nx-nav{width:100%}.nx-nt{flex:1;margin:0 2px}.nx-x{top:8px;transform:none}}
 /* starting capital: the countries you buy from */
 .wz-buy{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:6px}
 .wz-buyr{display:flex;align-items:center;gap:6px}.wz-buyr .inp{flex:1;min-width:0}
