@@ -143,7 +143,9 @@ function openingWizard(mode) {
   };
   const list = (k) => W[k].map((x, i) => item(k, i)).join('');
   const subH = (t) => String(t || '').split(' · ').map((x) => '<span>' + esc(x) + '</span>').join(' · '); // each part on its own: translated on its own
-  const addBtn = (k, label, extra) => '<button type="button" class="wz-add" data-add="' + k + '"' + (extra || '') + '>' + ic('plus', 'sm') + label + '</button>';
+  /** a + that adds a line straight away, and a quiet hint while a list is empty */
+  const addPlus = (k, label) => '<button type="button" class="wz-plus" data-add="' + k + '" aria-label="' + esc(label) + '" title="' + esc(label) + '">' + ic('plus', 'sm') + '</button>';
+  const none = (k) => (W[k].length ? '' : '<div class="wz-empty-l">None yet</div>');
   const rateBlock = (cs) => (cs.length ? H('Rates on the starting date', 'How much one unit of each currency was worth in your main currency on the starting date. Today’s rates are filled in: change them to the rates of that day.') +
     '<div class="wzg">' + cs.map((c) => F_('c4', '1 ' + esc(c) + ' → ' + esc(curShortName(base())), inpW('rate.' + c, W.rates[c] ?? '', 'inputmode="decimal" placeholder="' + esc(fmtRate(KC.rateOf(S(), c, null, W.date))) + '"'))).join('') + '</div>' : '');
   const dateField = () => '<div class="wzg">' + F_('c4', 'Starting date' + infoTip('The day Aahsso starts from. Everything here is as it was on that day; what happens after is recorded as usual.'), inpW('date', W.date, 'type="date" max="' + todayStr() + '"')) + '</div>';
@@ -177,33 +179,34 @@ function openingWizard(mode) {
         return '<div class="wz-it wz-acc2"><div class="wz-it-top"><div class="wz-it-ic k-' + esc(a.kind) + '">' + ic(ACC_IC[a.kind] || 'wallet', 'sm') + '</div><div class="wz-it-t"><b>' + esc(a.name) + '</b><small>' + esc(accSub(a)) + '</small></div>' +
           '<div class="wz-bal"><div class="wz-ac"><span>' + esc(curShortName(c)) + '</span>' + inpW('accs.' + a._i + '.amount', r.amount, 'inputmode="decimal" placeholder="0" aria-label="Balance of ' + esc(a.name) + '"') + '</div><small data-he="accs.' + a._i + '">' + eqHome(r.amount, c) + '</small></div>' +
           '<button type="button" class="wz-ed" data-accedit="' + esc(a.id) + '">Edit</button></div></div>'; };
-      return H('Where is your money?', 'Type each balance in its own currency, as it was on the starting date. Give each shop its own cash and wallets, so each one can be checked every day.') +
+      return H('Add where your money is', 'Type each balance in its own currency, as it was on the starting date. Give each shop its own cash and wallets, so each one can be checked every day.', plusBtn('acc', 'Add an account')) +
+        (W.pop === 'acc' ? '<div class="wz-pop wz-pmenu" role="menu">' + KC.ACC_KINDS.map(([k, l]) => '<button type="button" role="menuitem" data-newacc="' + k + '">' + ic(ACC_IC[k], 'sm') + '<span>' + l + '</span></button>').join('') +
+          (importer() ? W.buyCountries.filter((c) => c !== KC.homeCountry(S()) && !accAll().some((a) => a.country === c && !a.archived)).map((c) => '<button type="button" role="menuitem" data-newacc="bank" data-country="' + esc(c) + '">' + ic('bank', 'sm') + '<span>Bank in ' + esc(countryName(c)) + '</span></button>').join('') : '') + '</div>' : '') +
         gs.map((g) => '<div class="wz-grp"><div class="wz-gh"><b>' + esc(g.name) + '</b><span class="money" data-gs="' + esc(g.key) + '"></span></div>' + g.list.map(line).join('') + '</div>').join('') +
-        '<div class="wz-kinds">' + KC.ACC_KINDS.map(([k, l]) => '<button type="button" data-newacc="' + k + '">' + ic(ACC_IC[k], 'sm') + l + '</button>').join('') +
-        (importer() ? W.buyCountries.filter((c) => c !== KC.homeCountry(S()) && !accAll().some((a) => a.country === c && !a.archived)).map((c) => '<button type="button" data-newacc="bank" data-country="' + esc(c) + '">' + ic('bank', 'sm') + 'Bank in ' + esc(countryName(c)) + '</button>').join('') : '') + '</div>' +
         dateField() + rateBlock(usedCurs());
     },
     goods: () => {
       const sb = stockBefore(), eb = equipBefore();
-      return H('Goods you already have', 'What they cost you and where they are now. Goods in a warehouse abroad are not yet goods in your shop. The same product in two places needs two lines.') +
+      return H('Add goods you already have', 'What they cost you and where they are now. Goods in a warehouse abroad are not yet goods in your shop. The same product in two places needs two lines.', addPlus('goods', 'Add a product')) +
         (sb > 0.5 ? '<div class="wz-it wz-note"><div class="wz-it-top"><div class="wz-it-ic">' + ic('check', 'sm') + '</div><div class="wz-it-t"><b>Already in Aahsso</b><small>bought or counted before ' + fmtDate(W.date) + '</small></div><div class="wz-it-a"><b class="money">' + F(sb) + '</b></div>' + infoTip('Recorded in Aahsso before the starting date, so it is counted already. Add only what is not in Aahsso yet.') + '</div></div>' : '') +
-        list('goods') + '<div class="wz-adds">' + addBtn('goods', 'Product') + '</div>' +
-        H('Equipment', 'Vehicles, shelves, computers, freezers: what they are worth now. They become assets that lose value over time.') +
+        list('goods') + (sb > 0.5 ? '' : none('goods')) +
+        H('Add equipment', 'Vehicles, shelves, computers, freezers: what they are worth now. They become assets that lose value over time.', addPlus('equip', 'Add equipment')) +
         (eb > 0.5 ? '<div class="wz-it wz-note"><div class="wz-it-top"><div class="wz-it-ic">' + ic('check', 'sm') + '</div><div class="wz-it-t"><b>Already in Aahsso</b><small>equipment</small></div><div class="wz-it-a"><b class="money">' + F(eb) + '</b></div></div></div>' : '') +
-        list('equip') + '<div class="wz-adds">' + addBtn('equip', 'Equipment') + '</div>' + rateBlock(usedCurs().filter((c) => W.goods.concat(W.equip).some((x) => x.cur === c)));
+        list('equip') + (eb > 0.5 ? '' : none('equip')) + rateBlock(usedCurs().filter((c) => W.goods.concat(W.equip).some((x) => x.cur === c)));
     },
     owners: () => {
       const st = W.owners.reduce((a, r) => a + num(r.stake), 0);
-      return H(mode === 'new' ? 'What does each owner put in?' : 'What did the owners put in?', mode === 'new' ? 'The money each one brings, the account it goes into, and their stake.' : 'Each amount in the currency it was put in, with the owner’s stake.') +
-        (mode === 'new' ? dateField() : '') + list('owners') + '<div class="wz-adds">' + addBtn('owners', 'Owner') + (mode === 'new' ? '<button type="button" class="wz-add" data-newacc="bank">' + ic('plus', 'sm') + 'Account</button>' : '') + '</div>' +
+      return H('Add owners', mode === 'new' ? 'What each owner puts in, the account it goes into, and their stake.' : 'What each owner put in, in the currency it was put in, with their stake.', mode === 'new' ? plusBtn('own', 'Add') : addPlus('owners', 'Add an owner')) +
+        (W.pop === 'own' ? '<div class="wz-pop wz-pmenu" role="menu"><button type="button" role="menuitem" data-add="owners">' + ic('user', 'sm') + '<span>Owner</span></button><button type="button" role="menuitem" data-newacc="bank">' + ic('bank', 'sm') + '<span>Account the money goes into</span></button></div>' : '') +
+        (mode === 'new' ? dateField() : '') + list('owners') + none('owners') +
         '<div class="wz-stake ' + (st > 100.001 ? 'bad' : st < 99.999 ? 'warn' : 'ok') + '"><span>Total stake</span><b>' + Math.round(st * 100) / 100 + '%</b><span>' + (st > 100.001 ? 'more than 100%' : st < 99.999 ? Math.round((100 - st) * 100) / 100 + '% not given yet' : 'all given') + '</span></div>' +
         rateBlock(usedCurs().filter((c) => mode === 'new' || W.owners.some((r) => ownerCur(r) === c && !num(r.rate))));
     },
-    debts: () => H('Loans', 'What is left to repay, in the currency you must repay it in.') +
+    debts: () => H('Add loans', 'What is left to repay, in the currency you must repay it in.', addPlus('loans', 'Add a loan')) +
       (oldLoans.length ? oldLoans.map((l) => '<div class="wz-it wz-note"><div class="wz-it-top"><div class="wz-it-ic">' + ic('bank', 'sm') + '</div><div class="wz-it-t"><b>' + esc(funderName(l.funderId)) + '</b><small>' + num(l.ratePct) + '% a year · ' + num(l.termMonths) + ' months</small></div><div class="wz-it-a"><b class="money">' + (l.currency && l.currency !== base() ? money(num(l.fAmount), l.currency) : F(num(l.principal))) + '</b></div>' + infoTip('Saved. Change it in Financials → Capital Structure.') + '</div></div>').join('') : '') +
-      list('loans') + '<div class="wz-adds">' + addBtn('loans', 'Loan') + '</div>' +
-      H('Suppliers you owe', 'Bills not paid yet on the starting date. They show with the supplier, to be paid as usual.') + list('sups') + '<div class="wz-adds">' + addBtn('sups', 'Supplier') + '</div>' +
-      H('Customers who owe you', 'Debts from before the start. They show with the customer, to be collected as usual. Not counted as sales.') + list('custs') + '<div class="wz-adds">' + addBtn('custs', 'Customer') + '</div>' +
+      list('loans') + (oldLoans.length ? '' : none('loans')) +
+      H('Add suppliers you owe', 'Bills not paid yet on the starting date. They show with the supplier, to be paid as usual.', addPlus('sups', 'Add a supplier')) + list('sups') + none('sups') +
+      H('Add customers who owe you', 'Debts from before the start. They show with the customer, to be collected as usual. Not counted as sales.', addPlus('custs', 'Add a customer')) + list('custs') + none('custs') +
       rateBlock(usedCurs().filter((c) => W.loans.concat(W.sups).some((x) => x.cur === c))),
     review: () => {
       const t = totals(); const R = []; const row = (name, sub, own, home) => R.push('<tr><td>' + esc(name) + '<small>' + esc(sub) + '</small></td><td class="r money">' + (own || '') + '</td><td class="r money' + (home < -0.5 ? ' f-neg' : '') + '">' + fmt(home) + '</td></tr>');
@@ -317,7 +320,7 @@ function openingWizard(mode) {
     const t = e.target;
     if (t.closest('.itip')) return;
     const st = t.closest('[data-step]'); if (st && !st.disabled) { W.step = +st.dataset.step; W.open = ''; W.pop = ''; show(); return; }
-    const n = t.closest('[data-newacc]'); if (n) { newAcc(n.dataset.newacc, n.dataset.country || ''); return; }
+    const n = t.closest('[data-newacc]'); if (n) { W.pop = ''; newAcc(n.dataset.newacc, n.dataset.country || ''); return; }
     const ed = t.closest('[data-accedit]'); if (ed) { accForm(ed.dataset.accedit, { done: () => show() }); return; }
     const op = t.closest('[data-open]'); if (op) { W.open = W.open === op.dataset.open ? '' : op.dataset.open; const k = W.open.split('.')[0]; show(W.open ? W.open + '.' + FIRST[k] : ''); return; }
     // where you buy: add, remove a country (goods waiting in a removed country move to the first one)

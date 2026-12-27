@@ -3841,7 +3841,7 @@ tr.dc-on td{background:var(--accentSoft)}
 .wz-plus[disabled]{opacity:.4;cursor:not-allowed;background:var(--card);border-color:var(--line);color:var(--ink3)}
 .wz-pop{background:var(--card);border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 18px rgba(20,32,46,.08);margin:-2px 0 10px;animation:wzPop .14s ease}
 @keyframes wzPop{from{opacity:0;transform:translateY(-3px)}}
-.wz-pmenu{display:inline-flex;gap:2px;padding:3px}
+.wz-pmenu{display:inline-flex;flex-wrap:wrap;gap:2px;padding:3px}
 .wz-pmenu button{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border:0;border-radius:7px;background:none;cursor:pointer;font:inherit;font-size:12.5px;color:var(--ink)}
 .wz-pmenu button:hover{background:var(--brandSoft);color:var(--brand)}
 .wz-pmenu button svg.i{width:14px;height:14px;color:var(--ink3)}
