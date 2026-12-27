@@ -9179,4 +9179,6 @@ i18nStart({"% / year":"% / an",
 "No country found":"Aucun pays trouvé",
 "No country yet. Tap":"Aucun pays pour l’instant. Touchez",
 "to add where you buy.":"pour ajouter où vous achetez.",
+"No country yet":"Aucun pays pour l’instant",
+"Main country":"Pays principal",
 });
