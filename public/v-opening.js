@@ -42,7 +42,7 @@ function openingWizard(mode) {
   const om = KC.openingMoney(K.raw, S0);
   const addAcc = (id, amount) => { if (!accGet(id)) return; const r = W.accs.find((x) => x.id === id); if (r) { if (amount !== '') r.amount = num(r.amount) + num(amount); } else W.accs.push({ id, amount }); };
   Object.entries(om.own).forEach(([id, v]) => addAcc(id, Math.round(num(v) * 100) / 100));
-  ['cash'].concat(KC.homeCountry(S0) === 'CM' ? ['mtn', 'om'] : []).forEach((id) => addAcc(id, ''));
+  addAcc('cash', ''); /* only the cash box: mobile money and banks are added in Accounts */
   accBalances().rows.filter((r) => r.builtin && !r.archived && r.n > 0).forEach((r) => addAcc(r.id, ''));
   accAll().filter((a) => !a.builtin && !a.archived).forEach((a) => addAcc(a.id, ''));
   // goods and equipment already set as starting stock (editable), and what Aahsso held before the date (counted as it is)
