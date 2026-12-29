@@ -9432,4 +9432,5 @@ i18nStart({"% / year":"% / an",
 "Please fill this purchase sheet (one row per item) and send it back:":"Merci de remplir cette feuille d'achats (une ligne par article) et de me la renvoyer :",
 "Send on WhatsApp":"Envoyer sur WhatsApp",
 "The Excel sheet to fill, and a link to send to whoever does your buying":"La feuille Excel à remplir, et un lien à envoyer à la personne qui fait vos achats",
+"The lines' taxes added up · type here to share one tax over all the lines":"Les taxes des lignes additionnées · tapez ici pour répartir une seule taxe sur toutes les lignes",
 });

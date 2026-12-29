@@ -264,14 +264,14 @@ function purchaseForm(pre) {
   const totals = () => {
     const s = sums();
     const fx0 = cur() === baseCode() ? 1 : KC.rateOf(S(), cur());
-    $$('#puRows tr[data-r]', sh).forEach((tr) => { const i = +tr.dataset.r, r = sh._rows[i]; const uo = $('[data-out=units]', tr); if (uo) { const n = Math.floor(num(r.qty)) * Math.max(1, Math.floor(num(r.packOf) || 1)); const full = num(r.packOf) > 1 && n ? fmt(num(r.qty)) + ' ' + plural3(r.packName, num(r.qty)) + ' = ' + fmt(n) + ' ' + plural3(r.unitName, n) + ' in stock' : r.perCase && n ? fmt(n) + ' ' + plural3(r.unitName, n) + ' (not ' + plural3(r.packName, 2) + ')' : ''; uo.textContent = num(r.packOf) > 1 && n ? '= ' + fmt(n) + ' ' + plural3(r.unitName, n) : full; uo.title = full; } $('[data-out=total]', tr).textContent = lineVal(r) ? m(lineVal(r) + (s.shares[i] || 0)) : '—'; /* with the line's tax */ { const eo = $('[data-out=eq]', tr); if (eo) eo.textContent = puEqText(r, cur()); } { const ta = $('[data-f=taxAmt]', tr); if (ta && document.activeElement !== ta) ta.value = String(Math.round((s.shares[i] || 0) * 100) / 100); $('[data-out=tax]', tr).textContent = ta ? (lineVal(r) ? (Math.round((s.shares[i] || 0) / lineVal(r) * 1e4) / 100) + '%' : '') : s.shares[i] ? m(s.shares[i]) : '—'; } /* its share of the receipt tax, by cost */ const cb = $('#puRows tr[data-c="' + i + '"] [data-out=cost]', sh); if (cb) cb.innerHTML = puCostHTML(r, s.shares[i] || 0, cur(), fx0); });
+    $$('#puRows tr[data-r]', sh).forEach((tr) => { const i = +tr.dataset.r, r = sh._rows[i]; const uo = $('[data-out=units]', tr); if (uo) { const n = Math.floor(num(r.qty)) * Math.max(1, Math.floor(num(r.packOf) || 1)); const full = num(r.packOf) > 1 && n ? fmt(num(r.qty)) + ' ' + plural3(r.packName, num(r.qty)) + ' = ' + fmt(n) + ' ' + plural3(r.unitName, n) + ' in stock' : r.perCase && n ? fmt(n) + ' ' + plural3(r.unitName, n) + ' (not ' + plural3(r.packName, 2) + ')' : ''; uo.textContent = num(r.packOf) > 1 && n ? '= ' + fmt(n) + ' ' + plural3(r.unitName, n) : full; uo.title = full; } $('[data-out=total]', tr).textContent = lineVal(r) ? m(lineVal(r) + (s.shares[i] || 0)) : '—'; /* with the line's tax */ { const eo = $('[data-out=eq]', tr); if (eo) eo.textContent = puEqText(r, cur()); } { const ta = $('[data-f=taxAmt]', tr); if (ta && document.activeElement !== ta) ta.value = s.shares[i] ? String(Math.round(s.shares[i] * 100) / 100) : ''; $('[data-out=tax]', tr).textContent = ta ? (lineVal(r) && s.shares[i] ? (Math.round((s.shares[i] || 0) / lineVal(r) * 1e4) / 100) + '%' : '') : s.shares[i] ? m(s.shares[i]) : '—'; } /* its share of the receipt tax, by cost */ const cb = $('#puRows tr[data-c="' + i + '"] [data-out=cost]', sh); if (cb) cb.innerHTML = puCostHTML(r, s.shares[i] || 0, cur(), fx0); });
     const wt = sh._rows.reduce((a, r) => a + num(r.qty) * num(r.weight), 0); const we = $('#puWt', sh); if (we) { we.textContent = wt ? fmtKg(wt) : '—'; we.parentNode.classList.toggle('hide', !wt); }
     const rate = s.sub ? s.tax / s.sub * 100 : 0;
     $('#puSub', sh).textContent = m(s.sub); $('#puTaxV', sh).textContent = m(s.tax); $('#puGrand', sh).textContent = m(s.total);
     const fx = cur() === baseCode() ? 1 : KC.rateOf(S(), cur());
     $('#puLocal', sh).textContent = cur() !== baseCode() && s.total && fx && puRateSet(cur()) ? '≈ ' + F(s.total * fx) : '';
-    const lt = lineTax(); $('#puTax', sh).classList.toggle('hide', lt); $('#puTaxMode', sh).classList.toggle('hide', lt);
-    $('#puTaxHint', sh).textContent = lt ? 'Tax set on each line (from the file), in money · the % is beside each amount' : s.tax && s.sub ? (sh._taxMode === 'pct' ? '' : (Math.round(rate * 100) / 100) + '% · ') + 'shared over the items by value' : '';
+    const lt = lineTax(); { const t = $('#puTax', sh); if (lt && document.activeElement !== t) t.value = !s.tax ? '' : sh._taxMode === 'pct' ? String(Math.round(rate * 100) / 100) : String(Math.round(s.tax * 100) / 100); } // the lines' taxes added up
+    $('#puTaxHint', sh).textContent = lt ? 'The lines\' taxes added up · type here to share one tax over all the lines' : s.tax && s.sub ? (sh._taxMode === 'pct' ? '' : (Math.round(rate * 100) / 100) + '% · ') + 'shared over the items by value' : '';
     $('#puPriceH', sh).textContent = 'Price each (' + curSym(cur()) + ')'; $('#puTaxH', sh).textContent = tr('Tax') + ' (' + curSym(cur()) + ')'; $$('#puRows td.pu-ltax', sh).forEach((td) => (td.dataset.l = tr('Tax') + ' (' + curSym(cur()) + ')')); /* the phone label too */ $$('#puRows td.pu-p', sh).forEach((td) => (td.dataset.l = td.dataset.l.replace(/ \([^()]*\)$/, '') + ' (' + curSym(cur()) + ')')); $('#puTaxCur', sh).textContent = curSym(cur()); // the phone label follows the money too
     $$('#puRows [data-unit]', sh).forEach((u) => (u.textContent = u.dataset.per || '')); // a crate / bottle row: "/crate"; the money is in the column title only
     $('#puSpread', sh).classList.toggle('hide', !(sh._rows.length > 1 && sh._rows.some((r) => r.name && r.unitCost === '')));
@@ -279,7 +279,6 @@ function purchaseForm(pre) {
     const nQ = sh._rows.filter((r) => r.name.trim() || num(r.unitCost)).reduce((a, r) => a + Math.floor(num(r.qty)), 0); // the Quantity column added up (as in the file's receipts list)
     $('#puCount', sh).textContent = nIt ? nIt + ' line' + (nIt === 1 ? '' : 's') + ' · ' + fmt(nQ) + ' item' + (nQ === 1 ? '' : 's') : 'No items yet';
     $('#puTaxF', sh).textContent = m(s.tax); $('.pu-ftax', sh).classList.toggle('hide', !s.tax);
-    $('.pu-tw', sh).classList.toggle('tx0', !s.tax && !lt);
     $('#puSave', sh).textContent = 'Review & pay';
     const pa = $('#payAmount', sh); if (pa) { pa.dataset.def = s.total; pa.placeholder = s.total ? fmt(s.total) : 'Total of the receipt'; if (sh._paid === 'paid') pa.value = ''; syncPayCharges(sh); }
   };
@@ -304,7 +303,7 @@ function purchaseForm(pre) {
     (st ? '' : '<td class="pu-w" data-l="Weight each (kg)"><input class="inp r" data-f="weight" inputmode="decimal" value="' + esc(r.weight) + '" placeholder="0" aria-label="Weight of one item in kg"></td>') +
     '<td class="pu-p" data-l="' + priceL(r) + ' (' + esc(curSym(cur())) + ')"><div class="in-unit"><input class="inp r" data-f="unitCost" inputmode="decimal" value="' + esc(r.unitCost) + '" placeholder="' + esc(r.hint || '0') + '" aria-label="' + priceL(r) + '"><span data-unit data-per="' + esc(perTag(r)) + '">' + esc(perTag(r)) + '</span></div></td>' +
     (st ? '<td class="pu-sp" data-l="Selling price (' + esc(baseSym()) + ')"><input class="inp r" data-f="sellPrice" inputmode="decimal" value="' + esc(r.sellPrice) + '" placeholder="' + esc(puSellHint(r)) + '" aria-label="Selling price each" title="What you sell one unit for. Leave empty to use your markup."></td>' : '') +
-    '<td class="r pu-ltax" data-l="Tax">' + (lineTax() ? '<div class="pu-txw"><input class="inp r pu-txa" data-f="taxAmt" inputmode="decimal" value="' + esc(String(Math.round(rowTax(r) * 100) / 100)) + '" placeholder="0.00" aria-label="Tax"><span class="money" data-out="tax"></span></div>' : '<span class="money" data-out="tax">—</span>') + '</td>' +
+    '<td class="r pu-ltax" data-l="Tax"><div class="pu-txw"><input class="inp r pu-txa" data-f="taxAmt" inputmode="decimal" value="' + (lineTax() && rowTax(r) ? esc(String(Math.round(rowTax(r) * 100) / 100)) : '') + '" placeholder="0.00" aria-label="Tax"><span class="money" data-out="tax"></span></div></td>' +
     '<td class="r pu-ltot" data-l="Total"><b class="money" data-out="total">—</b></td>' +
     '<td class="nowrap r"><button type="button" class="icon-btn' + (r.open ? ' on' : '') + '" data-a="puMore" data-i="' + i + '" title="Category, condition, expiry, barcode, photo…" aria-label="Item details">' + ic('more', 'sm') + '</button><button type="button" class="icon-btn" data-a="puRm" data-i="' + i + '" aria-label="Remove item">' + ic('x', 'sm') + '</button></td></tr>' +
     '<tr class="pu-cost' + (r.open ? ' show' : '') + '" data-c="' + i + '"><td colspan="' + nCols() + '"><div class="pu-cb" data-out="cost"></div></td></tr>' +
@@ -315,8 +314,8 @@ function purchaseForm(pre) {
       (rs ? '' : field('Bought for a client?', sel('res_' + i, custOpts(), r.reservedFor, 'data-f="reservedFor"'))) +
       '</div>' + (rs ? '<div class="pu-use mt"><span class="lbl">Used for</span><div class="seg sm" role="group" aria-label="Used for"><button type="button" data-a="puUse" data-i="' + i + '" data-v="sale"' + (puKitchen(r) ? '' : ' class="on"') + '>Selling (menu / bar)</button><button type="button" data-a="puUse" data-i="' + i + '" data-v="kitchen"' + (puKitchen(r) ? ' class="on"' : '') + '>Kitchen ingredient</button></div><span class="hint">' + (puKitchen(r) ? 'Stays in the kitchen for cooking — never sold on its own or put on the menu.' : 'Can be put on the menu and sold.') + '</span></div>' : '') +
       '<div class="row mt wrap"><input class="inp grow" data-f="notes" value="' + esc(r.notes) + '" placeholder="Notes (optional)" aria-label="Notes"></div></td></tr>' : '');
-  // lines with their own supplier and date (an imported receipt with several suppliers, or several receipts): two more columns
-  const srcCols = () => sh._rows.some((r) => r.src || r.srcOn);
+  // every line has its own supplier and date ("Same as above" until changed): typed by hand or imported
+  const srcCols = () => true;
   const nCols = () => (st ? 9 : 8) + (srcCols() ? 2 : 0);
   const manyPo = () => new Set(sh._rows.map((r) => String((r.src || {}).poNumber || ''))).size > 1; // lines from several receipts: each shows its receipt no.
   const supList = () => sh._supList || (sh._supList = puSellers(sh._where).filter((x) => !st || x.local).map((x) => x.name));
@@ -362,7 +361,7 @@ function purchaseForm(pre) {
     const ab = $('#puAb', sh); if (ab) ab.classList.toggle('hide', w === 'local');
     if (w === 'local' && ['Store', 'Online', 'Auction'].includes($('#puSrc', sh).value) && !$('#puSeller', sh).value) $('#puSrc', sh).value = 'Local (Cameroon)';
     if (w === 'abroad' && $('#puSrc', sh).value === 'Local (Cameroon)') $('#puSrc', sh).value = 'Store';
-    drawSellers(); drawPay(); if (sh._rows.some((r) => r.src || r.srcOn)) sh._draw(); else totals(); // the lines' supplier lists follow too
+    drawSellers(); drawPay(); sh._draw(); // the lines' supplier lists follow too
   };
   // the country it was bought in: its flag, its money (the person can still choose another) and the rate
   sh._setCountry = (c, quiet) => {
@@ -379,6 +378,7 @@ function purchaseForm(pre) {
   const onField = (e) => {
     const f = e.target.dataset && e.target.dataset.f; if (!f) return; const tr = e.target.closest('tr[data-r],tr[data-m]'); if (!tr) return;
     const i = +(tr.dataset.r ?? tr.dataset.m); const r = sh._rows[i];
+    if (f === 'taxAmt' && !lineTax()) { const s0 = sums(); sh._rows.forEach((x, j) => { const sv = s0.shares[j] || 0, lv = lineVal(x); x.taxPct = String(lv ? Math.round(sv / lv * 1e8) / 1e6 : 0); x.taxFix = Math.round(sv * 100) / 100; x.fixKey = [x.qty, num(x.unitCost), x.taxPct].join('|'); }); if (sh._taxMode !== 'amt') { sh._taxMode = 'amt'; $$('#puTaxMode button', sh).forEach((b) => b.classList.toggle('on', b.dataset.v === 'amt')); } } // from one receipt tax to a tax on each line
     if (f === 'taxAmt') { const a = Math.max(0, num(e.target.value)); const v = lineVal(r); r.taxPct = String(v ? Math.round(a / v * 1e8) / 1e6 : 0); r.taxFix = Math.round(a * 100) / 100; r.fixKey = [r.qty, num(r.unitCost), r.taxPct].join('|'); totals(); return; } // the line's tax in money: kept exactly, its rate follows
     if (f === 'srcPick') { // the line's supplier, from the list (or a new name typed in its place)
       if (e.type !== 'change') return;
@@ -416,7 +416,7 @@ function purchaseForm(pre) {
     if (i === sh._rows.length - 1) { sh._rows.push(puRow({ srcOn: srcCols() })); sh._draw(); }
     const ins = $$('#puRows [data-f=name]', sh); if (ins[i + 1]) ins[i + 1].focus();
   });
-  $('#puTax', sh).addEventListener('input', totals);
+  $('#puTax', sh).addEventListener('input', () => { if (lineTax()) sh._rows.forEach((r) => { r.taxPct = ''; r.taxFix = null; r.fixKey = ''; }); totals(); }); // one tax for the receipt again, shared over the lines by value
   $('#puSrc', sh).addEventListener('change', (e) => { if (e.target.value === 'Local (Cameroon)') sh._setWhere('local'); });
   $('#puCur', sh).addEventListener('change', () => { setPayCurrency(sh, cur()); totals(); });
   sh._setWhere(st ? 'local' : 'abroad');
