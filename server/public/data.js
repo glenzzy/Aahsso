@@ -47,7 +47,7 @@ class LocalStore {
   _save() { try { localStorage.setItem(this.key, JSON.stringify(this.data)); } catch (e) { console.warn('local storage full'); } }
   _emit(col) { const docs = Object.entries(this.data[col] || {}).map(([id, d]) => Object.assign({ id }, d)); (this.subs[col] || []).forEach((cb) => cb(docs)); }
   subscribe(col, cb) { (this.subs[col] = this.subs[col] || []).push(cb); setTimeout(() => this._emit(col), 0); return () => { }; }
-  async put(col, id, data) { const b = JSON.parse(JSON.stringify(data)); delete b.id; (this.data[col] = this.data[col] || {})[id] = b; this._save(); this._emit(col); }
+  async put(col, id, data) { const b = JSON.parse(JSON.stringify(data)); delete b.id; delete b._at; (this.data[col] = this.data[col] || {})[id] = b; this._save(); this._emit(col); }
   async del(col, id) { if (this.data[col]) delete this.data[col][id]; this._save(); this._emit(col); }
   imageUrl(ref) { return ref; }
   async query(col, from, to) { return Object.entries(this.data[col] || {}).map(([id, d]) => Object.assign({ id }, d)).filter((d) => d.date >= from && d.date <= to); }
@@ -70,7 +70,7 @@ class ArtifactStore {
       (e) => onErr && onErr(e));
   }
   async put(col, id, data) {
-    const body = JSON.parse(JSON.stringify(data)); delete body.id;
+    const body = JSON.parse(JSON.stringify(data)); delete body.id; delete body._at;
     for (let attempt = 0; ; attempt++) {
       try { await this.db.collection(col).doc(id).set(body); return; }
       catch (e) {
@@ -147,7 +147,7 @@ class RestStore {
   /** fetch these collections now and wait for them (after many changes at once, to show exactly what the server has) */
   async refreshNow(cols) { cols = cols.filter((c) => this.subs[c]); if (!cols.length) return; clearTimeout(this._tq); cols.forEach((c) => (this._want = this._want || new Set()).add(c)); await this._flushRefresh(); }
   async put(col, id, data) { const body = JSON.parse(JSON.stringify(data)); delete body.id; await this.req('PUT', '/api/data/' + col + '/' + encodeURIComponent(id), body); this._refresh(col); }
-  async del(col, id) { await this.req('DELETE', '/api/data/' + col + '/' + encodeURIComponent(id)); this._refresh(col); }
+  async del(col, id, at) { await this.req('DELETE', '/api/data/' + col + '/' + encodeURIComponent(id) + (at ? '?at=' + encodeURIComponent(at) : '')); this._refresh(col); }
   async uploadImage(blob, purpose) { const r = await this.req('POST', '/api/images' + (purpose ? '?for=' + encodeURIComponent(purpose) : ''), blob, true); return r.id; }
   imageUrl(ref) { return this.api + '/api/images/' + ref; }
 }

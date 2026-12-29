@@ -768,6 +768,7 @@ app.put('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, res) 
   if (!ID_RE.test(id)) return err(res, 400, 'Invalid id');
   const body = req.body; if (!body || typeof body !== 'object' || Array.isArray(body)) return err(res, 400, 'Body must be an object');
   delete body.id; if (col !== 'sales') delete body.approval;
+  const atRaw = String(body._at || '').slice(0, 64); delete body._at; // the place the person is working at (picked at the top)
 
   let result;
   const also = []; // other collections this write changed (to refresh the other phones)
@@ -780,6 +781,11 @@ app.put('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, res) 
     { const lk = await lockGate(c, u.tenant_id, col, Object.assign({}, body, { id }), prev ? Object.assign({}, prev.data, { id }) : null); if (lk) return { status: 409, error: lk, code: 'locked' }; }
 
     const P = perms(u);
+    // each side does its own part: the place picked at the top (an owner may pick any; staff stay at their own)
+    const here = P.allLocations ? (atRaw || u.location_id || 'main') : (u.location_id || 'main');
+    const hoNeed = ['transfers', 'moves', 'expenses'].includes(col);
+    const HO = hoNeed ? KC.hoOf(await tenantSettings(c, u.tenant_id)) : 'main';
+    const plName = async (lid) => { const r = (await c.query("SELECT data FROM documents WHERE tenant_id=$1 AND collection='locations' AND id=$2", [u.tenant_id, lid])).rows[0]; return (r && r.data && r.data.name) || (lid === 'main' ? 'the main shop' : lid); };
     if (col === 'products' && !P.costs && prev) { body.priceMax = prev.data.priceMax ?? null; body.priceMin = prev.data.priceMin ?? null; body.priceHigh = prev.data.priceHigh ?? null; body.markup = prev.data.markup ?? null; body.minMarkup = prev.data.minMarkup ?? null; body.priceHistory = prev.data.priceHistory || []; }
     if (col === 'lots' && !P.costs && prev) { body.unitCost = prev.data.unitCost; body.unitTax = prev.data.unitTax; body.regularPrice = prev.data.regularPrice; }
     if (col === 'lots') {
@@ -930,7 +936,7 @@ app.put('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, res) 
       const isNum = (v) => v !== undefined && v !== null && v !== '' && isFinite(Number(v)) && Number(v) >= 0;
       let nb;
       if (pd.status === 'in_transit') {
-        if (!P.allLocations && !P.transfers && pd.to !== (u.location_id || 'main')) return { status: 403, error: 'Only the receiving branch can receive this transfer' };
+        if (pd.to !== here) return { status: 403, error: 'Only ' + await plName(pd.to) + ' receives this transfer. Switch to that place at the top first.' };
         const inLines = B.lines || [];
         if ((pd.lines || []).some((l, i) => !isNum((inLines[i] || {}).receivedQty))) return { status: 400, error: 'Type the quantity counted for every item' };
         nb = Object.assign({}, pd, { status: 'received', receivedAt: now, receivedById: u.id, receivedBy: u.name, receiveNote: String(B.receiveNote || '').slice(0, 300),
@@ -938,6 +944,7 @@ app.put('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, res) 
       } else {
         if (B.status !== 'received') return { status: 409, error: 'A received transfer cannot be cancelled. Correct the quantities or settle the gap instead.' };
         if (!P.approve && !P.allLocations) return { status: 403, error: 'Only a manager can correct or settle a transfer gap' };
+        if (![pd.from || 'main', HO].includes(here)) return { status: 403, error: 'A gap is settled at ' + await plName(pd.from || 'main') + ' or at head office. Switch to that place at the top first.' };
         const log = Array.isArray(pd.fixLog) ? pd.fixLog.slice(-200) : []; let allocChanged = false;
         const lines = [];
         for (const [i, l] of (pd.lines || []).entries()) {
@@ -968,7 +975,7 @@ app.put('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, res) 
       }
       Object.keys(body).forEach((k) => delete body[k]); Object.assign(body, nb);
     } else if (col === 'transfers' && prev && prev.data.status === 'in_transit' && body.status === 'received') {
-      if (!P.allLocations && !P.transfers && prev.data.to !== (u.location_id || 'main')) return { status: 403, error: 'Only the receiving branch can receive this transfer' };
+      if (prev.data.to !== here) return { status: 403, error: 'Only ' + await plName(prev.data.to) + ' receives this transfer. Switch to that place at the top first.' };
       // keep what was sent; only the received quantities may change, and the server books any shortfall as a loss
       const sent = prev.data.lines || []; body.lines = sent.map((l, i) => Object.assign({}, l, { receivedQty: Math.max(0, Math.min(Number(l.qty), Number(((body.lines || [])[i] || {}).receivedQty ?? l.qty))) }));
       body.from = prev.data.from; body.to = prev.data.to; body.receivedById = u.id; body.receivedBy = u.name;
@@ -979,6 +986,8 @@ app.put('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, res) 
       if (prev) body.gaps = !!prev.data.gaps; else body.gaps = !!body.gaps;
       const raw = await loadAll(c, u.tenant_id);
       if (!P.allLocations && body.from !== (u.location_id || 'main')) return { status: 403, error: 'You can only move stock out of your own location' };
+      if (body.from !== here || (prev && prev.data.from !== here)) return { status: 403, error: 'Only ' + await plName(prev ? prev.data.from : body.from) + ' sends or cancels this transfer. Switch to that place at the top first.' };
+      if (prev) { body.from = prev.data.from; }
       const problems = KC.validateTransfer(raw, Object.assign({}, body, { id }));
       if (problems.length) return { status: 409, error: 'Not enough stock', details: problems };
     }
@@ -996,11 +1005,27 @@ app.put('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, res) 
       if (col === 'moves') {
         const was = !!(o.hoConfirmed && o.hoConfirmed.at), now = !!(body.hoConfirmed && body.hoConfirmed.at);
         if (was !== now && !mgr) return { status: 403, error: 'Only a manager confirms money received by head office' };
+        if (was !== now && here !== HO) return { status: 403, error: 'Head office confirms the money it received. Switch to ' + await plName(HO) + ' at the top first.' };
+        if (was && prev && (Number(body.hoAmount ?? body.sent) !== Number(o.hoAmount ?? o.sent) || String(body.hoLoc || '') !== String(o.hoLoc || '') || !!body.ho !== !!o.ho || !!body.deleted !== !!o.deleted)) return { status: 409, error: 'This payment was confirmed by head office and cannot be changed' };
+        if ((body.ho || o.ho) && was === now && JSON.stringify([body.ho || false, body.hoLoc || '', Number(body.hoAmount ?? body.sent), body.fromId, body.toId, Number(body.sent), body.date, !!body.deleted]) !== JSON.stringify([o.ho || false, o.hoLoc || '', Number(o.hoAmount ?? o.sent), o.fromId, o.toId, Number(o.sent), o.date, !!o.deleted])) {
+          // a payment to head office is recorded (and changed) by the branch that pays it, from its own account into one of head office's
+          const bl = String(body.ho ? body.hoLoc || '' : o.hoLoc || '');
+          if (here !== bl) return { status: 403, error: 'The branch records what it pays. Switch to ' + await plName(bl) + ' at the top first.' };
+          if (body.ho) {
+            const locs2 = (await c.query("SELECT id, data FROM documents WHERE tenant_id=$1 AND collection='locations'", [u.tenant_id])).rows.map((r) => Object.assign({ id: r.id }, r.data));
+            const saved2 = (await c.query("SELECT id, data FROM documents WHERE tenant_id=$1 AND collection='accounts'", [u.tenant_id])).rows.map((r) => Object.assign({ id: r.id }, r.data));
+            const S2 = await tenantSettings(c, u.tenant_id); const accs = KC.moneyAccounts({ accounts: saved2, locations: locs2 }, S2);
+            const pl = (aid) => { const a = accs.find((x) => x.id === aid); return a ? (KC.accLoc(a) || HO) : null; };
+            if (pl(body.fromId) !== bl) return { status: 400, error: 'Pay from an account of ' + await plName(bl) };
+            if (pl(body.toId) !== HO) return { status: 400, error: 'Pay into an account of ' + await plName(HO) };
+          }
+        }
         if (now) body.hoConfirmed = was ? o.hoConfirmed : { at: new Date().toISOString(), by: u.name, byId: u.id }; else delete body.hoConfirmed;
         if (was && prev && (Number(body.sent) !== Number(o.sent) || body.fromId !== o.fromId || body.toId !== o.toId || body.date !== o.date)) return { status: 409, error: 'This payment was confirmed by head office and cannot be changed' };
         if (body.ho) { body.hoAmount = Math.round(Number(body.hoAmount ?? body.sent) * 100) / 100; body.hoLoc = String(body.hoLoc || ''); }
       } else if (!!o.hoDeduct !== !!body.hoDeduct) {
         if (!mgr) return { status: 403, error: 'Only a manager decides which expenses head office takes off' };
+        if (here !== HO) return { status: 403, error: 'Head office decides this. Switch to ' + await plName(HO) + ' at the top first.' };
         body.hoBy = u.name; body.hoAt = new Date().toISOString();
       } else if (prev) { body.hoDeduct = !!o.hoDeduct; if (o.hoBy) { body.hoBy = o.hoBy; body.hoAt = o.hoAt; } }
     }
@@ -1131,6 +1156,9 @@ app.delete('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, re
       const cur0 = (await c.query('SELECT data FROM documents WHERE tenant_id=$1 AND collection=$2 AND id=$3', [u.tenant_id, col, id])).rows[0];
       if (cur0 && col === 'moves' && cur0.data.hoConfirmed && cur0.data.hoConfirmed.at) return { status: 409, error: 'This payment was confirmed by head office and cannot be deleted' };
       if (cur0 && col === 'transfers' && cur0.data.status === 'received') return { status: 409, error: 'A received transfer cannot be deleted' };
+      const P = perms(u); const here = P.allLocations ? (String(req.query.at || '') || u.location_id || 'main') : (u.location_id || 'main');
+      if (cur0 && col === 'moves' && cur0.data.ho && here !== String(cur0.data.hoLoc || '')) return { status: 403, error: 'Only the branch that paid can delete this payment. Switch to that place at the top first.' };
+      if (cur0 && col === 'transfers' && here !== (cur0.data.from || 'main')) return { status: 403, error: 'Only the sending place can delete this transfer. Switch to that place at the top first.' };
     }
     if (col === 'packs') {
       const sold = (await c.query("SELECT 1 FROM documents WHERE tenant_id=$1 AND collection='sales' AND data @> $2::jsonb LIMIT 1", [u.tenant_id, JSON.stringify({ lines: [{ bundle: { id } }] })])).rows[0];

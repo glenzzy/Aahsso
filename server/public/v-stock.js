@@ -1196,6 +1196,13 @@ A.histXlsx = (el) => xlsxDownload('History-' + el.dataset.n + '.xlsx', K._histRo
 /** Brocan: transfers keep open gaps (the receiver types what was counted; a manager settles any difference) */
 const trGapsOn = () => !!K.info && K.info.edition === 'import';
 const trManager = () => can('approve') || can('allLocations');
+/* each side does its own part: the sending place sends and cancels, the receiving place counts, a manager at head office
+   (or at the sending place) settles a gap. The server checks the same (the place picked travels with every save). */
+const trCanReceive = (t) => t.status === 'in_transit' && K.loc === (t.to || 'main') && (can('transfers') || myLocs().some((l) => l.id === t.to));
+const trCanCancel = (t) => t.status === 'in_transit' && can('transfers') && K.loc === (t.from || 'main');
+const trCanSettle = (t) => trManager() && [t.from || 'main', KC.hoOf(S())].includes(K.loc);
+/** who does the next step, when it is not done here */
+const trWaitNote = (t) => t.status === 'in_transit' && K.loc !== (t.to || 'main') ? '<p class="small muted mb">' + ic('clock', 'sm') + ' ' + tr('Counted and received at') + ' <b>' + esc(locName(t.to)) + '</b>' + (allLocs().length > 1 && myLocs().some((l) => l.id === t.to) ? ' · ' + tr('switch to that place at the top to receive it') : '') + '.</p>' : KC.trState(t) === 'gap' && !trCanSettle(t) ? '<p class="small muted mb">' + tr('A manager settles the difference at') + ' ' + esc(locName(KC.hoOf(S()))) + (t.from && t.from !== KC.hoOf(S()) ? ' ' + tr('or') + ' ' + esc(locName(t.from)) : '') + '.</p>' : '';
 const TR_STATE = { way: ['On the way', 'info'], ok: ['Confirmed', 'ok'], short: ['Short', 'bad'], extra: ['Extra', 'warn'], fixed: ['Corrected', 'ok'], settled: ['Settled', ''] };
 const trLineBadge = (l) => { const L = KC.trLine(l); const [t, c] = TR_STATE[L.state]; return '<span class="badge ' + c + '">' + t + (L.open ? ' ' + fmtQ(Math.abs(L.gap)) : '') + '</span>'; };
 /** a received transfer whose gaps were closed: what was lost (or found extra) is said in its status */
@@ -1220,7 +1227,7 @@ A.newTransfer = () => {
   const L = myLocs().length > 1 || can('allLocations') ? allLocs() : allLocs(); const st = { from: K.loc, to: (L.find((l) => l.id !== K.loc) || {}).id, lines: [] };
   const sh = openSheet({ title: 'Send stock', wide: true, body: '', foot: '<button class="btn grow" data-a="sheetClose">Cancel</button><button class="btn pri grow" id="trGo">' + ic('ship') + 'Send</button>' });
   const availAt = (pid, loc) => { const x = K.C.prodX[pid]; return x ? Math.max(0, x.byLoc[loc] || 0) : 0; };
-  const fromOpts = can('allLocations') ? L : L.filter((l) => l.id === K.loc);
+  const fromOpts = L.filter((l) => l.id === K.loc); // stock leaves from the place you are working at (switch place at the top to send from another)
   const draw = (q) => {
     const prods = K.raw.products.filter((p) => availAt(p.id, st.from) > 0 && (!q || p.name.toLowerCase().includes(q.toLowerCase()))).sort((a, b) => a.name.localeCompare(b.name)).slice(0, 60);
     setSheetBody(sh, '<div class="grid2 mb">' + field('From', sel('from', fromOpts.map((l) => [l.id, l.name]), st.from, 'id="trFrom"')) + field('To', sel('to', L.filter((l) => l.id !== st.from).map((l) => [l.id, l.name]), st.to, 'id="trTo"')) + field('Reason', sel('reason', KC.TRANSFER_REASONS, st.reason || KC.TRANSFER_REASONS[0], 'id="trReason"')) + field('Carried by (driver / staff)', inp('carrier', st.carrier || '', 'id="trCarrier"')) + '</div>' +
@@ -1251,11 +1258,11 @@ A.newTransfer = () => {
 A.openTransfer = (el) => {
   const t = byId('transfers', el.dataset.id); if (!t) return;
   if (t.gaps) return trOpenGaps(t);
-  const canReceive = t.status === 'in_transit' && (can('transfers') || K.loc === t.to);
+  const canReceive = trCanReceive(t);
   const sh = openSheet({ title: (t.no ? t.no + ' · ' : '') + locName(t.from) + ' → ' + locName(t.to), body: '<div class="row between mb"><div class="tiny muted">' + fmtDate(t.date) + ' · sent by ' + esc(t.by || '—') + (t.carrier ? ' · carried by ' + esc(t.carrier) : '') + ' · ' + esc(t.reason || '') + (t.receivedBy ? '<br>Received by ' + esc(t.receivedBy) + ' ' + fmtDT(t.receivedAt) : '') + '</div>' + trBadge(t) + '</div>' +
     (canReceive ? '<div class="alert info mb">Count what actually arrived. Anything missing is recorded as a loss at ' + esc(locName(t.to)) + '.</div>' : '') +
     '<div class="card list">' + (t.lines || []).map((l, i) => { const p = byId('products', l.productId) || {}; return '<div class="li" style="cursor:default">' + thumb(p, 36, 9) + '<div class="grow"><div class="t">' + esc(p.name) + '</div><div class="tiny muted">Sent ' + l.qty + (l.receivedQty !== undefined ? ' · received ' + l.receivedQty : '') + '</div></div>' + (canReceive ? '<input class="inp" style="width:80px" inputmode="numeric" data-rq="' + i + '" value="' + l.qty + '">' : '<b>' + (l.receivedQty !== undefined ? l.receivedQty : l.qty) + '</b>') + '</div>'; }).join('') + '</div>' + (canReceive ? field('Note', inp('rnote', ''), 'mt') : ''),
-    foot: (t.status === 'in_transit' && can('transfers') ? '<button class="btn danger" id="trCancel">Cancel</button>' : '') + (canReceive ? '<button class="btn pri grow" id="trRecv">' + ic('check') + 'Receive at ' + esc(locName(t.to)) + '</button>' : '') });
+    foot: (trCanCancel(t) ? '<button class="btn danger" id="trCancel">Cancel</button>' : '') + (canReceive ? '<button class="btn pri grow" id="trRecv">' + ic('check') + 'Receive at ' + esc(locName(t.to)) + '</button>' : '') });
   if ($('#trCancel', sh)) $('#trCancel', sh).onclick = async () => { if (await confirmBox('Cancel this transfer? Stock goes back to ' + locName(t.from) + '.', 'Cancel transfer', true)) { await save('transfers', Object.assign({}, t, { status: 'cancelled' })); closeSheet(); scheduleRender(); } };
   if ($('#trRecv', sh)) $('#trRecv', sh).onclick = async (e) => {
     const cur = JSON.parse(JSON.stringify(byId('transfers', t.id))); let short = 0; const adjs = [];
@@ -1275,7 +1282,7 @@ A.openTransfer = (el) => {
 /* ---------- a transfer with open gaps: count on arrival, then settle any difference ---------- */
 function trOpenGaps(t) {
   const P = (l) => byId('products', l.productId) || { name: l.name || '?' };
-  const way = t.status === 'in_transit'; const canReceive = way && (can('transfers') || K.loc === t.to); const mgr = trManager();
+  const way = t.status === 'in_transit'; const canReceive = trCanReceive(t); const mgr = trCanSettle(t);
   const was = (now, orig) => (now !== orig ? '<s class="faint">' + fmtQ(orig) + '</s> ' : '') + '<b>' + fmtQ(now) + '</b>';
   const rows = (t.lines || []).map((l, i) => { const L = KC.trLine(l);
     if (way) return '<tr><td>' + esc(P(l).name) + '</td><td class="r"><b>' + fmtQ(L.sent) + '</b></td><td class="r">' + (canReceive ? '<input class="inp r tr-cnt" data-rq="' + i + '" inputmode="decimal" placeholder="0" aria-label="Counted">' : '—') + '</td><td></td></tr>';
@@ -1285,10 +1292,10 @@ function trOpenGaps(t) {
   const sh = openSheet({ title: (t.no ? t.no + ' · ' : '') + locName(t.from) + ' → ' + locName(t.to), wide: true,
     body: '<div class="row between mb"><div class="tiny muted">' + tr('Sent') + ' ' + fmtDate(t.date) + ' · ' + esc(t.by || '—') + (t.carrier ? ' · ' + tr('carried by') + ' ' + esc(t.carrier) : '') + (t.receivedBy ? '<br>' + tr('Counted by') + ' ' + esc(t.receivedBy) + ' · ' + fmtDT(t.receivedAt) : '') + '</div>' + trBadge(t) + '</div>' +
       (canReceive ? '<div class="row between mb gap6"><span class="small muted">' + tr('Count what arrived and type it. Only that enters') + ' ' + esc(locName(t.to)) + '.</span><button type="button" class="btn sm" id="trAll">All arrived</button></div>' : '') +
-      (st === 'gap' && !mgr ? '<p class="small muted mb">A manager settles the difference.</p>' : '') +
+      trWaitNote(t) +
       '<div class="tw"><table class="t tr-tbl"><thead><tr><th>Item</th><th class="r">Sent</th><th class="r">' + (way ? 'Counted' : 'Received') + '</th><th class="r"></th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
       ((t.fixLog || []).length ? '<details class="mt"><summary class="small muted">Changes (' + t.fixLog.length + ')</summary><ul class="tiny muted tr-log">' + t.fixLog.slice().reverse().map((g) => '<li>' + fmtDT(g.at) + ' · ' + esc(g.by || '') + ' · ' + esc(P(t.lines[g.line] || {}).name) + ': ' + ({ sentFix: 'sent', recvFix: 'received', cause: 'cause', settled: 'closed' })[g.field] + ' ' + esc(String(g.from ?? '—')) + ' → ' + esc(String(g.to ?? '—')) + '</li>').join('') + '</ul></details>' : ''),
-    foot: '<button class="btn" id="trSlip">' + ic('dl', 'sm') + 'Slip</button>' + (way && can('transfers') ? '<button class="btn danger" id="trCancel">Cancel</button>' : '') + (canReceive ? '<button class="btn pri grow" id="trRecv">' + ic('check') + 'Receive at ' + esc(locName(t.to)) + '</button>' : '<button class="btn grow" data-a="sheetClose">Close</button>') });
+    foot: '<button class="btn" id="trSlip">' + ic('dl', 'sm') + 'Slip</button>' + (trCanCancel(t) ? '<button class="btn danger" id="trCancel">Cancel</button>' : '') + (canReceive ? '<button class="btn pri grow" id="trRecv">' + ic('check') + 'Receive at ' + esc(locName(t.to)) + '</button>' : '<button class="btn grow" data-a="sheetClose">Close</button>') });
   $('#trSlip', sh).onclick = () => trSlip(byId('transfers', t.id));
   if ($('#trAll', sh)) $('#trAll', sh).onclick = () => $$('[data-rq]', sh).forEach((x) => (x.value = KC.trLine(t.lines[+x.dataset.rq]).sent));
   if ($('#trCancel', sh)) $('#trCancel', sh).onclick = async () => { if (await confirmBox('Cancel this transfer? The stock goes back to ' + locName(t.from) + '.', 'Cancel transfer', true)) { await save('transfers', Object.assign({}, byId('transfers', t.id), { status: 'cancelled' })); closeSheet(); scheduleRender(); } };

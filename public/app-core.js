@@ -326,7 +326,7 @@ const isNetErr = (e) => !e || ['unavailable', 'timeout', 'network'].includes(e.c
 const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej({ code: 'timeout' }), ms))]);
 function enqueue(col, id, data) {
   K.outbox = K.outbox.filter((o) => !(o.col === col && o.id === id));
-  K.outbox.push({ col, id, data, at: new Date().toISOString() }); persistOutbox();
+  K.outbox.push({ col, id, data, at: new Date().toISOString(), loc: K.loc || 'main' }); persistOutbox();
 }
 let _flushing = false;
 async function flushOutbox() {
@@ -336,7 +336,7 @@ async function flushOutbox() {
   try {
     while (K.outbox.length) {
       const o = K.outbox[0];
-      try { if (o.data) await withTimeout(K.store.put(o.col, o.id, o.data), 15000); else await withTimeout(K.store.del(o.col, o.id), 15000); K.outbox.shift(); persistOutbox(); if (K.readOnly) K.readOnly = false; }
+      try { if (o.data) await withTimeout(K.store.put(o.col, o.id, o.data), 15000); else await withTimeout(K.store.del(o.col, o.id, o.loc), 15000); K.outbox.shift(); persistOutbox(); if (K.readOnly) K.readOnly = false; }
       catch (e) {
         if (isNetErr(e)) break;
         if (isPlanErr(e)) { planNudge(); break; } // kept on this phone: sent once a plan is chosen
@@ -385,7 +385,7 @@ async function save(col, obj) {
   if (!obj.createdAt) obj.createdAt = obj.updatedAt;
   const logIt = (off) => logActivity(col, prevCopy, JSON.parse(JSON.stringify(obj)), off);
   if (col !== 'settings') { const arr = K.raw[col]; const i = arr.findIndex((x) => x.id === obj.id); if (i >= 0) arr[i] = obj; else arr.push(obj); if (!K._bulk) recompute(); } // many saves at once (a purchase): worked out once at the end
-  const copy = JSON.parse(JSON.stringify(obj));
+  const copy = JSON.parse(JSON.stringify(obj)); copy._at = K.loc || 'main'; // the place this was done at (the server checks each side does its own part; it is not stored)
   const after = () => { if (col === 'products' && typeof syncMenuPrices === 'function' && (!prevCopy || prevCopy.priceMax !== obj.priceMax || JSON.stringify(prevCopy.packs || []) !== JSON.stringify(obj.packs || []))) syncMenuPrices(obj); }; // one selling price everywhere
   if (K.outbox.length || navigator.onLine === false) { enqueue(col, obj.id, copy); flushOutbox(); cacheSoon(); logIt(true); after(); return true; }
   const done = col === 'settings' ? () => {} : inflight(col, obj.id, copy);
@@ -448,7 +448,7 @@ async function remove(col, id) {
   K.raw[col] = K.raw[col].filter((x) => x.id !== id); recompute();
   if (K.outbox.length || navigator.onLine === false) { enqueue(col, id, null); flushOutbox(); return true; }
   const done = inflight(col, id, null);
-  try { await withTimeout(K.store.del(col, id), 12000); done(); return true; }
+  try { await withTimeout(K.store.del(col, id, K.loc || 'main'), 12000); done(); return true; }
   catch (e) { done(); if (isNetErr(e)) { enqueue(col, id, null); return true; } if (K.store._refresh) K.store._refresh(col); if (isPlanErr(e)) { planNudge(); return false; } toast('Could not delete: ' + (e.message || e.code), true); return false; }
 }
 /* cached copy of the data so the app opens instantly and keeps working when the connection drops */
