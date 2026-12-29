@@ -3956,3 +3956,17 @@ table.pu-t2:has(.pu-txw) th.pu-thtax{text-align:left}
 .pu-t2 select.pu-nosup{color:var(--ink3)}
 .pv-paidto select,.pv-paidto input{margin-top:3px;min-width:200px;padding:5px 8px;font-size:13px;height:auto}
 .pv-paidto input{margin-left:6px}
+/* each line: where it was bought and its receipt no. */
+table.pu-t2 td.pu-from{width:118px} table.pu-t2 td.pu-rc{width:96px}
+table.pu-t2 td.pu-from .inp,table.pu-t2 td.pu-rc .inp{padding-left:6px;padding-right:4px;font-size:12px}
+@media (min-width:700px){
+  table.pu-t2.pu-src td.pu-from .inp{min-width:104px}
+  table.pu-t2.pu-src td.pu-rc .inp{min-width:0;width:88px}
+  table.pu-t2.pu-src td.pu-item{min-width:180px}
+  table.pu-t2.pu-src td.pu-item .pu-nm .inp{min-width:120px}
+}
+@media (max-width:699px){
+  table.pu-t2 tr[data-r] td.pu-from{grid-column:span 2;width:auto}
+  table.pu-t2 tr[data-r] td.pu-rc{width:auto}
+  .ed-store table.pu-t2 tr[data-r] td.pu-rc{grid-column:span 1}
+}

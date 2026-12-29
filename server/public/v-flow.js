@@ -222,7 +222,7 @@ function purchaseForm(pre) {
         (st ? '' : '<div class="pu-top"><div class="pu-where2" role="group" aria-label="Where did you buy?">' + whereCard('abroad', flagOf(c0), 'Abroad', 'Bought in another country: it waits there until it is shipped') + whereCard('local', flagOf(home), esc(countryName(home) || 'Here') + ' · ' + esc(baseSym()), 'Prices in ' + esc(baseSym()) + ', goes straight to stock') + '</div>' +
           '<div class="pu-ab" id="puAb"><select class="inp" name="buyCountry" id="puCtry" aria-label="Country you bought in">' + buyCountryOpts(c0) + '</select><select class="inp" name="currency" id="puCur" aria-label="Prices in">' + curChoice(puCurOf(c0)) + '</select><span class="pu-rate hint" id="puRate">' + puRateText(puCurOf(c0)) + '</span></div></div>') +
         '<input type="hidden" name="where" value="abroad">' + (st ? '<input type="hidden" name="currency" id="puCur" value="' + esc(baseCode()) + '"><div class="hide" id="puRate"></div>' : '') +
-        '<div class="pu-seller pu-nosel' + (st ? ' pu-st' : '') + '"><div class="hide"><select class="inp" name="vendorPick" id="puSeller" tabindex="-1" aria-hidden="true"></select></div>' + (st ? '<input type="hidden" name="sourceType" id="puSrc" value="Local (Cameroon)">' : field('Bought from', sel('sourceType', KC.SOURCE_TYPES, 'Store', 'id="puSrc"'))) + '<div class="hide">' + inp('purchaseDate', todayStr(), 'type="date" tabindex="-1" aria-hidden="true"') + '</div>' + field('Receipt no.', inp('poNumber', '', 'placeholder="Optional"')) + '</div>' +
+        '<div class="pu-seller pu-nosel hide' + (st ? ' pu-st' : '') + '"><div class="hide"><select class="inp" name="vendorPick" id="puSeller" tabindex="-1" aria-hidden="true"></select></div>' + (st ? '<input type="hidden" name="sourceType" id="puSrc" value="Local (Cameroon)">' : field('Bought from', sel('sourceType', KC.SOURCE_TYPES, 'Store', 'id="puSrc"'))) + '<div class="hide">' + inp('purchaseDate', todayStr(), 'type="date" tabindex="-1" aria-hidden="true"') + '</div>' + field('Receipt no.', inp('poNumber', '', 'placeholder="Optional"')) + '</div>' +
         '<div class="pu-step hide" id="puStep" aria-live="polite"></div><div class="hint pu-mix hide" id="puMix"></div>' +
         '<div class="hide"><div class="pu-newsel hide" id="puNewSel"><div class="grid2">' + field('New ' + who + ' name', inp('vendor', '', 'placeholder="' + (st ? 'e.g. Mama Ngono, Santa Lucia Akwa' : 'e.g. Mama Ngono, Costco Houston') + '" autocomplete="off"')) + field(Who + ' phone', inp('vendorPhone', '', 'inputmode="tel" placeholder="Optional"')) + '</div></div></div>' +
         '<details class="pu-extra"><summary>Not collected yet?</summary><div class="pu-extra-b">' +
@@ -316,7 +316,7 @@ function purchaseForm(pre) {
       '<div class="row mt wrap"><input class="inp grow" data-f="notes" value="' + esc(r.notes) + '" placeholder="Notes (optional)" aria-label="Notes"></div></td></tr>' : '');
   // every line has its own supplier and date (a new line: those of the line above): typed by hand or imported
   const srcCols = () => true;
-  const nCols = () => (st ? 9 : 8) + (srcCols() ? 2 : 0);
+  const nCols = () => (st ? 9 : 8) + (srcCols() ? (st ? 3 : 4) : 0);
   const manyPo = () => new Set(sh._rows.map((r) => String((r.src || {}).poNumber || ''))).size > 1; // lines from several receipts: each shows its receipt no.
   const supList = () => sh._supList || (sh._supList = puSellers(sh._where).filter((x) => !st || x.local).map((x) => x.name));
   const supPick = (r) => {
@@ -335,8 +335,15 @@ function purchaseForm(pre) {
     if (r._pickDate) return '<input class="inp" type="date" data-f="srcDate" value="' + esc(v) + '" aria-label="' + tr('Date') + '">';
     return '<select class="inp" data-f="srcDatePick" aria-label="' + tr('Date') + '">' + dateList().map((d) => '<option value="' + d + '"' + (d === v ? ' selected' : '') + '>' + esc(fmtDate(d)) + '</option>').join('') + '<option value="__pick">' + esc(tr('Pick a date…')) + '</option></select>';
   };
-  const srcHtml = (r) => !srcCols() ? '' : '<td class="pu-sup" data-l="' + tr('Supplier') + '">' + supPick(r) + '</td><td class="pu-dt" data-l="' + tr('Date') + '">' + datePick(r) + '</td>';
-  const headHtml = () => '<tr><th>Item</th>' + (srcCols() ? '<th>' + tr('Supplier') + '</th><th>' + tr('Date') + '</th>' : '') + '<th>Qty</th>' + (st ? '<th>Unit</th>' : '') + '<th title="Units you will sell for each one bought (e.g. a carton of 24)">Pack of</th>' + (st ? '' : '<th>Weight each (kg)</th>') + '<th id="puPriceH">Price each</th>' + (st ? '<th title="What you sell one unit for — the same selling price as in Stock, the till and price labels">Selling price (' + esc(baseSym()) + ')</th>' : '') + '<th class="r pu-thtax" id="puTaxH">Tax</th><th class="r" title="Price × quantity + the line\'s tax">Total</th><th></th></tr>';
+  // where it was bought (store, online, auction…) and the receipt no.: on the line too; a line without its own = the file's (or the usual)
+  const topSrc = () => ($('#puSrc', sh) || {}).value || 'Store';
+  const lineSrc = (r) => (r.src || {}).sourceType || topSrc();
+  const lineRcpt = (r) => { const v = (r.src || {}).poNumber; return v != null && v !== '' ? String(v) : ($('[name=poNumber]', sh) || {}).value || ''; };
+  const fromPick = (r) => sel('', KC.SOURCE_TYPES, lineSrc(r), 'data-f="srcFrom" aria-label="' + tr('Bought from') + '"');
+  const srcHtml = (r) => !srcCols() ? '' : '<td class="pu-sup" data-l="' + tr('Supplier') + '">' + supPick(r) + '</td><td class="pu-dt" data-l="' + tr('Date') + '">' + datePick(r) + '</td>' +
+    (st ? '' : '<td class="pu-from" data-l="' + tr('Bought from') + '">' + fromPick(r) + '</td>') +
+    '<td class="pu-rc" data-l="' + tr('Receipt no.') + '"><input class="inp" data-f="srcPo" value="' + esc(lineRcpt(r)) + '" placeholder="' + esc(tr('Optional')) + '" autocomplete="off" aria-label="' + tr('Receipt no.') + '"></td>';
+  const headHtml = () => '<tr><th>Item</th>' + (srcCols() ? '<th>' + tr('Supplier') + '</th><th>' + tr('Date') + '</th>' + (st ? '' : '<th>' + tr('Bought from') + '</th>') + '<th>' + tr('Receipt no.') + '</th>' : '') + '<th>Qty</th>' + (st ? '<th>Unit</th>' : '') + '<th title="Units you will sell for each one bought (e.g. a carton of 24)">Pack of</th>' + (st ? '' : '<th>Weight each (kg)</th>') + '<th id="puPriceH">Price each</th>' + (st ? '<th title="What you sell one unit for — the same selling price as in Stock, the till and price labels">Selling price (' + esc(baseSym()) + ')</th>' : '') + '<th class="r pu-thtax" id="puTaxH">Tax</th><th class="r" title="Price × quantity + the line\'s tax">Total</th><th></th></tr>';
   sh._draw = () => { sh._supList = null; sh._dateList = null; $('#puThead', sh).innerHTML = headHtml(); $('.pu-t2', sh).classList.toggle('pu-src', srcCols()); sh.classList.toggle('pu-xw', srcCols()); $('#puRows', sh).innerHTML = sh._rows.map(rowHtml).join(''); totals(); };
   // seller dropdown: sellers used before + "+ New seller"
   const drawSellers = (keep) => {
@@ -381,14 +388,15 @@ function purchaseForm(pre) {
   // a line's supplier chosen: the lines with none take it too; all from one supplier → its kind (store, auction…) and where it is
   const supFill = (r) => {
     const v = (r.src || {}).vendor || ''; if (!v) { sh._draw(); return; }
-    sh._rows.forEach((x) => { if (x !== r && !(x.src || {}).vendor) { x.src = Object.assign({ vendor: '', purchaseDate: '', poNumber: '', label: '' }, x.src || {}, { vendor: v }); x.src.label = receiptLabel([x.src]); } });
+    const kind = !st && (puSellers(sh._where).find((y) => y.name.toLowerCase() === v.toLowerCase()) || {}).type;
+    sh._rows.forEach((x) => { if (x !== r && !(x.src || {}).vendor) { x.src = Object.assign({ vendor: '', purchaseDate: '', poNumber: '', label: '' }, x.src || {}, { vendor: v }); x.src.label = receiptLabel([x.src]); } if ((x === r || x.src.vendor === v) && kind && KC.SOURCE_TYPES.includes(kind) && !x.src._srcSet) x.src.sourceType = kind; });
     const all = new Set(sh._rows.map((x) => ((x.src || {}).vendor || '').toLowerCase().trim()).filter(Boolean));
     const x = all.size === 1 && puSellers(sh._where).find((y) => y.name.toLowerCase() === v.toLowerCase());
     if (x && !st) { if (x.type && KC.SOURCE_TYPES.includes(x.type)) $('#puSrc', sh).value = x.type; if (x.local !== (sh._where === 'local')) { sh._setWhere(x.local ? 'local' : 'abroad'); return; } }
     sh._draw();
   };
   // a new line: the supplier of the line above (changed on the line if it is another)
-  const newRow = () => { const up = sh._rows[sh._rows.length - 1]; const v = up && up.src ? up.src.vendor || '' : '', d = up ? lineDate(up) : topDate(); return puRow({ srcOn: true, src: { vendor: v, purchaseDate: d, poNumber: '', label: receiptLabel([{ vendor: v, purchaseDate: d }]) } }); }; // the supplier and date of the line above
+  const newRow = () => { const up = sh._rows[sh._rows.length - 1]; const v = up && up.src ? up.src.vendor || '' : '', d = up ? lineDate(up) : topDate(); return puRow({ srcOn: true, src: { vendor: v, purchaseDate: d, poNumber: up ? lineRcpt(up) : '', sourceType: up && up.src ? up.src.sourceType || '' : '', _srcSet: !!(up && up.src && up.src._srcSet), label: receiptLabel([{ vendor: v, purchaseDate: d }]) } }); }; // the supplier, date, kind and receipt no. of the line above
   sh._newRow = newRow;
   const onField = (e) => {
     const f = e.target.dataset && e.target.dataset.f; if (!f) return; const tr = e.target.closest('tr[data-r],tr[data-m]'); if (!tr) return;
@@ -404,6 +412,13 @@ function purchaseForm(pre) {
       if (e.type !== 'change') return;
       if (e.target.value === '__pick') { r._pickDate = true; sh._draw(); const x = $('#puRows tr[data-r="' + i + '"] [data-f=srcDate]', sh); if (x) { x.focus(); try { x.showPicker(); } catch (er) { } } return; }
       r.src = r.src || { vendor: '', purchaseDate: '', poNumber: '', label: '' }; r.src.purchaseDate = e.target.value; r.src.label = receiptLabel([r.src]); sh._dateList = null; return;
+    }
+    if (f === 'srcFrom' || f === 'srcPo') { // where this line was bought, its receipt no.
+      r.src = r.src || { vendor: '', purchaseDate: '', poNumber: '', label: '' };
+      if (f === 'srcPo') { r.src.poNumber = e.type === 'change' ? e.target.value.trim() : e.target.value; return; }
+      if (e.type !== 'change') return; r.src.sourceType = e.target.value; r.src._srcSet = true;
+      if (!st && e.target.value === 'Local (Cameroon)' && sh._where !== 'local' && sh._rows.every((x) => !x.name.trim() || x === r || lineSrc(x) === 'Local (Cameroon)')) sh._setWhere('local'); // all bought here: in local money, straight to stock
+      return;
     }
     if (f === 'srcDate' && e.type === 'change') { r._pickDate = false; r.src = r.src || { vendor: '', purchaseDate: '', poNumber: '', label: '' }; r.src.purchaseDate = e.target.value; r.src.label = receiptLabel([r.src]); sh._draw(); return; }
     if (f === 'srcVendor' && e.type === 'change') { r._newSup = false; r.src = r.src || { vendor: '', purchaseDate: '', poNumber: '', label: '' }; r.src.vendor = e.target.value.trim(); r.src.label = receiptLabel([r.src]); supFill(r); return; }
@@ -451,6 +466,8 @@ function purchaseForm(pre) {
       const m = new Map(); rows.forEach((r) => { const v = r.src.vendor.trim(); if (!m.has(v.toLowerCase())) m.set(v.toLowerCase(), v); });
       h._sups = [...m.values()]; h.vendor = h._sups.length === 1 ? h._sups[0] : '';
       h.purchaseDate = rows.map(lineDate).sort().pop(); // the purchase's date: its last line's
+      const one = (f) => { const vs = [...new Set(rows.map(f))]; return vs.length === 1 ? vs[0] : ''; };
+      h.poNumber = one(lineRcpt); if (!st) h.sourceType = one(lineSrc) || topSrc(); // all lines alike: the purchase's too
       const x = h.vendor && puSellers(sh._where).find((y) => y.name.toLowerCase() === h.vendor.toLowerCase()); h.vendorPhone = x ? x.phone || '' : '';
     }
     if (st) { const nc = rows.find((r) => puUnitFactor(r) === null); if (nc) { const p = puKnown(nc); if (puAskEq(nc)) { toast(nc.name + ': how many ' + puBase(nc) + ' in one ' + nc.unit + '? Type it beside the unit', true); const i = sh._rows.indexOf(nc); const x = $('#puRows tr[data-r="' + i + '"] [data-f=eq]', sh); if (x) x.focus(); return; } toast(nc.name + ' is counted in ' + uName(p) + ' — how much is one ' + nc.unit + '? Set it on the item (Stock → the item → Other units) or give ' + nc.unit + ' a size in Settings → Units of measure', true); return; } }
@@ -476,7 +493,7 @@ function purchaseForm(pre) {
       const pack = Math.max(1, Math.floor(num(r.packOf) || 1)); const uf = st ? puUnitFactor(r) || 1 : 1; const qty = pack > 1 || !(st && puDec(r)) ? Math.floor(num(r.qty)) * pack : Math.round(num(r.qty) * uf * 1e6) / 1e6; // bought in another unit (kg → cups): counted in the item's unit
       return { kitchen: typeof isResto === 'function' && isResto() ? puKitchen(r) : undefined, name: r.name.trim(), brand: String(r.brand || '').trim(), model: String(r.model || '').trim(), category: r.category, subcategory: r.subcategory || subOpts(r.category)[0] || '', condition: r.condition, working: r.working, unit: st ? puBase(r) : r.unit, unitEq: st && puAskEq(r) && puUnitFactor(r) ? { [KC.uomKey(r.unit)]: Math.round(puUnitFactor(r) * 1e6) / 1e6 } : null, size: r.size, sizeUnit: r.sizeUnit,
         regularPrice: num(r.regularPrice) ? num(r.regularPrice) / pack / uf : null, sellPrice: st && num(r.sellPrice) > 0 ? num(r.sellPrice) / uf : null, unitCost: num(r.unitCost) / pack / uf, unitTax: qty ? shares[i] / qty : 0, qty, weightKg: num(r.weight) ? num(r.weight) / pack : null, boughtQty: Math.floor(num(r.qty)), weightEach: num(r.weight) || 0, pack, packName: pack > 1 ? r.packName || '' : '', unitName: r.unitName || '',
-        vendor: r.src ? r.src.vendor || '' : '', purchaseDate: lineDate(r), poNumber: r.src ? r.src.poNumber || '' : '', srcLabel: r.src ? r.src.label : '',
+        vendor: r.src ? r.src.vendor || '' : '', purchaseDate: lineDate(r), poNumber: lineRcpt(r), sourceType: st ? undefined : lineSrc(r), srcLabel: r.src ? r.src.label : '',
         expiry: r.expiry, barcode: r.barcode, reservedFor: r.reservedFor || '', notes: [r.notes, pack > 1 ? 'Bought ' + Math.floor(num(r.qty)) + ' ' + (r.packName ? plural3(r.packName, Math.floor(num(r.qty))) : 'pack(s)') + ' of ' + pack : ''].filter(Boolean).join(' · '), photo: r.photo };
     });
     // saves the purchase; false if part of it could not be saved (calling it again saves only what is missing, same purchase)
@@ -1098,7 +1115,7 @@ function puFill(sh, lines, intro, opts) {
   const rates = [...new Set(lines.map((l) => l.taxPct).filter((t) => t !== ''))];
   const perLine = rates.length > 1 || (mixed && rates.length > 0); // different rates on different lines (or receipts): each line keeps its own
   if (!perLine && rates.length && num(rates[0]) > 0 && !$('#puTax', sh).value) { if (sh._taxMode !== 'amt') A.puTaxMode($('#puTaxMode [data-v=amt]', sh)); $('#puTax', sh).value = String(Math.round(lines.reduce((a, l) => a + num(l.unitCost) * num(l.qty), 0) * num(rates[0])) / 100); } // a rate from the file: its amount
-  sh._rows = sh._rows.filter((r) => r.name.trim()).concat(lines.map((l) => puRow({ taxFix: perLine && l.taxFix != null ? l.taxFix : null, fixKey: perLine && l.taxFix != null ? [l.qty, num(l.unitCost), l.taxPct || '0'].join('|') : '', src: { vendor: l.vendor || '', purchaseDate: l.purchaseDate || '', poNumber: l.poNumber || '', label: l._label || receiptLabel([l]) }, srcOn: true, name: l.name, brand: l.brand, model: l.model, taxPct: perLine ? l.taxPct || '0' : '', check: l.check, category: l.category, subcategory: l.subcategory, qty: String(l.qty), unitCost: l.unitCost === '' ? '' : String(num(l.unitCost)), condition: l.condition, regularPrice: l.regularPrice === '' ? '' : String(l.regularPrice), sellPrice: num(l.sellPrice) > 0 ? String(num(l.sellPrice)) : '', weight: l.weight === '' ? '' : String(l.weight), packOf: String(l.packOf), expiry: l.expiry, barcode: l.barcode, notes: l.notes, unit: l.unit, size: l.size, sizeUnit: l.sizeUnit })));
+  sh._rows = sh._rows.filter((r) => r.name.trim()).concat(lines.map((l) => puRow({ taxFix: perLine && l.taxFix != null ? l.taxFix : null, fixKey: perLine && l.taxFix != null ? [l.qty, num(l.unitCost), l.taxPct || '0'].join('|') : '', src: { vendor: l.vendor || '', purchaseDate: l.purchaseDate || '', poNumber: l.poNumber || '', sourceType: KC.SOURCE_TYPES.includes(l.sourceType) ? l.sourceType : /b-?stock|auction/i.test(l.vendor || '') ? 'Auction' : '', label: l._label || receiptLabel([l]) }, srcOn: true, name: l.name, brand: l.brand, model: l.model, taxPct: perLine ? l.taxPct || '0' : '', check: l.check, category: l.category, subcategory: l.subcategory, qty: String(l.qty), unitCost: l.unitCost === '' ? '' : String(num(l.unitCost)), condition: l.condition, regularPrice: l.regularPrice === '' ? '' : String(l.regularPrice), sellPrice: num(l.sellPrice) > 0 ? String(num(l.sellPrice)) : '', weight: l.weight === '' ? '' : String(l.weight), packOf: String(l.packOf), expiry: l.expiry, barcode: l.barcode, notes: l.notes, unit: l.unit, size: l.size, sizeUnit: l.sizeUnit })));
   sh._draw();
   const noPrice = lines.filter((l) => l.unitCost === '').length;
   const checks = lines.filter((l) => l.check).length;
