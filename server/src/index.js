@@ -779,7 +779,7 @@ app.put('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, res) 
     { const lk = await lockGate(c, u.tenant_id, col, Object.assign({}, body, { id }), prev ? Object.assign({}, prev.data, { id }) : null); if (lk) return { status: 409, error: lk, code: 'locked' }; }
 
     const P = perms(u);
-    if (col === 'products' && !P.costs && prev) { body.priceMax = prev.data.priceMax ?? null; body.priceMin = prev.data.priceMin ?? null; body.markup = prev.data.markup ?? null; body.minMarkup = prev.data.minMarkup ?? null; body.priceHistory = prev.data.priceHistory || []; }
+    if (col === 'products' && !P.costs && prev) { body.priceMax = prev.data.priceMax ?? null; body.priceMin = prev.data.priceMin ?? null; body.priceHigh = prev.data.priceHigh ?? null; body.markup = prev.data.markup ?? null; body.minMarkup = prev.data.minMarkup ?? null; body.priceHistory = prev.data.priceHistory || []; }
     if (col === 'lots' && !P.costs && prev) { body.unitCost = prev.data.unitCost; body.unitTax = prev.data.unitTax; body.regularPrice = prev.data.regularPrice; }
     if (col === 'lots') {
       // every change to the price paid, tax or quantity is logged (who, when, before → after) — never written by the client.
@@ -921,17 +921,78 @@ app.put('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, res) 
       const bad = KC.assetCheck(body); if (bad) return { status: 400, error: bad };
       if (KC.assetGone(body) && body.disposal && body.disposal.date) body.disposal.bookValue = Math.round(KC.assetBookOn(body, Object.assign({}, KC.DEFAULT_SETTINGS, ((await c.query("SELECT data FROM documents WHERE tenant_id=$1 AND collection='settings' AND id='main'", [u.tenant_id])).rows[0] || {}).data || {}), body.disposal.date));
     }
-    if (col === 'transfers' && prev && prev.data.status === 'in_transit' && body.status === 'received') {
+    if (col === 'transfers' && prev && prev.data.gaps && (prev.data.status === 'received' || body.status === 'received')) {
+      // transfers with open gaps: the receiver types what was counted (no cap, nothing booked as a loss); later only a
+      // manager corrects the quantity sent or received, or closes a gap with a cause. The first figures never change.
+      const pd = prev.data; const B = body; const n3 = (v) => Math.round(Number(v) * 1000) / 1000; const now = new Date().toISOString();
+      const isNum = (v) => v !== undefined && v !== null && v !== '' && isFinite(Number(v)) && Number(v) >= 0;
+      let nb;
+      if (pd.status === 'in_transit') {
+        if (!P.allLocations && !P.transfers && pd.to !== (u.location_id || 'main')) return { status: 403, error: 'Only the receiving branch can receive this transfer' };
+        const inLines = B.lines || [];
+        if ((pd.lines || []).some((l, i) => !isNum((inLines[i] || {}).receivedQty))) return { status: 400, error: 'Type the quantity counted for every item' };
+        nb = Object.assign({}, pd, { status: 'received', receivedAt: now, receivedById: u.id, receivedBy: u.name, receiveNote: String(B.receiveNote || '').slice(0, 300),
+          lines: pd.lines.map((l, i) => Object.assign({}, l, { receivedQty: n3(inLines[i].receivedQty) })) });
+      } else {
+        if (B.status !== 'received') return { status: 409, error: 'A received transfer cannot be cancelled. Correct the quantities or settle the gap instead.' };
+        if (!P.approve && !P.allLocations) return { status: 403, error: 'Only a manager can correct or settle a transfer gap' };
+        const log = Array.isArray(pd.fixLog) ? pd.fixLog.slice(-200) : []; let allocChanged = false;
+        const lines = [];
+        for (const [i, l] of (pd.lines || []).entries()) {
+          const b = (B.lines || [])[i] || {}; const o = Object.assign({}, l);
+          for (const f of ['sentFix', 'recvFix']) {
+            const v = b[f] === undefined ? l[f] : b[f];
+            const nv = isNum(v) ? n3(v) : undefined; if (v !== undefined && v !== null && v !== '' && !isNum(v)) return { status: 400, error: 'A corrected quantity must be 0 or more' };
+            if ((nv ?? null) !== (l[f] ?? null)) log.push({ at: now, by: u.name, byId: u.id, line: i, field: f, from: l[f] ?? null, to: nv ?? null });
+            if (nv === undefined) delete o[f]; else o[f] = nv;
+          }
+          const cause = String(b.cause === undefined ? l.cause || '' : b.cause || '').slice(0, 80);
+          if (cause !== (l.cause || '')) log.push({ at: now, by: u.name, byId: u.id, line: i, field: 'cause', from: l.cause || '', to: cause });
+          if (cause) o.cause = cause; else delete o.cause;
+          const L = KC.trLine(o);
+          const wantSettle = b.settled === undefined ? !!l.settled : !!b.settled;
+          if (wantSettle && L.gap) { if (!cause) return { status: 400, error: 'Choose the cause of the gap before closing it' }; o.settled = l.settled && l.settled.at ? l.settled : { at: now, by: u.name, byId: u.id }; if (!l.settled) log.push({ at: now, by: u.name, byId: u.id, line: i, field: 'settled', from: false, to: true }); }
+          else { if (l.settled) log.push({ at: now, by: u.name, byId: u.id, line: i, field: 'settled', from: true, to: false }); delete o.settled; }
+          if (Array.isArray(b.alloc) && JSON.stringify(b.alloc) !== JSON.stringify(l.alloc || [])) { o.alloc = b.alloc.map((a) => ({ lotId: String(a.lotId), qty: n3(a.qty) })).filter((a) => a.qty > 0); allocChanged = true; }
+          if (Math.abs((o.alloc || []).reduce((t, a) => t + Number(a.qty), 0) - L.sent) > 1e-6) return { status: 400, error: 'The stock taken from ' + 'the sender must match the quantity sent' };
+          lines.push(o);
+        }
+        nb = Object.assign({}, pd, { lines, fixLog: log });
+        if (allocChanged) {
+          const raw = await loadAll(c, u.tenant_id); const lotP = {}; (raw.lots || []).forEach((x) => (lotP[x.id] = x.productId));
+          if (lines.some((l) => (l.alloc || []).some((a) => lotP[a.lotId] !== l.productId))) return { status: 400, error: 'Stock of another item cannot be used' };
+          const problems = KC.validateTransfer(raw, Object.assign({}, nb, { id })); if (problems.length) return { status: 409, error: 'Not enough stock at ' + 'the sending branch for this correction', details: problems };
+        }
+      }
+      Object.keys(body).forEach((k) => delete body[k]); Object.assign(body, nb);
+    } else if (col === 'transfers' && prev && prev.data.status === 'in_transit' && body.status === 'received') {
       if (!P.allLocations && !P.transfers && prev.data.to !== (u.location_id || 'main')) return { status: 403, error: 'Only the receiving branch can receive this transfer' };
       // keep what was sent; only the received quantities may change, and the server books any shortfall as a loss
       const sent = prev.data.lines || []; body.lines = sent.map((l, i) => Object.assign({}, l, { receivedQty: Math.max(0, Math.min(Number(l.qty), Number(((body.lines || [])[i] || {}).receivedQty ?? l.qty))) }));
       body.from = prev.data.from; body.to = prev.data.to; body.receivedById = u.id; body.receivedBy = u.name;
       for (const [li, l] of body.lines.entries()) { let miss = Number(l.qty) - Number(l.receivedQty); let ai = 0; for (const a of (l.alloc || []).slice().reverse()) { if (miss <= 0) break; const take = Math.min(miss, Number(a.qty)); miss -= take; await c.query(`INSERT INTO documents(tenant_id,collection,id,data,updated_by) VALUES ($1,'adjustments',$2,$3,$4) ON CONFLICT (tenant_id,collection,id) DO UPDATE SET data=EXCLUDED.data`, [u.tenant_id, 'a_tr_' + id + '_' + li + '_' + (ai++), JSON.stringify({ date: new Date().toISOString().slice(0, 10), productId: l.productId, lotId: a.lotId, qty: -take, locationId: body.to, reason: 'Missing in transfer', notes: 'Transfer ' + (body.no || id), by: u.name, byId: u.id }), u.id]); } }
     } else if (col === 'transfers') {
+      if (prev && prev.data.status !== 'in_transit') return { status: 409, error: 'This transfer is closed and cannot be changed' };
+      if (!prev && body.status !== 'in_transit') return { status: 400, error: 'A new transfer starts on the way' };
+      if (prev) body.gaps = !!prev.data.gaps; else body.gaps = !!body.gaps;
       const raw = await loadAll(c, u.tenant_id);
       if (!P.allLocations && body.from !== (u.location_id || 'main')) return { status: 403, error: 'You can only move stock out of your own location' };
       const problems = KC.validateTransfer(raw, Object.assign({}, body, { id }));
       if (problems.length) return { status: 409, error: 'Not enough stock', details: problems };
+    }
+    // branches and head office: only a manager confirms money received or accepts an expense as deducted
+    if (col === 'moves' || col === 'expenses') {
+      const mgr = P.approve || P.allLocations; const o = prev ? prev.data : {};
+      if (col === 'moves') {
+        const was = !!(o.hoConfirmed && o.hoConfirmed.at), now = !!(body.hoConfirmed && body.hoConfirmed.at);
+        if (was !== now && !mgr) return { status: 403, error: 'Only a manager confirms money received by head office' };
+        if (now) body.hoConfirmed = was ? o.hoConfirmed : { at: new Date().toISOString(), by: u.name, byId: u.id }; else delete body.hoConfirmed;
+        if (was && prev && (Number(body.sent) !== Number(o.sent) || body.fromId !== o.fromId || body.toId !== o.toId || body.date !== o.date)) return { status: 409, error: 'This payment was confirmed by head office and cannot be changed' };
+        if (body.ho) { body.hoAmount = Math.round(Number(body.hoAmount ?? body.sent) * 100) / 100; body.hoLoc = String(body.hoLoc || ''); }
+      } else if (!!o.hoDeduct !== !!body.hoDeduct) {
+        if (!mgr) return { status: 403, error: 'Only a manager decides which expenses head office takes off' };
+        body.hoBy = u.name; body.hoAt = new Date().toISOString();
+      } else if (prev) { body.hoDeduct = !!o.hoDeduct; if (o.hoBy) { body.hoBy = o.hoBy; body.hoAt = o.hoAt; } }
     }
     if (col === 'sales') {
       if (body.delivery) body.delivery = KC.cleanDelivery(body.delivery); else delete body.delivery;
@@ -987,11 +1048,17 @@ app.put('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, res) 
         for (const l of body.lines || []) {
           const before = old && (old.lines || []).find((o) => o.productId === l.productId);
           if ((before && Number(before.unitPrice) === Number(l.unitPrice)) || !C0.prodX[l.productId]) continue;
-          if (!P.discount && Number(l.unitPrice) < KC.priceFloor(C0, l.productId, l.qty, cust) - 0.5) need('discount', 'Price for ' + (l.name || 'an item') + ' is below the minimum');
+          if (!P.discount && u.edition !== 'import' && Number(l.unitPrice) < KC.priceFloor(C0, l.productId, l.qty, cust) - 0.5) need('discount', 'Price for ' + (l.name || 'an item') + ' is below the minimum'); // Brocan: allowed, flagged below
           const full = Number(C0.prodX[l.productId].priceMax) || 0;
           if (pct && full > 0 && (full - Number(l.unitPrice)) / full * 100 > pct + 0.01) need('discount', (l.name || 'An item') + ' is more than ' + pct + '% below its price — a manager must approve');
         }
       }
+      // a price outside the item's range is kept on the line (Brocan lets it through, flagged), with the range of that day
+      if (u.edition === 'import') { const C1 = KC.computeAll(raw); const cu = (raw.customers || []).find((x) => x.id === body.customerId) || null;
+        for (const l of body.lines || []) { const pr = (raw.products || []).find((x) => x.id === l.productId); const was = old && (old.lines || []).find((o) => o.productId === l.productId && Number(o.unitPrice) === Number(l.unitPrice));
+          if (was) { if (was.priceFlag) { l.priceFlag = was.priceFlag; l.priceRange = was.priceRange; } else { delete l.priceFlag; delete l.priceRange; } continue; }
+          const f = pr ? KC.priceFlag(C1, pr, l.unitPrice, l.qty, cu) : ''; const px = C1.prodX[l.productId] || {};
+          if (f) { l.priceFlag = f; l.priceRange = [Math.round(KC.priceFloor(C1, l.productId, l.qty, cu)), Math.round(Number(px.priceMax) || 0), Math.round(Number(pr.priceHigh) || 0)]; } else { delete l.priceFlag; delete l.priceRange; } } }
       const problems = KC.validateSale(raw, Object.assign({}, body, { id }));
       if (!problems.length && body.customerId && body.status !== 'cancelled' && !P.credit) {
         const cust = (await c.query("SELECT data FROM documents WHERE tenant_id=$1 AND collection='customers' AND id=$2", [u.tenant_id, body.customerId])).rows[0];
@@ -1042,6 +1109,11 @@ app.delete('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, re
   if (col === 'accounts' && KC.BUILTIN_IDS.includes(id)) return err(res, 400, 'This account comes with Aahsso — hide it instead');
   { const g = await tx((c) => clockGate(c, u)); if (g) return err(res, 403, g); }
   const r = await tx(async (c) => {
+    if (col === 'moves' || col === 'transfers') { // money head office confirmed, and transfers already counted, stay
+      const cur0 = (await c.query('SELECT data FROM documents WHERE tenant_id=$1 AND collection=$2 AND id=$3', [u.tenant_id, col, id])).rows[0];
+      if (cur0 && col === 'moves' && cur0.data.hoConfirmed && cur0.data.hoConfirmed.at) return { status: 409, error: 'This payment was confirmed by head office and cannot be deleted' };
+      if (cur0 && col === 'transfers' && cur0.data.status === 'received') return { status: 409, error: 'A received transfer cannot be deleted' };
+    }
     if (col === 'lots' || col === 'products') {
       const raw = await loadAll(c, u.tenant_id);
       const used = raw.sales.some((s) => (s.lines || []).some((l) => (col === 'products' ? l.productId === id : (l.alloc || []).some((a) => a.lotId === id))));

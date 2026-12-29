@@ -254,6 +254,56 @@
     return '';
   }
   const RETURN_REASONS = ['Damaged / defective', 'Expired', 'Wrong item given', 'Customer changed mind', 'Not as described', 'Other'];
+  /* Transfers with open gaps (Brocan): the receiver types what was counted; only that enters its stock. A line whose
+   * count differs from what was sent stays open as Short or Extra until a manager corrects the quantity sent or received,
+   * or closes it with a cause. The first figures are always kept (qty, receivedQty); corrections sit beside them. */
+  const GAP_CAUSES = ['Lost on the way', 'Damaged on the way', 'Stolen', 'Wrong item sent', 'Other'];
+  /** one line of a transfer: sent and received after corrections, the gap, and its state
+   *  way · ok · short · extra · fixed (gap closed by a correction) · settled (gap closed with a cause) */
+  function trLine(l) {
+    const sent = l.sentFix !== undefined && l.sentFix !== null && l.sentFix !== '' ? num(l.sentFix) : num(l.qty);
+    const has = l.receivedQty !== undefined && l.receivedQty !== null && l.receivedQty !== '';
+    const got = !has ? null : l.recvFix !== undefined && l.recvFix !== null && l.recvFix !== '' ? num(l.recvFix) : num(l.receivedQty);
+    const gap = got === null ? null : Math.round((got - sent) * 1000) / 1000;
+    const fixed = (l.sentFix !== undefined && l.sentFix !== null && l.sentFix !== '') || (l.recvFix !== undefined && l.recvFix !== null && l.recvFix !== '');
+    const state = got === null ? 'way' : !gap ? (fixed ? 'fixed' : 'ok') : l.settled ? 'settled' : gap < 0 ? 'short' : 'extra';
+    return { sent, got, gap, state, open: state === 'short' || state === 'extra' };
+  }
+  /* Branches and head office (Brocan): what each branch owes head office.
+   * owed = owed before Aahsso + what its sales make due − expenses head office accepted − payments sent to head office.
+   * A sale makes due its whole amount (basis "sale") or only what the goods cost (basis "cost": the branch keeps the margin).
+   * Head office owes nothing to itself. Payments are money moves flagged ho, from one of the branch's accounts. */
+  const hoOf = (S) => (S && S.headOffice) || 'main';
+  function branchAccount(raw, C, S, loc, upTo) {
+    S = S || raw.settings || {}; const to = upTo || '9999-12-31'; loc = loc || 'main'; const basis = S.hoBasis === 'cost' ? 'cost' : 'sale';
+    const L = (raw.locations || []).find((x) => x.id === loc) || {}; const r2 = (v) => Math.round(v * 100) / 100;
+    const out = { loc, basis, opening: 0, sales: 0, due: 0, deducted: 0, paid: 0, unconfirmed: 0, owed: 0, salesN: 0, pays: [], exps: [] };
+    if (loc === hoOf(S)) return out;
+    out.opening = num(L.hoOpening);
+    (raw.sales || []).forEach((s) => {
+      if ((s.locationId || 'main') !== loc || s.opening || String(s.date || '').slice(0, 10) > to) return; const x = (C.saleX || {})[s.id]; if (!x || x.status === 'cancelled') return;
+      out.sales += x.net; out.due += basis === 'cost' ? num(x.cogs) : x.net; out.salesN++;
+    });
+    (raw.expenses || []).forEach((e) => { if (e.deleted || (e.locationId || 'main') !== loc || String(e.date || '').slice(0, 10) > to) return; out.exps.push(e); if (e.hoDeduct) out.deducted += num(e.amount); });
+    (raw.moves || []).forEach((m) => { if (m.deleted || !m.ho || m.hoLoc !== loc || String(m.date || '') > to) return; out.pays.push(m); out.paid += num(m.hoAmount ?? m.sent); if (!m.hoConfirmed) out.unconfirmed += num(m.hoAmount ?? m.sent); });
+    ['sales', 'due', 'deducted', 'paid', 'unconfirmed'].forEach((k) => (out[k] = r2(out[k])));
+    out.owed = r2(out.opening + out.due - out.deducted - out.paid);
+    return out;
+  }
+  /** stock of every branch, today: units, value at the selling price and at cost (each batch at its own landed cost),
+   *  plus goods on the way between branches and open transfer gaps (kept apart: they are in no branch) */
+  function branchStock(raw, C) {
+    const z = () => ({ units: 0, sell: 0, cost: 0, noPrice: 0, below: 0 }); const out = { locs: {}, way: z(), gap: z() };
+    const add = (o, pid, q, unit) => { const px = C.prodX[pid] || {}; o.units += q; o.cost += q * unit; o.sell += q * num(px.priceMax); };
+    (raw.lots || []).forEach((l) => { const x = C.lotX[l.id]; if (!x || x.stage !== 'warehouse') return;
+      Object.entries(x.byLoc || {}).forEach(([loc, q]) => { if (!q) return; const o = out.locs[loc] || (out.locs[loc] = z()); if (q < 0) { o.below++; return; } add(o, l.productId, q, num(x.landedUnit)); });
+      if (x.moving) add(out.way, l.productId, x.moving, num(x.landedUnit)); if (x.gap) add(out.gap, l.productId, x.gap, num(x.landedUnit)); });
+    (raw.products || []).forEach((p) => { const px = C.prodX[p.id]; if (!px || num(px.priceMax) > 0) return; Object.entries(px.byLoc || {}).forEach(([loc, q]) => { if (q > 0 && out.locs[loc]) out.locs[loc].noPrice++; }); });
+    const r = (o) => { o.units = Math.round(o.units * 1000) / 1000; o.sell = Math.round(o.sell); o.cost = Math.round(o.cost); };
+    Object.values(out.locs).forEach(r); r(out.way); r(out.gap); return out;
+  }
+  /** a transfer as a whole: cancelled · way · gap (a line still open) · done */
+  const trState = (t) => (!t || t.status === 'cancelled' ? 'cancelled' : t.status === 'in_transit' ? 'way' : t.gaps && (t.lines || []).some((l) => trLine(l).open) ? 'gap' : 'done');
   const TRANSFER_REASONS = ['Restock a branch', 'Customer order at another branch', 'Return to main warehouse', 'Rebalance slow stock', 'Other'];
   const CURRENCIES = [['XAF', 'FCFA', 'Central African CFA franc (Cameroon, Gabon, Congo, Chad, CAR, Eq. Guinea)'], ['XOF', 'CFA', 'West African CFA franc (Senegal, Côte d\'Ivoire, Mali, Burkina, Benin, Togo, Niger)'], ['NGN', '₦', 'Nigerian naira'], ['GHS', 'GH₵', 'Ghanaian cedi'], ['RWF', 'RF', 'Rwandan franc'], ['GNF', 'FG', 'Guinean franc'], ['KES', 'KSh', 'Kenyan shilling'], ['UGX', 'USh', 'Ugandan shilling'], ['TZS', 'TSh', 'Tanzanian shilling'], ['ZAR', 'R', 'South African rand'], ['CDF', 'FC', 'Congolese franc'], ['USD', '$', 'US dollar'], ['EUR', '€', 'Euro'], ['GBP', '£', 'British pound'], ['CAD', 'C$', 'Canadian dollar'], ['CNY', '¥', 'Chinese yuan'], ['AED', 'AED', 'UAE dirham'], ['GMD', 'D', 'Gambian dalasi'],
     ['TRY', '₺', 'Turkish lira'], ['INR', '₹', 'Indian rupee'], ['JPY', 'JP¥', 'Japanese yen'], ['KRW', '₩', 'South Korean won'], ['THB', '฿', 'Thai baht'], ['VND', '₫', 'Vietnamese dong'],
@@ -622,16 +672,28 @@
     });
 
     adjustments.forEach((a) => { const x = lotX[a.lotId]; if (x) { x.adj += num(a.qty); mv(x, a.locationId || x.home, num(a.qty)); } });
-    transfers.forEach((tr) => { if (tr.status === 'cancelled') return; const moving = tr.status === 'in_transit'; (tr.lines || []).forEach((ln) => (ln.alloc || []).forEach((a) => { const x = lotX[a.lotId]; if (!x) return; mv(x, tr.from || 'main', -num(a.qty)); if (moving) x.moving = (x.moving || 0) + num(a.qty); else mv(x, tr.to || 'main', num(a.qty)); })); });
+    transfers.forEach((tr) => {
+      if (tr.status === 'cancelled') return; const moving = tr.status === 'in_transit'; const from = tr.from || 'main', to = tr.to || 'main';
+      if (!tr.gaps) { (tr.lines || []).forEach((ln) => (ln.alloc || []).forEach((a) => { const x = lotX[a.lotId]; if (!x) return; mv(x, from, -num(a.qty)); if (moving) x.moving = (x.moving || 0) + num(a.qty); else mv(x, to, num(a.qty)); })); return; }
+      // open gaps: what was sent leaves the sender; only what was counted enters the receiver. A shortfall still open
+      // belongs to no branch (like goods on the way); once settled it is a loss. Extra units counted are found stock.
+      (tr.lines || []).forEach((ln) => {
+        const L = trLine(ln); const al = (ln.alloc || []).filter((a) => lotX[a.lotId]); let left = moving ? 0 : Math.max(0, L.got || 0);
+        al.forEach((a) => { const x = lotX[a.lotId]; const q = num(a.qty); mv(x, from, -q); if (moving) { x.moving = (x.moving || 0) + q; return; }
+          const give = Math.min(q, left); left -= give; if (give) mv(x, to, give); const short = q - give;
+          if (short > 0) { if (ln.settled) x.adj -= short; else x.gap = (x.gap || 0) + short; } });
+        if (!moving && left > 0 && al.length) { const x = lotX[al[al.length - 1].lotId]; x.adj += left; mv(x, to, left); }
+      });
+    });
 
-    products.forEach((p) => (prodX[p.id] = { held: 0, heldBy: [], moving: 0, byLoc: {}, reserved: 0, reservedLots: [], available: 0, transit: 0, us: 0, costSum: 0, costQty: 0, allSum: 0, allQty: 0, nextExpiry: null, lotIds: [], sold: 0, revenue: 0, cogs: 0, lossX: 0 }));
+    products.forEach((p) => (prodX[p.id] = { held: 0, heldBy: [], moving: 0, gap: 0, byLoc: {}, reserved: 0, reservedLots: [], available: 0, transit: 0, us: 0, costSum: 0, costQty: 0, allSum: 0, allQty: 0, nextExpiry: null, lotIds: [], sold: 0, revenue: 0, cogs: 0, lossX: 0 }));
     lots.forEach((l) => {
       const x = lotX[l.id];
       const phys = x.received - x.out + x.adj;
       x.reservedFor = l.reservedFor || '';
       x.available = x.stage === 'warehouse' ? phys : 0;
       x.byLoc = {};
-      if (x.stage === 'warehouse') { x.byLoc[x.home] = x.received; Object.keys(x.locDelta).forEach((k) => (x.byLoc[k] = (x.byLoc[k] || 0) + x.locDelta[k])); if (!x.reservedFor) x.available = phys - (x.moving || 0); }
+      if (x.stage === 'warehouse') { x.byLoc[x.home] = x.received; Object.keys(x.locDelta).forEach((k) => (x.byLoc[k] = (x.byLoc[k] || 0) + x.locDelta[k])); if (!x.reservedFor) x.available = phys - (x.moving || 0) - (x.gap || 0); }
       x.clientAvail = x.reservedFor ? phys : 0; // client orders can be sold (deposits) even while at sea
       x.lossX = (num(l.qty) - x.received) * x.landedUnit + (x.adj < 0 ? -x.adj * x.landedUnit : 0);
       const px = prodX[l.productId];
@@ -642,7 +704,7 @@
           const av = Math.max(0, x.available);
           px.available += av;
           Object.keys(x.byLoc).forEach((k) => (px.byLoc[k] = (px.byLoc[k] || 0) + Math.max(0, x.byLoc[k])));
-          px.moving += x.moving || 0;
+          px.moving += x.moving || 0; px.gap += x.gap || 0;
           // sold more than we had (two phones offline, a wrong count…) — must be investigated
           const negLoc = Object.values(x.byLoc).reduce((a, v) => a + Math.min(0, v), 0);
           px.oversold = (px.oversold || 0) + Math.max(-Math.min(0, x.available), -negLoc);
@@ -753,11 +815,14 @@
     });
     // transfers between locations: out of one, into the other
     (raw.transfers || []).forEach((tr) => {
-      if (tr.status === 'cancelled') return; const by = {}; (tr.lines || []).forEach((ln) => (ln.alloc || []).forEach((a) => { const l = lotById.get(a.lotId); if (l) by[l.productId] = (by[l.productId] || 0) + num(a.qty); }));
+      if (tr.status === 'cancelled') return; const by = {}; const inQ = {}; const gapNote = {};
+      if (tr.gaps) (tr.lines || []).forEach((ln) => { const L = trLine(ln); by[ln.productId] = (by[ln.productId] || 0) + L.sent; if (L.got !== null) inQ[ln.productId] = (inQ[ln.productId] || 0) + L.got;
+        if (L.gap) gapNote[ln.productId] = (L.gap < 0 ? 'Short ' + -L.gap : 'Extra ' + L.gap) + (L.open ? ' · to settle' : ln.settled ? ' · ' + (ln.cause || 'settled') : ''); });
+      else (tr.lines || []).forEach((ln) => (ln.alloc || []).forEach((a) => { const l = lotById.get(a.lotId); if (l) by[l.productId] = (by[l.productId] || 0) + num(a.qty); }));
       const t0 = at(tr.date, tr.createdAt); const t1 = tr.status === 'in_transit' ? null : at(tr.receivedAt || tr.date, tr.receivedAt || tr.createdAt);
-      Object.entries(by).forEach(([pid, q]) => {
+      Object.entries(by).forEach(([pid, q0]) => { const q = q0; const qIn = tr.gaps ? inQ[pid] || 0 : q0;
         push(Object.assign({}, t0, { id: 'tro:' + tr.id + ':' + pid, type: 'transfer_out', dir: -1, productId: pid, qty: q, unitCost: (C.prodX[pid] || {}).avgCost || 0, loc: tr.from || 'main', to: tr.to || 'main', by: tr.by || tr.createdBy || '', ref: tr.no ? 'Transfer ' + tr.no : 'Transfer', refId: tr.id, notes: tr.notes || '' }));
-        if (t1) push(Object.assign({}, t1, { id: 'tri:' + tr.id + ':' + pid, type: 'transfer_in', dir: 1, productId: pid, qty: q, unitCost: (C.prodX[pid] || {}).avgCost || 0, loc: tr.to || 'main', from: tr.from || 'main', by: tr.receivedBy || tr.by || '', ref: tr.no ? 'Transfer ' + tr.no : 'Transfer', refId: tr.id, notes: tr.notes || '' }));
+        if (t1 && qIn > 0) push(Object.assign({}, t1, { id: 'tri:' + tr.id + ':' + pid, type: 'transfer_in', dir: 1, productId: pid, qty: qIn, unitCost: (C.prodX[pid] || {}).avgCost || 0, loc: tr.to || 'main', from: tr.from || 'main', by: tr.receivedBy || tr.by || '', ref: tr.no ? 'Transfer ' + tr.no : 'Transfer', refId: tr.id, notes: [gapNote[pid], tr.notes].filter(Boolean).join(' · ') }));
       });
     });
     // oldest first; then the running quantity of each item
@@ -1172,6 +1237,12 @@
   /** Price to charge: retail or wholesale, or the running promotion when it is lower. */
   function autoPrice(C, productId, qty, customer) { const px = C.prodX[productId]; if (!px) return 0; const base = isWholesale(customer) || (px.bulkQty > 0 && num(qty) >= px.bulkQty) ? px.priceWholesale : px.priceMax; return px.promo && px.promo.price < base ? px.promo.price : base; }
   /** Lowest price allowed without the discount right; a running promotion lowers it to the promo price. */
+  /** a price outside the item's range: 'low' (under the lowest allowed), 'high' (over the highest allowed, when set) or ''.
+   *  Brocan lets the sale through and keeps the flag on the line. */
+  function priceFlag(C, product, unitPrice, qty, customer) {
+    const pr = num(unitPrice); const lo = priceFloor(C, product && product.id, qty, customer); const hi = num(product && product.priceHigh);
+    return lo > 0 && pr < lo - 0.5 ? 'low' : hi > 0 && pr > hi + 0.5 ? 'high' : '';
+  }
   function priceFloor(C, productId, qty, customer) { const px = C.prodX[productId]; if (!px) return 0; const ws = isWholesale(customer) || (px.bulkQty > 0 && num(qty) >= px.bulkQty); const f = ws ? Math.min(px.priceMin, px.priceWholesale) : px.priceMin; return px.promo ? Math.min(f, px.promo.price) : f; }
   /* cash handover: what a person collected on a day, by method */
   function collectedBy(raw, userId, date) {
@@ -2355,7 +2426,7 @@
   function creditLimitOf(S, c) { if (!c) return null; const v = c.creditLimit; if (v !== undefined && v !== null && v !== '') return num(v); const d = S.defaultCreditLimit; return d !== undefined && d !== null && d !== '' ? num(d) : null; }
 
   return { ASSET_CATS, ASSET_LIFE, ASSET_STATUSES, ASSET_GONE, DEP_METHODS, assetCost, assetStart, assetLife, assetMethod, assetBookOn, assetValue, assetDepreciation, assetTotals, assetSchedule, assetGone, assetCheck,
-    PACK_NAMES, packsOf, packText, lineQtyText, STD_UOM, DEFAULT_UNITS, unitsOf, isStdUnit, uomKey, uomBase, uomFactor, uomDecimal, uomPlural, uomsOf, sellUnitsOf, uomAutoPrice, LOSS_CAUSES, lossCause, lossCauseOf, lossCheck, ACT_TYPES, describeChange, rolesWith, rateOf, histRate, fxHistWith, ACC_KINDS, COUNTRY_INFO, COUNTRY_CODES, BUILTIN_IDS, homeCountry, buyCountriesOf, countryOfCurrency, currencyFor, walletServices, normPhone, moneyAccounts, accountPicker, methodOfAccount, accountCheck, moveCheck, moveHome, moneyLedger, openingMoney, accountBalances, closingsOf, lockedThrough, overShort, placeAccounts, LOCK_COLS, lockCheck, closingCheck, netWorth, replacementCost, accLoc, placesOf, mainPlaceName, whereIs, HANDLE_SERVICES, readHandle, RETURN_REASONS, TRANSFER_REASONS, CURRENCIES, validateTransfer, isWholesale, autoPrice, priceFloor, collectedBy, billTotals, dueDateOf, lotCap, customerBalance, creditLimitOf, num, roundTo, DEFAULT_SETTINGS, DEFAULT_MOMO_FEE_TABLES, CATEGORIES, SOURCE_TYPES, EXPENSE_STAGES, EXPENSE_PHASES, expenseStage, allocTax, sellingPrices, PROMO_TYPES, promoStatus, promoActive, promoCovers, promoPriceOf, localDay, currencySymbolOf, shipPhase, CONDITIONS, WORKING, DELIVERY_MODES, OUR_DELIVERY, DELIVERY_PAY_WHEN, deliveryRule, handOverBlock, DELIVERY_PAYERS, DELIVERY_STATUSES, deliveryModeLabel, isDelivery, deliveryFeeDue, cleanDelivery, shopCatalog, FEATURES, FEATURE_KEYS, EDITIONS, EDITION_KEYS, editionOf, editionLabel, editionShort, BAR_CATEGORIES, locWord, limitLabel, editionHas, featuresOf, featureOn, anyOn, PERM_FEATURE, permFeatureOn, ROUTE_FEATURE, routeFeatureOn, COLLECTION_FEATURE, HIDDEN_WHEN_OFF, permsWithFeatures, staffIdOf, PAY_TYPES, isWeekKey, weekOf, inPeriod, payEvery, periodOf, LEAVE_TYPES, LEAVE_STATUS, CLOCK, STAFF_DEFAULTS, DEFAULT_SHIFTS, dowOf, shiftsOf, isOvernight, shiftMins, shiftTimes, rotaId, planOf, plannedShift, clockDayFor, staffRules, dayState, clockNext, leaveDates, leavePaid, leaveBalance, leaveOverlaps, staffMonth, payslipDraft, tillMoves, monthDays, datesBetween, shopSlugify, shopSlugError, SHOP_SLUG_RE, publicItem, validateShopOrder, orderHolds, freeUnits, ORDER_HOLDS, imagesOf, MAX_PHOTOS, PAY_METHODS, SALE_PAY_METHODS, PURCHASE_PAY_METHODS, newTxnId, EQUITY_ROLES, LENDER_ROLES, CAPITAL_TYPES, CAPITAL_METHODS, loanSchedule, capitalSummary, openingTotals, capitalInterest, capitalCheck, geoDistance, GEO_MIN_RADIUS, clockPlace, clockWhere, mustClock, isClockedIn, stockCapOf, stockShown, orderOuts, serveBlocked, kitchenOnly, CF_SECTIONS, CF_ROWS, cfRow, accountOf, cashLedger, openingCash, cfPeriods, cashFlow, cashPosition, isMobileMoney, momoNetwork, MOMO_USES, momoAccountsFor, calcMomoFee, validatePayment, saleTxnId, billTxnId, paymentFees, SHIP_STATUSES, COST_CATEGORIES, ADJ_REASONS, EXPENSE_CATS, saleTotals, saleTip, SOCIALS, socialLinks, computeAll, allocate, validateSale, lotCostAt, lotCostChanged, stampSaleCosts,
+    PACK_NAMES, packsOf, packText, lineQtyText, STD_UOM, DEFAULT_UNITS, unitsOf, isStdUnit, uomKey, uomBase, uomFactor, uomDecimal, uomPlural, uomsOf, sellUnitsOf, uomAutoPrice, LOSS_CAUSES, lossCause, lossCauseOf, lossCheck, ACT_TYPES, describeChange, rolesWith, rateOf, histRate, fxHistWith, ACC_KINDS, COUNTRY_INFO, COUNTRY_CODES, BUILTIN_IDS, homeCountry, buyCountriesOf, countryOfCurrency, currencyFor, walletServices, normPhone, moneyAccounts, accountPicker, methodOfAccount, accountCheck, moveCheck, moveHome, moneyLedger, openingMoney, accountBalances, closingsOf, lockedThrough, overShort, placeAccounts, LOCK_COLS, lockCheck, closingCheck, netWorth, replacementCost, accLoc, placesOf, mainPlaceName, whereIs, HANDLE_SERVICES, readHandle, RETURN_REASONS, TRANSFER_REASONS, priceFlag, GAP_CAUSES, trLine, trState, hoOf, branchAccount, branchStock, CURRENCIES, validateTransfer, isWholesale, autoPrice, priceFloor, collectedBy, billTotals, dueDateOf, lotCap, customerBalance, creditLimitOf, num, roundTo, DEFAULT_SETTINGS, DEFAULT_MOMO_FEE_TABLES, CATEGORIES, SOURCE_TYPES, EXPENSE_STAGES, EXPENSE_PHASES, expenseStage, allocTax, sellingPrices, PROMO_TYPES, promoStatus, promoActive, promoCovers, promoPriceOf, localDay, currencySymbolOf, shipPhase, CONDITIONS, WORKING, DELIVERY_MODES, OUR_DELIVERY, DELIVERY_PAY_WHEN, deliveryRule, handOverBlock, DELIVERY_PAYERS, DELIVERY_STATUSES, deliveryModeLabel, isDelivery, deliveryFeeDue, cleanDelivery, shopCatalog, FEATURES, FEATURE_KEYS, EDITIONS, EDITION_KEYS, editionOf, editionLabel, editionShort, BAR_CATEGORIES, locWord, limitLabel, editionHas, featuresOf, featureOn, anyOn, PERM_FEATURE, permFeatureOn, ROUTE_FEATURE, routeFeatureOn, COLLECTION_FEATURE, HIDDEN_WHEN_OFF, permsWithFeatures, staffIdOf, PAY_TYPES, isWeekKey, weekOf, inPeriod, payEvery, periodOf, LEAVE_TYPES, LEAVE_STATUS, CLOCK, STAFF_DEFAULTS, DEFAULT_SHIFTS, dowOf, shiftsOf, isOvernight, shiftMins, shiftTimes, rotaId, planOf, plannedShift, clockDayFor, staffRules, dayState, clockNext, leaveDates, leavePaid, leaveBalance, leaveOverlaps, staffMonth, payslipDraft, tillMoves, monthDays, datesBetween, shopSlugify, shopSlugError, SHOP_SLUG_RE, publicItem, validateShopOrder, orderHolds, freeUnits, ORDER_HOLDS, imagesOf, MAX_PHOTOS, PAY_METHODS, SALE_PAY_METHODS, PURCHASE_PAY_METHODS, newTxnId, EQUITY_ROLES, LENDER_ROLES, CAPITAL_TYPES, CAPITAL_METHODS, loanSchedule, capitalSummary, openingTotals, capitalInterest, capitalCheck, geoDistance, GEO_MIN_RADIUS, clockPlace, clockWhere, mustClock, isClockedIn, stockCapOf, stockShown, orderOuts, serveBlocked, kitchenOnly, CF_SECTIONS, CF_ROWS, cfRow, accountOf, cashLedger, openingCash, cfPeriods, cashFlow, cashPosition, isMobileMoney, momoNetwork, MOMO_USES, momoAccountsFor, calcMomoFee, validatePayment, saleTxnId, billTxnId, paymentFees, SHIP_STATUSES, COST_CATEGORIES, ADJ_REASONS, EXPENSE_CATS, saleTotals, saleTip, SOCIALS, socialLinks, computeAll, allocate, validateSale, lotCostAt, lotCostChanged, stampSaleCosts,
     servedUnpaid, tabReturned, stockMovements, MOVE_TYPES, orderNoText, venueClock, recipeShort, isBatch, saleUses, takeawayOf, validateTakeaway, takeawayStage, RESTO_FEATURES, VENUE_TYPES, venueLabel, VENUE_PLANS, venueStations, stationOf, MENU_CATS, DRINK_CATS, hhActive, menuPrice, menuUnits, allocUpTo, allocMenu, tabLines, validateMenuOrder, orderState, loyaltyPoints, RESV_STATUSES, menuKind,
     PERMS, ROLES, permsFor, SELL_UNITS, SIZE_UNITS, convertSize, sizeLabel, saleFacts, groupBy, summarize, inventoryHealth, projections, addDays, daysBetween };
 });

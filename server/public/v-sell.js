@@ -58,6 +58,7 @@ function cartHTML(inSheet, noGo) {
     const px = K.C.prodX[l.productId] || {}; const p = byId('products', l.productId) || { name: l.name };
     const price = num(l.unitPrice); let warn = '';
     if (seeCost() && px.avgCost && price < px.avgCost) warn = '<div class="tiny" style="color:var(--bad)">Below cost (' + fmt(px.avgCost) + ')</div>';
+    else if (K.info && K.info.edition === 'import' && KC.priceFlag(K.C, p, price, l.qty, cartCust())) warn = KC.priceFlag(K.C, p, price, l.qty, cartCust()) === 'low' ? '<div class="tiny" style="color:var(--warn)">Under the lowest price ' + fmt(KC.priceFloor(K.C, l.productId, l.qty, cartCust())) + ' · flagged</div>' : '<div class="tiny" style="color:var(--warn)">Over the highest price ' + fmt(p.priceHigh) + ' · flagged</div>';
     else if (price < KC.priceFloor(K.C, l.productId, l.qty, cartCust())) warn = '<div class="tiny" style="color:' + (can('discount') ? 'var(--warn)' : 'var(--bad)') + '">Below minimum ' + fmt(KC.priceFloor(K.C, l.productId, l.qty, cartCust())) + (can('discount') ? '' : ' — not allowed') + '</div>';
     if (isWsLine(l)) warn += '<div class="tiny" style="color:var(--info)">Wholesale price' + (KC.isWholesale(cartCust()) ? '' : ' (bulk ' + px.bulkQty + '+)') + '</div>';
     const pks = KC.sellUnitsOf(p, S()); const st = lineStep(l);
@@ -540,7 +541,7 @@ A.checkout = () => {
 async function completeSale(v) {
   const editing = K.cart.editingId && byId('sales', K.cart.editingId);
   const extra = editingExtra();
-  if (!canOrAsk('discount')) {
+  if (!(K.info && K.info.edition === 'import') && !canOrAsk('discount')) { // Brocan: a price outside the range is allowed and flagged
     const bad = K.cart.lines.find((l) => num(l.unitPrice) < KC.priceFloor(K.C, l.productId, l.qty, cartCust()));
     if (bad) { toast('Price for ' + bad.name + ' is below the minimum. Ask a manager.', true); return false; }
     K.cart.discount = 0;

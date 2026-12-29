@@ -38,6 +38,12 @@ function homeTodos() {
   }
   if (can('handover') && has('cashHandover')) { const pend = K.raw.handovers.filter((h) => h.status === 'submitted'); if (pend.length) add('info', 'wallet', pend.length + ' cash handover' + (pend.length === 1 ? '' : 's') + ' to confirm', '', 'data-a="go" data-r="cash"'); }
   if (can('payments') && !byId('handovers', hoId(t, K.me.id))) { const mine = KC.collectedBy(K.raw, K.me.id, t).total; if (mine) add('info', 'wallet', 'Close your day', 'You collected ' + F(mine) + ' today', 'data-a="go" data-r="cash"'); }
+  { // transfers: the receiving branch counts what arrives; a manager settles any difference
+    const arr = (K.raw.transfers || []).filter((t) => t.status === 'in_transit' && (t.to || 'main') === K.loc);
+    if (arr.length) add('info', 'ship', arr.length + ' transfer' + (arr.length === 1 ? '' : 's') + ' arriving', 'Count it and receive it at ' + locName(K.loc), 'data-a="go" data-r="transfers"');
+    const gp = (K.raw.transfers || []).filter((t) => KC.trState(t) === 'gap').length;
+    if (gp && (can('approve') || can('allLocations'))) add('warn', 'alert', gp + ' transfer gap' + (gp === 1 ? '' : 's') + ' to settle', 'Sent and received do not match', 'data-a="go" data-r="transfers"');
+  }
   const pick = visibleSales().filter((s) => !KC.isDelivery(s) && !s.delivered && K.C.saleX[s.id].status !== 'cancelled');
   if (pick.length) add('info', 'clock', pick.length + ' order' + (pick.length === 1 ? '' : 's') + ' waiting for pickup', '', 'data-a="goSales" data-f="pickup"');
   if (can('stockView') || can('stockEdit')) {

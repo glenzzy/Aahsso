@@ -3,8 +3,8 @@
    Everything reads KC.cashLedger (sales, supplier bills, expenses incl. salaries, claims, equipment, capital & loans),
    so the tabs always agree; the starting capital gives the opening cash. */
 
-const FIN_TABS = [['summary', 'Summary', 'reports'], ['networth', 'Net worth', 'reports'], ['daycash', 'Daily report', 'reports'], ['transactions', 'Transactions', 'reports'], ['cashflow', 'Cash Flow', 'reports'], ['pl', 'Profit & Loss', 'reports'], ['accounts', 'Accounts', 'reports'], ['capital', 'Capital Structure', 'capital']];
-const finTabs = () => FIN_TABS.filter((t) => (t[0] === 'networth' ? can('reports') && seeCost() : t[0] === 'accounts' ? can('reports') || can('capital') || can('handover') : can(t[2])));
+const FIN_TABS = [['summary', 'Summary', 'reports'], ['networth', 'Net worth', 'reports'], ['daycash', 'Daily report', 'reports'], ['transactions', 'Transactions', 'reports'], ['cashflow', 'Cash Flow', 'reports'], ['pl', 'Profit & Loss', 'reports'], ['accounts', 'Accounts', 'reports'], ['branches', 'Branches', 'reports'], ['capital', 'Capital Structure', 'capital']];
+const finTabs = () => FIN_TABS.filter((t) => (t[0] === 'branches' ? hoOn() && (can('reports') || can('capital') || can('handover')) : t[0] === 'networth' ? can('reports') && seeCost() : t[0] === 'accounts' ? can('reports') || can('capital') || can('handover') : can(t[2])));
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const finLedger = () => KC.cashLedger(K.raw, S());
 const sgn = (v, cls) => { const r = Math.round(v); if (!r) return '<span class="fz">–</span>'; return '<span' + (cls ? ' class="' + (r < 0 ? 'f-neg' : 'f-pos') + '"' : '') + '>' + (r < 0 ? '−' : '') + fmt(Math.abs(r)) + '</span>'; };
@@ -22,6 +22,7 @@ VIEWS.finance = {
     if (tab === 'summary') html += finSummary();
     else if (tab === 'networth') html += finNetWorth();
     else if (tab === 'accounts') html += finAccounts();
+    else if (tab === 'branches') html += finBranches();
     else if (tab === 'daycash') html += finDayCash();
     else if (tab === 'transactions') html += finTransactions();
     else if (tab === 'cashflow') html += finCashFlow();
@@ -455,3 +456,62 @@ A.dcCap = (el) => { while (K.sheets.length) closeSheet(); capEntryModal(el.datas
 function finAccNames(keep) { const names = []; accBalances().rows.forEach((r) => { if ((r.n || r.opening || r.id === 'cash') && !names.includes(r.name)) names.push(r.name); }); if (keep && !names.includes(keep)) names.push(keep); return names; }
 /** under a home-currency amount: what it was in the account's own currency ("$100.00") */
 const finOwn = (x) => (x.cur && x.cur !== baseCode() ? '<div class="tiny muted">' + money(x.camt, x.cur) + '</div>' : '');
+
+/* ================= BRANCHES AND HEAD OFFICE (Brocan) =================
+ * Each branch's account with head office: what its sales make due, minus the expenses head office accepts and the
+ * payments it sends. The rules are in compute.js (branchAccount). */
+const hoOn = () => !!K.info && K.info.edition === 'import' && allLocs().length > 1;
+const hoMgr = () => can('approve') || can('allLocations');
+const hoLocs = () => allLocs().filter((l) => l.id !== KC.hoOf(S()) && (can('allLocations') || l.id === K.loc));
+const hoAcc = (loc) => KC.branchAccount(K.raw, K.C, S(), loc);
+function finBranches() {
+  const ho = KC.hoOf(S()); const rows = hoLocs().map((l) => Object.assign({ name: l.name }, hoAcc(l.id)));
+  const tot = rows.reduce((a, r) => a + r.owed, 0);
+  const bs = KC.branchStock(K.raw, K.C); const cost = seeCost(); const all = can('allLocations');
+  const sl = allLocs().filter((l) => all || l.id === K.loc).map((l) => Object.assign({ name: l.name, id: l.id }, bs.locs[l.id] || { units: 0, sell: 0, cost: 0, noPrice: 0, below: 0 }));
+  const sum = (k) => sl.reduce((a, r) => a + r[k], 0) + (all ? bs.way[k] : 0);
+  const stockT = '<h3 class="mb">Stock in each branch</h3><div class="tw mb2"><table class="t ho-t"><thead><tr><th>Branch</th><th class="r">Units</th><th class="r">At selling price</th>' + (cost ? '<th class="r">At cost</th>' : '') + '<th></th></tr></thead><tbody>' +
+    sl.map((r) => '<tr><td><b>' + esc(r.name) + '</b>' + (r.id === ho ? ' <span class="tiny muted">head office</span>' : '') + '</td><td class="r">' + fmtQ(r.units) + '</td><td class="r">' + F(r.sell) + '</td>' + (cost ? '<td class="r">' + F(r.cost) + '</td>' : '') + '<td class="r">' + (r.noPrice ? '<span class="badge warn">' + r.noPrice + ' without a price</span> ' : '') + (r.below ? '<span class="badge bad">' + r.below + ' below zero</span>' : '') + '</td></tr>').join('') +
+    (all ? '<tr><td>On the way between branches</td><td class="r">' + fmtQ(bs.way.units) + '</td><td class="r">' + F(bs.way.sell) + '</td>' + (cost ? '<td class="r">' + F(bs.way.cost) + '</td>' : '') + '<td></td></tr>' +
+      '<tr class="tot"><td>Total</td><td class="r">' + fmtQ(sum('units')) + '</td><td class="r"><b>' + F(sum('sell')) + '</b></td>' + (cost ? '<td class="r"><b>' + F(sum('cost')) + '</b></td>' : '') + '<td></td></tr>' : '') + '</tbody></table></div>' +
+    (all && bs.gap.units ? '<p class="small mb"><span class="badge warn">' + fmtQ(bs.gap.units) + ' unit(s) in open transfer gaps</span> <span class="muted">worth ' + F(bs.gap.sell) + ', not in any branch until settled.</span> <a href="#transfers">Settle</a></p>' : '');
+  return stockT + '<h3 class="mb">Owed to head office</h3><p class="small muted mb">' + tr('What each branch owes') + ' ' + esc(locName(ho)) + ' ' + tr('(head office): its sales') + ' ' + tr(S().hoBasis === 'cost' ? 'at cost price (the branch keeps the margin)' : 'at the selling price') + ', ' + tr('minus accepted expenses and the money it sent.') + (can('settings') ? ' <a href="#settings">Change in Settings</a>' : '') + '</p>' +
+    (rows.length ? '<div class="tw"><table class="t ho-t"><thead><tr><th>Branch</th><th class="r">Owed before</th><th class="r">Sales</th><th class="r">Due</th><th class="r">Expenses</th><th class="r">Paid</th><th class="r">Still owed</th></tr></thead><tbody>' +
+      rows.map((r) => '<tr class="click" data-a="hoBranch" data-id="' + esc(r.loc) + '"><td><b>' + esc(r.name) + '</b>' + (r.unconfirmed ? ' <span class="badge warn">' + F(r.unconfirmed) + ' to confirm</span>' : '') + '</td><td class="r">' + fmt(r.opening) + '</td><td class="r">' + fmt(r.sales) + '</td><td class="r">' + fmt(r.due) + '</td><td class="r">' + (r.deducted ? '−' + fmt(r.deducted) : '–') + '</td><td class="r">' + (r.paid ? '−' + fmt(r.paid) : '–') + '</td><td class="r"><b class="' + (r.owed > 0.5 ? 'bad-t' : '') + '">' + F(r.owed) + '</b></td></tr>').join('') +
+      (rows.length > 1 ? '<tr class="tot"><td>Total</td><td colspan="5"></td><td class="r"><b>' + F(tot) + '</b></td></tr>' : '') + '</tbody></table></div>' : '<div class="card pad muted">No branch yet.</div>');
+}
+A.hoBranch = (el) => {
+  const loc = el.dataset.id; const r = hoAcc(loc); const ho = KC.hoOf(S()); const mgr = hoMgr();
+  const accs = accBalances().rows.filter((a) => a.used && !a.archived && KC.accLoc(a) === loc);
+  const line = (l, v, cls) => '<div class="ho-l' + (cls ? ' ' + cls : '') + '"><span>' + l + '</span><b>' + v + '</b></div>';
+  const pays = r.pays.slice().sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  const exps = r.exps.slice().sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  const sh = openSheet({ title: locName(loc) + ' · ' + tr('account with') + ' ' + locName(ho), wide: true,
+    body: '<div class="ho-sum">' + line('Owed before', F(r.opening)) + line(tr('+ Sales due') + ' (' + r.salesN + ')', F(r.due)) + line('− Expenses accepted', F(r.deducted)) + line(tr('− Paid to') + ' ' + esc(locName(ho)), F(r.paid)) + line('Still owed', F(r.owed), 'tot') + '</div>' +
+      (accs.length ? '<h3 class="mt mb">' + tr('Money at') + ' ' + esc(locName(loc)) + '</h3><div class="ho-accs">' + accs.map((a) => '<div><span>' + esc(a.name) + '</span><b class="money">' + money(a.bal, a.currency) + '</b></div>').join('') + '</div>' : '') +
+      '<h3 class="mt mb">' + tr('Payments to') + ' ' + esc(locName(ho)) + '</h3>' + (pays.length ? '<div class="tw"><table class="t"><tbody>' + pays.map((m) => '<tr><td>' + fmtDate(m.date) + '</td><td>' + esc((accGet(m.fromId) || {}).name || '') + ' → ' + esc((accGet(m.toId) || {}).name || '') + (m.ref ? '<div class="tiny muted">' + esc(m.ref) + '</div>' : '') + '</td><td class="r"><b>' + F(num(m.hoAmount ?? m.sent)) + '</b></td><td class="r">' + (m.hoConfirmed ? '<span class="badge ok">Received</span>' : mgr ? '<button class="btn sm pri" data-a="hoConfirm" data-id="' + esc(m.id) + '" data-loc="' + esc(loc) + '">Confirm</button>' : '<span class="badge warn">Not confirmed</span>') + '</td></tr>').join('') + '</tbody></table></div>' : '<p class="small muted">None yet.</p>') +
+      '<h3 class="mt mb">' + tr('Expenses at') + ' ' + esc(locName(loc)) + '</h3>' + (exps.length ? '<p class="tiny muted mb">' + (mgr ? tr('Tick the ones') + ' ' + esc(locName(ho)) + ' ' + tr('accepts to take off what the branch owes.') : 'Head office decides which ones are taken off what the branch owes.') + '</p><div class="tw"><table class="t"><tbody>' + exps.slice(0, 50).map((e) => '<tr><td>' + fmtDate(e.date) + '</td><td>' + esc(e.description || e.category || '') + '</td><td class="r">' + F(num(e.amount)) + '</td><td class="r">' + (mgr ? '<label class="toggle sm"><input type="checkbox" data-hoexp="' + esc(e.id) + '" data-loc="' + esc(loc) + '"' + (e.hoDeduct ? ' checked' : '') + '><span>Deduct</span></label>' : e.hoDeduct ? '<span class="badge ok">Deducted</span>' : '<span class="tiny muted">Not deducted</span>') + '</td></tr>').join('') + '</tbody></table></div>' : '<p class="small muted">None.</p>'),
+    foot: '<button class="btn grow" data-a="sheetClose">Close</button>' + (canMove() ? '<button class="btn pri grow" data-a="hoPay" data-loc="' + esc(loc) + '">' + ic('plus', 'sm') + tr('Payment to') + ' ' + esc(locName(ho)) + '</button>' : '') });
+  sh.addEventListener('change', async (e) => { const c = e.target.closest('[data-hoexp]'); if (!c) return; const x = byId('expenses', c.dataset.hoexp); if (!x) return; c.disabled = true;
+    if (await save('expenses', Object.assign({}, x, { hoDeduct: c.checked, hoBy: K.me.name || '', hoAt: new Date().toISOString() }))) { closeSheet(); A.hoBranch({ dataset: { id: loc } }); scheduleRender(); } else c.disabled = false; });
+};
+A.hoConfirm = async (el) => { const m = byId('moves', el.dataset.id); if (!m) return; el.disabled = true; if (await save('moves', Object.assign({}, m, { hoConfirmed: { by: K.me.name || '', byId: K.me.id || '', at: new Date().toISOString() } }))) { closeSheet(); A.hoBranch({ dataset: { id: el.dataset.loc } }); scheduleRender(); toast('Confirmed'); } else el.disabled = false; };
+/** a branch sends money to head office: a move from one of its accounts to one of head office's, in the main currency */
+A.hoPay = (el) => {
+  const loc = el.dataset.loc; const ho = KC.hoOf(S()); const base = baseCode(); const r = hoAcc(loc);
+  const list = accBalances().rows.filter((a) => !a.archived && a.currency === base);
+  const from = list.filter((a) => KC.accLoc(a) === loc), to = list.filter((a) => KC.accLoc(a) === ho || (KC.accLoc(a) === '' && a.kind === 'bank'));
+  if (!from.length) return toast('Add an account at ' + locName(loc) + ' first (Financials → Accounts)', true);
+  if (!to.length) return toast('Add an account at ' + locName(ho) + ' first (Financials → Accounts)', true);
+  const o = (xs) => xs.map((a) => '<option value="' + esc(a.id) + '">' + esc(a.name) + ' · ' + esc(fmt(a.bal)) + '</option>').join('');
+  const sh = openSheet({ title: tr('Payment to') + ' ' + locName(ho),
+    body: '<p class="small muted mb">' + esc(locName(loc)) + ' ' + tr('still owes') + ' <b>' + F(r.owed) + '</b>.</p><div class="grid2">' + field('Amount', inp('amt', r.owed > 0 ? Math.round(r.owed) : '', 'inputmode="decimal"')) + field('Date', inp('date', todayStr(), 'type="date"')) +
+      field('From', '<select class="inp" name="fromId">' + o(from) + '</select>') + field('To', '<select class="inp" name="toId">' + o(to) + '</select>') + '</div>' + field('Reference (optional)', inp('ref', '', 'placeholder="Transaction ID, receipt no."')),
+    foot: '<button class="btn grow" data-a="sheetClose">Cancel</button><button class="btn pri grow" id="hoGo">Save</button>' });
+  $('#hoGo', sh).onclick = async (e) => {
+    const v = formVals(sh); const amt = Math.round(num(v.amt) * 100) / 100; if (!(amt > 0)) return toast('Type the amount', true);
+    const doc = { id: uid('mv_'), at: new Date().toISOString(), date: v.date || todayStr(), fromId: v.fromId, toId: v.toId, sent: amt, fee: 0, ref: String(v.ref || '').trim(), note: tr('Paid to') + ' ' + locName(ho), ho: true, hoLoc: loc, hoAmount: amt, by: K.me.name || '' };
+    const bad = KC.moveCheck(doc, accAll(), KC.openingMoney(K.raw, S()).date); if (bad) return toast(bad, true);
+    e.target.disabled = true; if (await save('moves', doc)) { closeSheet(); closeSheet(); A.hoBranch({ dataset: { id: loc } }); scheduleRender(); toast(tr('Saved') + ' · ' + locName(ho) + ' ' + tr('confirms it when the money arrives')); } else e.target.disabled = false;
+  };
+};

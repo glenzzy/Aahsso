@@ -980,3 +980,62 @@ test('an item\'s photos: the cover first, no repeats, at most 8; older items kee
   assert.equal(KC.imagesOf({ images: Array.from({ length: 12 }, (_, i) => 'p' + i) }).length, 8);
   assert.deepEqual(KC.imagesOf(null), []);
 });
+
+test('branch transfers with open gaps (workbook acceptance steps 1–3): sent leaves at once, only the count enters, gaps settle', () => {
+  const raw = { settings: { currency: 'XAF' }, products: [{ id: 'A', name: 'A' }, { id: 'B', name: 'B' }], shipments: [], sales: [], adjustments: [], locations: [{ id: 'yde', name: 'Yaoundé' }],
+    lots: [{ id: 'la', productId: 'A', qty: 100, unitCost: 3000, currency: 'XAF', inWarehouse: true, sourceType: 'Local (Cameroon)', purchaseDate: '2026-12-01' },
+      { id: 'lb', productId: 'B', qty: 50, unitCost: 2500, currency: 'XAF', inWarehouse: true, sourceType: 'Local (Cameroon)', purchaseDate: '2026-12-01' }],
+    transfers: [] };
+  const at = (C, p, loc) => C.prodX[p].byLoc[loc] || 0;
+  // 1. Douala sends A 40, B 20: out of Douala at once, in no branch while on the way
+  const tr = { id: 't1', gaps: true, status: 'in_transit', from: 'main', to: 'yde', date: '2026-12-24', lines: [{ productId: 'A', qty: 40, alloc: [{ lotId: 'la', qty: 40 }] }, { productId: 'B', qty: 20, alloc: [{ lotId: 'lb', qty: 20 }] }] };
+  raw.transfers = [tr]; let C = KC.computeAll(raw);
+  assert.equal(at(C, 'A', 'main'), 60); assert.equal(at(C, 'B', 'main'), 30); assert.equal(at(C, 'A', 'yde'), 0); assert.equal(C.prodX.A.moving + C.prodX.B.moving, 60);
+  assert.equal(KC.trState(tr), 'way');
+  // 2. Yaoundé counts A 40, B 18: A confirmed, B short 2 and open; Yaoundé has 40 and 18; the 2 belong to nobody
+  tr.status = 'received'; tr.lines[0].receivedQty = 40; tr.lines[1].receivedQty = 18; C = KC.computeAll(raw);
+  assert.equal(KC.trLine(tr.lines[0]).state, 'ok'); assert.deepEqual([KC.trLine(tr.lines[1]).state, KC.trLine(tr.lines[1]).gap], ['short', -2]);
+  assert.equal(at(C, 'A', 'yde'), 40); assert.equal(at(C, 'B', 'yde'), 18); assert.equal(C.prodX.B.available, 48); assert.equal(C.prodX.B.gap, 2); assert.equal(KC.trState(tr), 'gap');
+  // 3. the 2 are found: corrected received 20 → Corrected, Yaoundé 20, first count kept
+  tr.lines[1].recvFix = 20; C = KC.computeAll(raw);
+  assert.equal(KC.trLine(tr.lines[1]).state, 'fixed'); assert.equal(tr.lines[1].receivedQty, 18); assert.equal(at(C, 'B', 'yde'), 20); assert.equal(C.prodX.B.gap, 0); assert.equal(KC.trState(tr), 'done');
+  // really lost instead: settled with a cause → a loss, out of available, gap closed
+  delete tr.lines[1].recvFix; tr.lines[1].cause = 'Lost on the way'; tr.lines[1].settled = { at: 'x' }; C = KC.computeAll(raw);
+  assert.equal(KC.trLine(tr.lines[1]).state, 'settled'); assert.equal(C.prodX.B.available, 48); assert.equal(C.prodX.B.gap, 0); assert.ok(C.lotX.lb.lossX > 0);
+  // the sender sent fewer: corrected sent 18 (stock taken follows) → Douala keeps 32
+  delete tr.lines[1].cause; delete tr.lines[1].settled; tr.lines[1].sentFix = 18; tr.lines[1].alloc = [{ lotId: 'lb', qty: 18 }]; C = KC.computeAll(raw);
+  assert.equal(KC.trLine(tr.lines[1]).state, 'fixed'); assert.equal(at(C, 'B', 'main'), 32); assert.equal(C.prodX.B.available, 50);
+  // extra counted: 22 received of 20 sent → the 2 extra enter Yaoundé, open as Extra
+  delete tr.lines[1].sentFix; tr.lines[1].alloc = [{ lotId: 'lb', qty: 20 }]; tr.lines[1].receivedQty = 22; C = KC.computeAll(raw);
+  assert.equal(KC.trLine(tr.lines[1]).state, 'extra'); assert.equal(at(C, 'B', 'yde'), 22); assert.equal(at(C, 'B', 'main'), 30); assert.equal(C.prodX.B.available, 52);
+  // the ledger: out 20 at Douala, in 22 at Yaoundé
+  const mv = KC.stockMovements(raw, C).filter((m) => m.refId === 't1' && m.productId === 'B');
+  assert.deepEqual(mv.map((m) => [m.type, m.qty, m.loc]).sort(), [['transfer_in', 22, 'yde'], ['transfer_out', 20, 'main']]);
+});
+
+test('branch account with head office: selling-price or cost basis, accepted expenses and payments; stock per branch with on the way and gaps', () => {
+  const raw = { settings: { currency: 'XAF' }, products: [{ id: 'A', name: 'A', priceMax: 5000 }, { id: 'B', name: 'B', priceMax: 4000 }], shipments: [], adjustments: [], locations: [{ id: 'yde', name: 'Yaoundé', hoOpening: 1000 }],
+    lots: [{ id: 'la', productId: 'A', qty: 100, unitCost: 3000, currency: 'XAF', inWarehouse: true, sourceType: 'Local (Cameroon)' }, { id: 'lb', productId: 'B', qty: 50, unitCost: 2500, currency: 'XAF', inWarehouse: true, sourceType: 'Local (Cameroon)' }],
+    transfers: [{ id: 't', gaps: true, status: 'received', from: 'main', to: 'yde', date: '2026-12-24', lines: [{ productId: 'A', qty: 40, receivedQty: 40, alloc: [{ lotId: 'la', qty: 40 }] }, { productId: 'B', qty: 20, receivedQty: 18, alloc: [{ lotId: 'lb', qty: 20 }] }] },
+      { id: 't2', gaps: true, status: 'in_transit', from: 'main', to: 'yde', date: '2026-12-27', lines: [{ productId: 'A', qty: 2, alloc: [{ lotId: 'la', qty: 2 }] }] }],
+    sales: [{ id: 's1', date: '2026-12-28', locationId: 'yde', lines: [{ productId: 'A', qty: 4, unitPrice: 5000, alloc: [{ lotId: 'la', qty: 4 }] }], payments: [] },
+      { id: 's2', date: '2026-12-28', locationId: 'main', lines: [{ productId: 'B', qty: 1, unitPrice: 4000, alloc: [{ lotId: 'lb', qty: 1 }] }], payments: [] },
+      { id: 's3', date: '2026-12-28', locationId: 'yde', status: 'cancelled', lines: [{ productId: 'A', qty: 1, unitPrice: 5000, alloc: [{ lotId: 'la', qty: 1 }] }], payments: [] }],
+    expenses: [{ id: 'e1', date: '2026-12-28', locationId: 'yde', amount: 1500, hoDeduct: true }, { id: 'e2', date: '2026-12-28', locationId: 'yde', amount: 700 }],
+    moves: [{ id: 'm1', date: '2026-12-28', ho: true, hoLoc: 'yde', sent: 10000, hoAmount: 10000 }] };
+  let C = KC.computeAll(raw);
+  // selling-price basis: 1,000 before + 20,000 sold − 1,500 accepted − 10,000 paid = 9,500 (the cancelled sale and other branches don't count)
+  let a = KC.branchAccount(raw, C, raw.settings, 'yde');
+  assert.deepEqual([a.opening, a.sales, a.due, a.deducted, a.paid, a.unconfirmed, a.owed], [1000, 20000, 20000, 1500, 10000, 10000, 9500]);
+  assert.equal(KC.branchAccount(raw, C, raw.settings, 'main').owed, 0); // head office owes nothing to itself
+  // cost basis: due = cost of the goods sold (4 × 3,000) → 1,000 + 12,000 − 1,500 − 10,000 = 1,500
+  a = KC.branchAccount(raw, C, Object.assign({}, raw.settings, { hoBasis: 'cost' }), 'yde'); assert.equal(a.due, 12000); assert.equal(a.owed, 1500);
+  // stock today: Douala 58 A + 29 B, Yaoundé 36 A + 18 B; 2 A on the way; 2 B in an open gap
+  const bs = KC.branchStock(raw, C);
+  assert.deepEqual([bs.locs.main.units, bs.locs.main.sell, bs.locs.main.cost], [87, 58 * 5000 + 29 * 4000, 58 * 3000 + 29 * 2500]);
+  assert.deepEqual([bs.locs.yde.units, bs.locs.yde.sell, bs.locs.yde.cost], [54, 36 * 5000 + 18 * 4000, 36 * 3000 + 18 * 2500]);
+  assert.deepEqual([bs.way.units, bs.way.sell, bs.gap.units, bs.gap.cost], [2, 10000, 2, 5000]);
+  // price flags: under the lowest or over the highest allowed
+  const pA = Object.assign({}, raw.products[0], { priceMin: 4500, priceHigh: 5500 }); raw.products[0] = pA; C = KC.computeAll(raw);
+  assert.deepEqual([KC.priceFlag(C, pA, 4400, 1), KC.priceFlag(C, pA, 4500, 1), KC.priceFlag(C, pA, 5500, 1), KC.priceFlag(C, pA, 5600, 1)], ['low', '', '', 'high']);
+});

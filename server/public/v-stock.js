@@ -1166,7 +1166,7 @@ A.priceSet = (el) => {
   const p = byId('products', el.dataset.id); const x = K.C.prodX[p.id];
   const sh = openSheet({ title: 'Change price · ' + p.name, body: '<div class="col">' +
     (seeCost() ? '<div class="hint">' + costWord(true) + ': <b>' + F(x.avgCost) + '</b> per unit</div>' : '') +
-    '<div class="grid3">' + field('Selling price (' + baseSym() + ')', inp('pmax', x.priceMax, 'inputmode="numeric" id="psMax"')) + field('Lowest allowed', inp('pmin', x.priceMin, 'inputmode="numeric"')) + field('Wholesale', inp('pws', x.priceWholesale, 'inputmode="numeric"')) + '</div>' +
+    '<div class="' + (K.info.edition === 'import' ? 'grid4' : 'grid3') + '">' + field('Selling price (' + baseSym() + ')', inp('pmax', x.priceMax, 'inputmode="numeric" id="psMax"')) + field('Lowest allowed', inp('pmin', x.priceMin, 'inputmode="numeric"')) + (K.info.edition === 'import' ? field('Highest allowed', inp('phigh', p.priceHigh || '', 'inputmode="numeric" placeholder="Optional"')) : '') + field('Wholesale', inp('pws', x.priceWholesale, 'inputmode="numeric"')) + '</div>' +
     ((p.packs || []).filter((k) => num(k.size) > 1).length ? '<div class="grid3">' + (p.packs || []).map((k, i) => num(k.size) > 1 ? field('Price per ' + esc(k.name || 'pack') + ' of ' + num(k.size) + ' (' + baseSym() + ')', inp('pk' + i, k.price || '', 'inputmode="numeric" placeholder="Not sold by the ' + esc(k.name || 'pack') + '"')) : '').join('') + '</div>' : '') +
     '<div class="hint" id="psMargin"></div>' +
     field('Reason <span class="hint">(optional)</span>', inp('note', '', 'placeholder="e.g. new stock cost more, market price, clearing old stock"')) + '</div>',
@@ -1179,10 +1179,11 @@ A.priceSet = (el) => {
     if (!(mx > 0)) return toast('Type the selling price', true);
     if (mn > mx) return toast('The lowest price cannot be above the selling price', true);
     if (ws > mx) return toast('The wholesale price cannot be above the selling price', true);
+    const hi = num(v.phigh); if (v.phigh !== undefined && hi && hi < mx) return toast('The highest price cannot be under the selling price', true);
     const packs = (p.packs || []).map((k, i) => (v['pk' + i] === undefined ? k : Object.assign({}, k, { price: num(v['pk' + i]) > 0 ? num(v['pk' + i]) : null }))); // per crate / case
-    const np = Object.assign({}, p, { priceMax: mx, priceMin: mn || null, priceWholesale: ws || null, packs });
+    const np = Object.assign({}, p, { priceMax: mx, priceMin: mn || null, priceWholesale: ws || null, packs }, v.phigh !== undefined ? { priceHigh: hi || null } : {});
     const logged = withPriceLog(p, np, 'Price change', v.note);
-    if (logged === np && JSON.stringify(packs) === JSON.stringify(p.packs || [])) { closeSheet(); return toast('No change'); }
+    if (logged === np && JSON.stringify(packs) === JSON.stringify(p.packs || []) && num(np.priceHigh) === num(p.priceHigh)) { closeSheet(); return toast('No change'); }
     if (await save('products', logged)) { closeSheet(); scheduleRender(); reopenHistory(p.id); toast('Price saved · ' + F(mx)); }
   };
 };
@@ -1191,16 +1192,23 @@ function reopenHistory(pid) { const h = K.sheets.find((s) => s._hist === pid); i
 A.histXlsx = (el) => xlsxDownload('History-' + el.dataset.n + '.xlsx', K._histRows);
 
 /* ---------- transfers between branches (send → receive) ---------- */
-const trBadge = (t) => t.status === 'cancelled' ? '<span class="badge">Cancelled</span>' : t.status === 'in_transit' ? '<span class="badge info">On the way</span>' : (t.lines || []).some((l) => l.receivedQty !== undefined && num(l.receivedQty) < num(l.qty)) ? '<span class="badge bad">Received short</span>' : '<span class="badge ok">Received</span>';
+/** Brocan: transfers keep open gaps (the receiver types what was counted; a manager settles any difference) */
+const trGapsOn = () => !!K.info && K.info.edition === 'import';
+const trManager = () => can('approve') || can('allLocations');
+const TR_STATE = { way: ['On the way', 'info'], ok: ['Confirmed', 'ok'], short: ['Short', 'bad'], extra: ['Extra', 'warn'], fixed: ['Corrected', 'ok'], settled: ['Settled', ''] };
+const trLineBadge = (l) => { const L = KC.trLine(l); const [t, c] = TR_STATE[L.state]; return '<span class="badge ' + c + '">' + t + (L.open ? ' ' + fmtQ(Math.abs(L.gap)) : '') + '</span>'; };
+const trBadge = (t) => t.gaps ? ({ cancelled: '<span class="badge">Cancelled</span>', way: '<span class="badge info">On the way</span>', gap: '<span class="badge warn">Gap to settle</span>', done: '<span class="badge ok">Received</span>' })[KC.trState(t)] : t.status === 'cancelled' ? '<span class="badge">Cancelled</span>' : t.status === 'in_transit' ? '<span class="badge info">On the way</span>' : (t.lines || []).some((l) => l.receivedQty !== undefined && num(l.receivedQty) < num(l.qty)) ? '<span class="badge bad">Received short</span>' : '<span class="badge ok">Received</span>';
 VIEWS.transfers = {
   render() {
     const L = allLocs();
     if (L.length < 2) return '<div class="card pad2"><h2>One branch</h2><p class="muted">Add your branches and warehouses in <a href="#settings">Settings → Branches & warehouses</a>, then move stock between them here.</p></div>';
     const list = K.raw.transfers.slice().sort((a, b) => (b.date + b.createdAt).localeCompare(a.date + a.createdAt));
     const waiting = list.filter((t) => t.status === 'in_transit' && t.to === K.loc);
+    const gaps = list.filter((t) => KC.trState(t) === 'gap' && (can('allLocations') || t.to === K.loc || t.from === K.loc));
     const row = (t) => { const n = (t.lines || []).reduce((a, l) => a + num(l.qty), 0); return '<div class="li" data-a="openTransfer" data-id="' + t.id + '"><div class="av' + (t.status === 'cancelled' ? ' ink' : '') + '">' + ic('ship', 'sm') + '</div><div class="grow"><div class="t">' + esc(locName(t.from)) + ' → ' + esc(locName(t.to)) + '</div><div class="tiny muted">' + fmtDate(t.date) + ' · ' + n + ' unit(s) · ' + esc(t.reason || '') + (t.by ? ' · ' + esc(t.by) : '') + '</div></div>' + trBadge(t) + '</div>'; };
-    return '<div class="alert info mb">Stock leaves the sending branch when you tap <b>Send</b>, and arrives only when the receiving branch counts it and taps <b>Receive</b>. Anything missing is recorded as a loss.</div>' +
+    return '<p class="muted small mb">' + tr('Stock leaves a branch when it is sent, and enters the other branch only when it is counted there.') + ' ' + tr(trGapsOn() ? 'A difference stays open until a manager settles it.' : 'Anything missing is recorded as a loss.') + '</p>' +
       (waiting.length ? '<h2 class="mb">Arriving at ' + esc(locName(K.loc)) + '</h2>' + trTable(waiting, 'trWaiting') : '') +
+      (gaps.length ? '<h2 class="mb">Gaps to settle</h2>' + trTable(gaps, 'trGaps') : '') +
       (can('transfers') ? '<div class="row wrap mb"><button class="btn pri" data-a="newTransfer">' + ic('plus') + 'Send stock to a branch</button></div>' : '') +
       trTable(list, 'trList');
   },
@@ -1213,7 +1221,7 @@ A.newTransfer = () => {
   const draw = (q) => {
     const prods = K.raw.products.filter((p) => availAt(p.id, st.from) > 0 && (!q || p.name.toLowerCase().includes(q.toLowerCase()))).sort((a, b) => a.name.localeCompare(b.name)).slice(0, 60);
     setSheetBody(sh, '<div class="grid2 mb">' + field('From', sel('from', fromOpts.map((l) => [l.id, l.name]), st.from, 'id="trFrom"')) + field('To', sel('to', L.filter((l) => l.id !== st.from).map((l) => [l.id, l.name]), st.to, 'id="trTo"')) + field('Reason', sel('reason', KC.TRANSFER_REASONS, st.reason || KC.TRANSFER_REASONS[0], 'id="trReason"')) + field('Carried by (driver / staff)', inp('carrier', st.carrier || '', 'id="trCarrier"')) + '</div>' +
-      (st.lines.length ? '<div class="card pad mb"><h3 class="mb">Sending</h3>' + st.lines.map((l, i) => '<div class="row between cl"><span>' + esc((byId('products', l.productId) || {}).name) + ' <span class="tiny faint">of ' + availAt(l.productId, st.from) + '</span></span><div class="row gap6"><input class="inp" style="width:80px" inputmode="numeric" value="' + l.qty + '" data-trq="' + i + '"><button class="icon-btn" data-trrm="' + i + '">' + ic('trash', 'sm') + '</button></div></div>').join('') + '</div>' : '') +
+      (st.lines.length ? '<div class="card pad mb"><h3 class="mb">Sending</h3>' + st.lines.map((l, i) => '<div class="row between cl"><span>' + esc((byId('products', l.productId) || {}).name) + ' <span class="tiny faint">' + availAt(l.productId, st.from) + ' here · ' + Math.max(0, availAt(l.productId, st.from) - l.qty) + ' left after</span></span><div class="row gap6"><input class="inp" style="width:80px" inputmode="numeric" value="' + l.qty + '" data-trq="' + i + '"><button class="icon-btn" data-trrm="' + i + '">' + ic('trash', 'sm') + '</button></div></div>').join('') + '</div>' : '') +
       '<div class="search mb">' + ic('search') + '<input class="inp" id="trQ" placeholder="Search item at ' + esc(locName(st.from)) + '" value="' + esc(q || '') + '"></div><div class="card list">' + (prods.map((p) => '<div class="li" data-tradd="' + p.id + '">' + thumb(p, 36, 9) + '<div class="grow t">' + esc(p.name) + '</div><span class="small muted">' + availAt(p.id, st.from) + ' here</span>' + ic('plus', 'sm') + '</div>').join('') || '<div class="empty small">No stock at this branch.</div>') + '</div>');
     $('#trFrom', sh).onchange = (e) => { st.from = e.target.value; st.lines = []; if (st.to === st.from) st.to = (L.find((l) => l.id !== st.from) || {}).id; draw(); };
     $('#trTo', sh).onchange = (e) => { st.to = e.target.value; };
@@ -1221,7 +1229,9 @@ A.newTransfer = () => {
     $('#trCarrier', sh).oninput = (e) => { st.carrier = e.target.value; };
     $('#trQ', sh).oninput = (e) => { clearTimeout(sh._t); sh._t = setTimeout(() => { draw(e.target.value); const i = $('#trQ', sh); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250); };
     $$('[data-tradd]', sh).forEach((el) => (el.onclick = () => { const pid = el.dataset.tradd; const ex = st.lines.find((l) => l.productId === pid); if (ex) ex.qty = Math.min(ex.qty + 1, availAt(pid, st.from)); else st.lines.push({ productId: pid, qty: 1 }); draw($('#trQ', sh).value); }));
-    $$('[data-trq]', sh).forEach((el) => (el.oninput = () => { const l = st.lines[+el.dataset.trq]; l.qty = Math.max(0, Math.min(Math.floor(num(el.value)), availAt(l.productId, st.from))); }));
+    $$('[data-trq]', sh).forEach((el) => (el.oninput = () => { const l = st.lines[+el.dataset.trq]; const have = availAt(l.productId, st.from); l.qty = Math.max(0, Math.min(Math.floor(num(el.value)), have));
+      const lab = el.closest('.cl') && el.closest('.cl').querySelector('.tiny.faint'); if (lab) lab.textContent = tr(have + ' here · ' + Math.max(0, have - l.qty) + ' left after');
+      el.classList.toggle('bad', num(el.value) > have); }));
     $$('[data-trrm]', sh).forEach((el) => (el.onclick = () => { st.lines.splice(+el.dataset.trrm, 1); draw($('#trQ', sh).value); }));
   };
   draw();
@@ -1231,12 +1241,13 @@ A.newTransfer = () => {
     if (!lines.length) return toast('Add items to send', true);
     e.target.disabled = true;
     const d = new Date();
-    if (await save('transfers', { id: uid('t_'), no: 'T' + String(d.getFullYear()).slice(2) + pad2(d.getMonth() + 1) + pad2(d.getDate()) + '-' + Math.random().toString(36).slice(2, 5).toUpperCase(), date: todayStr(), from: st.from, to: st.to, reason: st.reason || KC.TRANSFER_REASONS[0], carrier: st.carrier || '', lines, status: 'in_transit', by: K.me.name || '', byId: K.me.id || '', sentAt: d.toISOString() })) { closeSheet(); scheduleRender(); toast('Sent — ' + locName(st.to) + ' must receive it'); }
+    if (await save('transfers', { id: uid('t_'), no: 'T' + String(d.getFullYear()).slice(2) + pad2(d.getMonth() + 1) + pad2(d.getDate()) + '-' + Math.random().toString(36).slice(2, 5).toUpperCase(), date: todayStr(), from: st.from, to: st.to, reason: st.reason || KC.TRANSFER_REASONS[0], carrier: st.carrier || '', lines, status: 'in_transit', gaps: trGapsOn(), by: K.me.name || '', byId: K.me.id || '', sentAt: d.toISOString() })) { closeSheet(); scheduleRender(); toast(tr('Sent') + ' · ' + locName(st.to) + ' ' + tr('counts it on arrival')); }
     e.target.disabled = false;
   };
 };
 A.openTransfer = (el) => {
-  const t = byId('transfers', el.dataset.id);
+  const t = byId('transfers', el.dataset.id); if (!t) return;
+  if (t.gaps) return trOpenGaps(t);
   const canReceive = t.status === 'in_transit' && (can('transfers') || K.loc === t.to);
   const sh = openSheet({ title: (t.no ? t.no + ' · ' : '') + locName(t.from) + ' → ' + locName(t.to), body: '<div class="row between mb"><div class="tiny muted">' + fmtDate(t.date) + ' · sent by ' + esc(t.by || '—') + (t.carrier ? ' · carried by ' + esc(t.carrier) : '') + ' · ' + esc(t.reason || '') + (t.receivedBy ? '<br>Received by ' + esc(t.receivedBy) + ' ' + fmtDT(t.receivedAt) : '') + '</div>' + trBadge(t) + '</div>' +
     (canReceive ? '<div class="alert info mb">Count what actually arrived. Anything missing is recorded as a loss at ' + esc(locName(t.to)) + '.</div>' : '') +
@@ -1257,6 +1268,77 @@ A.openTransfer = (el) => {
     e.target.disabled = false;
   };
 };
+
+/* ---------- a transfer with open gaps: count on arrival, then settle any difference ---------- */
+function trOpenGaps(t) {
+  const P = (l) => byId('products', l.productId) || { name: l.name || '?' };
+  const way = t.status === 'in_transit'; const canReceive = way && (can('transfers') || K.loc === t.to); const mgr = trManager();
+  const was = (now, orig) => (now !== orig ? '<s class="faint">' + fmtQ(orig) + '</s> ' : '') + '<b>' + fmtQ(now) + '</b>';
+  const rows = (t.lines || []).map((l, i) => { const L = KC.trLine(l);
+    if (way) return '<tr><td>' + esc(P(l).name) + '</td><td class="r"><b>' + fmtQ(L.sent) + '</b></td><td class="r">' + (canReceive ? '<input class="inp r tr-cnt" data-rq="' + i + '" inputmode="decimal" placeholder="0" aria-label="Counted">' : '—') + '</td><td></td></tr>';
+    return '<tr><td>' + esc(P(l).name) + (l.cause && L.gap ? '<div class="tiny muted">' + esc(l.cause) + '</div>' : '') + '</td><td class="r">' + was(L.sent, num(l.qty)) + '</td><td class="r">' + was(L.got, num(l.receivedQty)) + '</td><td class="r nowrap">' + trLineBadge(l) +
+      (mgr && (L.open || L.state === 'fixed' || L.state === 'settled') ? ' <button type="button" class="btn sm' + (L.open ? ' pri' : '') + '" data-trfix="' + i + '">' + (L.open ? 'Settle' : 'Change') + '</button>' : '') + '</td></tr>'; }).join('');
+  const st = KC.trState(t);
+  const sh = openSheet({ title: (t.no ? t.no + ' · ' : '') + locName(t.from) + ' → ' + locName(t.to), wide: true,
+    body: '<div class="row between mb"><div class="tiny muted">' + tr('Sent') + ' ' + fmtDate(t.date) + ' · ' + esc(t.by || '—') + (t.carrier ? ' · ' + tr('carried by') + ' ' + esc(t.carrier) : '') + (t.receivedBy ? '<br>' + tr('Counted by') + ' ' + esc(t.receivedBy) + ' · ' + fmtDT(t.receivedAt) : '') + '</div>' + trBadge(t) + '</div>' +
+      (canReceive ? '<div class="row between mb gap6"><span class="small muted">' + tr('Count what arrived and type it. Only that enters') + ' ' + esc(locName(t.to)) + '.</span><button type="button" class="btn sm" id="trAll">All arrived</button></div>' : '') +
+      (st === 'gap' && !mgr ? '<p class="small muted mb">A manager settles the difference.</p>' : '') +
+      '<div class="tw"><table class="t tr-tbl"><thead><tr><th>Item</th><th class="r">Sent</th><th class="r">' + (way ? 'Counted' : 'Received') + '</th><th class="r"></th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+      ((t.fixLog || []).length ? '<details class="mt"><summary class="small muted">Changes (' + t.fixLog.length + ')</summary><ul class="tiny muted tr-log">' + t.fixLog.slice().reverse().map((g) => '<li>' + fmtDT(g.at) + ' · ' + esc(g.by || '') + ' · ' + esc(P(t.lines[g.line] || {}).name) + ': ' + ({ sentFix: 'sent', recvFix: 'received', cause: 'cause', settled: 'closed' })[g.field] + ' ' + esc(String(g.from ?? '—')) + ' → ' + esc(String(g.to ?? '—')) + '</li>').join('') + '</ul></details>' : ''),
+    foot: '<button class="btn" id="trSlip">' + ic('dl', 'sm') + 'Slip</button>' + (way && can('transfers') ? '<button class="btn danger" id="trCancel">Cancel</button>' : '') + (canReceive ? '<button class="btn pri grow" id="trRecv">' + ic('check') + 'Receive at ' + esc(locName(t.to)) + '</button>' : '<button class="btn grow" data-a="sheetClose">Close</button>') });
+  $('#trSlip', sh).onclick = () => trSlip(byId('transfers', t.id));
+  if ($('#trAll', sh)) $('#trAll', sh).onclick = () => $$('[data-rq]', sh).forEach((x) => (x.value = KC.trLine(t.lines[+x.dataset.rq]).sent));
+  if ($('#trCancel', sh)) $('#trCancel', sh).onclick = async () => { if (await confirmBox('Cancel this transfer? The stock goes back to ' + locName(t.from) + '.', 'Cancel transfer', true)) { await save('transfers', Object.assign({}, byId('transfers', t.id), { status: 'cancelled' })); closeSheet(); scheduleRender(); } };
+  if ($('#trRecv', sh)) $('#trRecv', sh).onclick = async (e) => {
+    const ins = $$('[data-rq]', sh); const empty = ins.find((x) => x.value.trim() === '');
+    if (empty) { empty.focus(); return toast('Type what you counted for every item (0 if nothing came)', true); }
+    const cur = JSON.parse(JSON.stringify(byId('transfers', t.id))); ins.forEach((x) => (cur.lines[+x.dataset.rq].receivedQty = Math.max(0, num(x.value))));
+    const open = cur.lines.filter((l) => KC.trLine(l).open).length;
+    if (open && !(await confirmBox(open + ' item' + (open === 1 ? '' : 's') + ' ' + tr('do not match what was sent.') + ' ' + locName(t.to) + ' ' + tr('gets what you counted, and the difference stays open for a manager to settle.'), 'Receive'))) return;
+    e.target.disabled = true; cur.status = 'received';
+    if (await save('transfers', cur)) { closeSheet(); scheduleRender(); toast(open ? 'Received · ' + open + ' gap' + (open === 1 ? '' : 's') + ' to settle' : 'Received · everything matches'); }
+    e.target.disabled = false;
+  };
+  $$('[data-trfix]', sh).forEach((b) => (b.onclick = () => trSettle(t.id, +b.dataset.trfix)));
+}
+/** settle one line: correct the quantity sent, correct the quantity received, or close the gap with a cause */
+function trSettle(tid, i) {
+  const t = byId('transfers', tid); const l = t.lines[i]; const L = KC.trLine(l); const p = byId('products', l.productId) || { name: '?' };
+  const mode0 = l.settled ? 'close' : l.recvFix !== undefined ? 'recv' : l.sentFix !== undefined ? 'sent' : 'close';
+  const opt = (k, title, inner) => '<label class="tr-opt"><input type="radio" name="how" value="' + k + '"' + (k === mode0 ? ' checked' : '') + '><span class="grow"><b>' + title + '</b>' + inner + '</span></label>';
+  const sh = openSheet({ title: 'Settle · ' + p.name,
+    body: '<p class="small mb">Sent <b>' + fmtQ(num(l.qty)) + '</b> · counted <b>' + fmtQ(num(l.receivedQty)) + '</b>' + (num(l.receivedQty) !== num(l.qty) ? ' · <b>' + (num(l.receivedQty) < num(l.qty) ? 'short ' : 'extra ') + fmtQ(Math.abs(num(l.receivedQty) - num(l.qty))) + '</b>' : '') + '</p>' +
+      opt('sent', 'The quantity sent was wrong', '<small>' + esc(locName(t.from)) + ' ' + tr('really sent') + '</small>' + inp('sentFix', l.sentFix ?? num(l.receivedQty), 'inputmode="decimal"')) +
+      opt('recv', 'The count was wrong, or goods were found', '<small>' + esc(locName(t.to)) + ' ' + tr('really received') + '</small>' + inp('recvFix', l.recvFix ?? num(l.qty), 'inputmode="decimal"')) +
+      opt('close', L.gap > 0 || (L.gap === 0 && num(l.receivedQty) > num(l.qty)) ? 'Really extra, close it' : 'Really missing, close it', '<small>Cause</small>' + sel('cause', [['', 'Choose…']].concat(KC.GAP_CAUSES.map((c) => [c, c])), l.cause || '')) +
+      '<p class="tiny muted mt">The first figures stay on the transfer, with your name and the time.</p>',
+    foot: '<button class="btn grow" data-a="sheetClose">Cancel</button><button class="btn pri grow" id="trFixGo">Save</button>' });
+  $('#trFixGo', sh).onclick = async (e) => {
+    const v = formVals(sh); const how = v.how; const cur = JSON.parse(JSON.stringify(byId('transfers', tid))); const o = cur.lines[i];
+    delete o.sentFix; delete o.recvFix; delete o.cause; o.settled = false;
+    if (how === 'sent') { if (v.sentFix === '' || num(v.sentFix) < 0) return toast('Type the quantity really sent', true); if (num(v.sentFix) !== num(o.qty)) o.sentFix = num(v.sentFix); }
+    else if (how === 'recv') { if (v.recvFix === '' || num(v.recvFix) < 0) return toast('Type the quantity really received', true); if (num(v.recvFix) !== num(o.receivedQty)) o.recvFix = num(v.recvFix); }
+    else { if (!v.cause) return toast('Choose the cause', true); o.cause = v.cause; o.settled = true; }
+    // the stock taken from the sender follows the quantity sent
+    const need = KC.trLine(o).sent; const have = (o.alloc || []).reduce((a, x) => a + num(x.qty), 0);
+    if (need < have) { let cut = have - need; o.alloc = o.alloc.slice().reverse().map((a) => { const c = Math.min(cut, num(a.qty)); cut -= c; return { lotId: a.lotId, qty: num(a.qty) - c }; }).reverse().filter((a) => a.qty > 0); }
+    else if (need > have) { const more = KC.allocate(K.C, K.raw.lots, o.productId, need - have, {}, null, cur.from); if (!more) return toast('Not enough ' + p.name + ' at ' + locName(cur.from) + ' for this correction', true); o.alloc = o.alloc || []; more.forEach((m) => { const ex = o.alloc.find((a) => a.lotId === m.lotId); if (ex) ex.qty = num(ex.qty) + num(m.qty); else o.alloc.push({ lotId: m.lotId, qty: num(m.qty) }); }); }
+    e.target.disabled = true;
+    if (await save('transfers', cur)) { closeSheet(); closeSheet(); trOpenGaps(byId('transfers', tid)); scheduleRender(); toast(KC.trLine(o).open ? 'Saved · still open' : 'Gap closed'); }
+    e.target.disabled = false;
+  };
+}
+/** the delivery slip: travels with the goods; the receiver writes the count and signs */
+function trSlip(t) {
+  const P = (l) => byId('products', l.productId) || { name: l.name || '?' }; const B = S();
+  const rows = (t.lines || []).map((l) => { const L = KC.trLine(l); return '<tr><td>' + esc(P(l).name) + '</td><td class="r">' + fmtQ(L.sent) + '</td><td class="r">' + (L.got === null ? '' : fmtQ(L.got)) + '</td><td class="r">' + (L.gap ? (L.gap > 0 ? '+' : '') + fmtQ(L.gap) : '') + '</td></tr>'; }).join('');
+  const html = '<!doctype html><html><head><meta charset="utf-8"><title>' + esc(t.no || 'Transfer') + '</title><style>body{font:13px/1.4 system-ui,sans-serif;margin:24px;color:#111}h1{font-size:18px;margin:0 0 4px}.m{color:#555;margin:0 0 14px}table{width:100%;border-collapse:collapse;margin-top:8px}th,td{border:1px solid #ccc;padding:6px 8px;text-align:left}th{background:#f4f4f4}.r{text-align:right}.sig{display:flex;gap:24px;margin-top:40px}.sig div{flex:1;border-top:1px solid #999;padding-top:6px;color:#555}</style></head><body>' +
+    '<h1>' + esc(B.businessName || '') + ' · ' + tr('Delivery slip') + ' ' + esc(t.no || '') + '</h1><p class="m">' + esc(locName(t.from)) + ' → ' + esc(locName(t.to)) + ' · ' + tr('sent') + ' ' + fmtDate(t.date) + (t.by ? ' · ' + esc(t.by) : '') + (t.carrier ? ' · ' + tr('carried by') + ' ' + esc(t.carrier) : '') + '</p>' +
+    '<table><thead><tr><th>' + tr('Item') + '</th><th class="r">' + tr('Sent') + '</th><th class="r">' + tr('Received') + '</th><th class="r">' + tr('Difference') + '</th></tr></thead><tbody>' + rows + '</tbody></table>' +
+    '<div class="sig"><div>' + tr('Sender: name, date, signature') + '</div><div>' + tr('Receiver: name, date, signature') + '</div></div></body></html>';
+  const f = document.createElement('iframe'); f.style.cssText = 'position:fixed;width:0;height:0;border:0;right:0;bottom:0'; document.body.appendChild(f);
+  f.contentDocument.open(); f.contentDocument.write(html); f.contentDocument.close(); setTimeout(() => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { } setTimeout(() => f.remove(), 2000); }, 250);
+}
 
 /* ---------- tables: containers, transfers ---------- */
 function shipTable(ships, tid) {
@@ -1290,8 +1372,8 @@ function shipTable(ships, tid) {
   });
 }
 function trTable(list, id) {
-  const units = (t) => (t.lines || []).reduce((a, l) => a + num(l.qty), 0);
-  const got = (t) => t.status === 'received' ? (t.lines || []).reduce((a, l) => a + num(l.receivedQty ?? l.qty), 0) : '';
+  const units = (t) => (t.lines || []).reduce((a, l) => a + (t.gaps ? KC.trLine(l).sent : num(l.qty)), 0);
+  const got = (t) => t.status === 'received' ? (t.lines || []).reduce((a, l) => a + (t.gaps ? KC.trLine(l).got || 0 : num(l.receivedQty ?? l.qty)), 0) : '';
   return dataTable({
     id, rows: list, noun: 'transfer', empty: 'No transfers yet.',
     rowAttr: (t) => ' data-a="openTransfer" data-id="' + t.id + '"', rowClass: (t) => t.status === 'cancelled' ? 'cx' : '',
@@ -1302,7 +1384,7 @@ function trTable(list, id) {
       { k: 'items', label: 'Items', wrap: true, v: (t) => (t.lines || []).map((l) => ((byId('products', l.productId) || {}).name || l.name || '?') + ' ×' + l.qty).join(', ') },
       { k: 'units', label: 'Units', core: true, num: true, v: units, total: (rows) => fmt(dtSum(rows, units)) },
       { k: 'got', label: 'Received', num: true, v: got },
-      { k: 'short', label: 'Short', num: true, v: (t) => got(t) === '' ? '' : (units(t) - got(t)) || '', html: (t) => got(t) !== '' && units(t) - got(t) > 0 ? '<span class="badge bad">' + (units(t) - got(t)) + ' missing</span>' : dtNil },
+      { k: 'short', label: 'Gap', num: true, v: (t) => got(t) === '' ? '' : (got(t) - units(t)) || '', html: (t) => got(t) !== '' && got(t) !== units(t) ? '<span class="badge ' + (got(t) < units(t) ? 'bad' : 'warn') + '">' + (got(t) > units(t) ? '+' : '') + fmtQ(got(t) - units(t)) + '</span>' : dtNil },
       { k: 'reason', label: 'Reason', core: true, v: (t) => t.reason || '' },
       { k: 'status', label: 'Status', core: true, v: (t) => t.status || '', html: (t) => trBadge(t) },
       { k: 'by', label: 'Sent by', core: true, v: (t) => t.by || '', cls: 'mut' },
