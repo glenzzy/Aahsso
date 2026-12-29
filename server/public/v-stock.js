@@ -45,8 +45,8 @@ function stockRows(list) {
   const X = (p) => K.C.prodX[p.id]; const multi = allLocs().length > 1; const cost = seeCost();
   const low = num(S().lowStock) || 3; const w = num(S().expiryWarnDays) || 60;
   const here = (p) => multi ? (X(p).byLoc[K.loc] || 0) : X(p).available;
-  // one status per item: the most important thing to know
-  const status = (p) => { const x = X(p); const a = here(p); if (x.oversold > 0) return ['Oversold', 'bad']; if (a <= 0) return ['Sold out', '']; if (x.nextExpiry && daysUntil(x.nextExpiry) <= w) return ['Expiring', 'warn']; if (a <= low) return ['Low', 'warn']; return ['In stock', 'ok']; };
+  // one status per item: the most important thing to know. Nothing here but units coming is not sold out (same as the Sold out tab).
+  const status = (p) => { const x = X(p); const a = here(p); if (x.oversold > 0) return ['Oversold', 'bad']; if (a <= 0) return x.transit > 0 ? ['On the way', 'info'] : x.us > 0 ? ['Waiting to ship', 'acc'] : ['Sold out', '']; if (x.nextExpiry && daysUntil(x.nextExpiry) <= w) return ['Expiring', 'warn']; if (a <= low) return ['Low', 'warn']; return ['In stock', 'ok']; };
   return dataTable({
     id: 'stockList', rows: list, noun: 'item', limit: 400,
     empty: '<div class="big">📦</div>Nothing here.' + (can('purchases') && !K.raw.products.length ? '<div class="mt"><a class="btn pri" href="#buy">Record your first purchase</a></div>' : ''),
@@ -685,7 +685,14 @@ function pmBar(sh, g) {
     const o = by.get(k) || { lab: k === 'wait' ? 'Waiting to ship' : k === 'stock' ? 'In stock' : (w.s.name || 'Shipment') + ' · ' + KC.SHIP_STATUSES[w.i][1], cls: k === 'wait' ? 'acc' : k === 'stock' ? 'ok' : 'info', u: 0 };
     o.u += num(l.qty); by.set(k, o); });
   return '<div class="card pad mb pm-bar"><div class="pm-where"><span class="tiny muted">Where the units are</span>' + [...by.values()].map((o) => '<span class="badge ' + o.cls + '">' + esc(o.lab) + ' · ' + fmt(o.u) + '</span>').join('') + '</div>' +
-    '<div class="pm-act"><span class="hint grow" id="pmN">' + pmSelTxt(sh) + '</span><button class="btn sm" data-a="pmMoveSel" id="pmSel"' + (sh._sel.size ? '' : ' disabled') + '>Move selected</button><button class="btn sm pri" data-a="pmMoveAll">' + ic('chev', 'sm') + 'Move all ' + sh._mv.length + ' line' + (sh._mv.length === 1 ? '' : 's') + '</button></div></div>';
+    pmAct(sh) + '</div>';
+}
+// With lines ticked, "Move N selected" becomes the main button and "Move all" steps back.
+function pmAct(sh) {
+  const n = sh._sel.size, m = sh._mv.length, all = 'Move all ' + m + ' line' + (m === 1 ? '' : 's');
+  return '<div class="pm-act' + (n ? ' pm-on' : '') + '" id="pmAct"><span class="hint grow" id="pmN">' + pmSelTxt(sh) + '</span>' + (n
+    ? '<button class="btn sm ghost" data-a="pmMoveAll">' + all + '</button><button class="btn pri" data-a="pmMoveSel" id="pmSel">' + ic('chev', 'sm') + 'Move ' + n + ' selected</button>'
+    : '<button class="btn sm" data-a="pmMoveSel" id="pmSel" disabled>Move selected</button><button class="btn sm pri" data-a="pmMoveAll">' + ic('chev', 'sm') + all + '</button>') + '</div>';
 }
 function pmWire(sh) {
   sh.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('.pm-tk')) e.stopPropagation(); }); // ticking a line does not open it
@@ -694,12 +701,15 @@ function pmWire(sh) {
     if (t.id === 'pmAll') $$('[data-pm]', sh).forEach((c) => { c.checked = t.checked; if (t.checked) sh._sel.add(c.dataset.pm); else sh._sel.delete(c.dataset.pm); });
     else if (t.dataset && t.dataset.pm) { if (t.checked) sh._sel.add(t.dataset.pm); else sh._sel.delete(t.dataset.pm); const a = $('#pmAll', sh); if (a) a.checked = sh._mv.every((id) => sh._sel.has(id)); }
     else return;
-    const n = $('#pmN', sh); if (n) n.textContent = pmSelTxt(sh); const b = $('#pmSel', sh); if (b) b.disabled = !sh._sel.size;
+    const a = $('#pmAct', sh); if (a) a.outerHTML = pmAct(sh);
   });
 }
 A.pmMove1 = (el) => pmMove([el.dataset.id], true, el.closest('.scrim'));
 A.pmMoveSel = (el) => { const sh = el.closest('.scrim'); if (!sh._sel || !sh._sel.size) return toast('Tick the lines to move', true); pmMove([...sh._sel], false, sh); };
-A.pmMoveAll = (el) => { const sh = el.closest('.scrim'); if (sh._mv) pmMove(sh._mv.slice(), false, sh); };
+A.pmMoveAll = async (el) => { const sh = el.closest('.scrim'); if (!sh._mv) return;
+  const n = sh._sel ? sh._sel.size : 0;
+  if (n && n < sh._mv.length && !(await confirmBox('You ticked ' + n + ' of ' + sh._mv.length + ' lines. Move all ' + sh._mv.length + ' lines anyway?', 'Move all'))) return;
+  pmMove(sh._mv.slice(), false, sh); };
 /** `qty` units of a line get `patch` (a new shipment, stock…); the rest stays as it is, as its own line of the same purchase */
 async function splitLot(lot, qty, patch) {
   qty = Math.floor(qty); const total = num(lot.qty); if (qty <= 0) return true;

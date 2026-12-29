@@ -9453,4 +9453,7 @@ i18nStart({"% / year":"% / an",
 "Not collected":"Pas récupéré",
 "Partly collected":"Récupéré en partie",
 "All receipts":"Tous les reçus",
+"You ticked {0} of {1} lines. Move all {1} lines anyway?":"Vous avez coché {0} lignes sur {1}. Déplacer quand même les {1} lignes ?",
+"Move {0} selected":"Déplacer les {0} cochées",
+"Move all":"Tout déplacer",
 });

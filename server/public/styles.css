@@ -4026,3 +4026,7 @@ table.dt-grp tr.dt-gl td.w{min-width:170px}
   table.dt-grp .dt-gh{display:block}
   table.dt-grp .dt-gh span{display:block;margin-top:2px}
 }
+/* move bar: once lines are ticked, "Move N selected" is the main action */
+.pm-act.pm-on{background:color-mix(in srgb,var(--brand) 9%,transparent);border:1px solid color-mix(in srgb,var(--brand) 35%,transparent);border-radius:10px;padding:6px 8px}
+.pm-act.pm-on #pmN{font-weight:600;color:inherit}
+.pm-act.pm-on .btn.ghost{text-decoration:underline;opacity:.75}
