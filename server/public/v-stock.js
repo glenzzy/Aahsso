@@ -411,35 +411,61 @@ function buyList(groups) { const b = buyBy(); return b === 'rcpt' ? receiptTable
 const rcptKey = (l) => /Added up from \d+ lines on \d+ receipts/.test(l.notes || '') ? '~multi' : String(l.poNumber || '').trim() ? '#' + String(l.poNumber).trim().toLowerCase() : [String(l.vendor || '').toLowerCase().trim(), l.purchaseDate || ''].join('|'); // a receipt no.: one receipt, whatever its suppliers and dates
 const lotSum = (ls) => ({ sub: ls.reduce((a, l) => a + num(l.unitCost) * num(l.qty), 0), tax: ls.reduce((a, l) => a + num(l.unitTax) * num(l.qty), 0), units: ls.reduce((a, l) => a + num(l.qty), 0) });
 const itemsTxt = (lots) => { const m = new Map(); lots.forEach((l) => { const n = (byId('products', l.productId) || {}).name || '?'; m.set(n, (m.get(n) || 0) + num(l.qty)); }); return [...m].map(([n, q]) => n + ' ×' + q).join(', '); };
-function receiptTable(groups) {
+/* the Receipts and Purchases lists: every item line on its own row, under a header row for its receipt / purchase.
+ * The header carries the receipt's (purchase's) own facts and its totals, in the same columns as the lines. */
+// a receipt's suppliers by name (the header has the room): "Costco, Walmart, Mama Ngono", more than 4 → "… +2"
+const supList = (ls) => { const m = new Map(); ls.forEach((l) => { const v = String(l.vendor || '').trim(); if (v && !m.has(v.toLowerCase())) m.set(v.toLowerCase(), v); }); const n = [...m.values()]; return n.length > 4 ? n.slice(0, 4).join(', ') + ' +' + (n.length - 4) : n.join(', '); };
+function buyLineRows(groups, byRcpt) {
   const rows = [];
   groups.forEach((g) => {
-    const m = new Map(); g.lots.forEach((l) => { const k = rcptKey(l); if (!m.has(k)) m.set(k, []); m.get(k).push(l); });
-    const n = m.size; let i = 0;
-    for (const [rk, ls] of m) { i++; const t = lotSum(ls); const multi = rk === '~multi'; rows.push(Object.assign({ g, rk, lots: ls, date: multi ? g.date : ls.map((l) => l.purchaseDate || '').sort().pop() || g.date, vendor: multi ? 'Several receipts (items added up)' : supNames(ls) || g.vendor, po: ls[0].poNumber || '', part: n > 1 ? i + ' of ' + n : '', total: t.sub + t.tax, totalX: ls.reduce((a, l) => a + K.C.lotX[l.id].paidX * num(l.qty), 0) }, t)); }
+    const m = new Map(); g.lots.forEach((l) => { const k = byRcpt ? rcptKey(l) : ''; if (!m.has(k)) m.set(k, []); m.get(k).push(l); });
+    let i = 0; const n = m.size;
+    for (const [rk, ls] of m) { i++; const gk = g.key + '§' + rk; const part = byRcpt && n > 1 ? i + ' of ' + n : '';
+      ls.forEach((l) => rows.push({ l, p: byId('products', l.productId) || { name: '?' }, g, rk, gk, part, x: K.C.lotX[l.id] || {} })); }
   });
-  rows.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-  const oneCur = new Set(rows.map((r) => r.g.cur)).size === 1 ? (rows[0] || {}).g && rows[0].g.cur : null;
-  const curTotal = (f) => (rs) => oneCur ? money(dtSum(rs, f), oneCur) : '';
+  return rows;
+}
+const lotsOfRows = (rs) => rs.map((r) => r.l);
+function buyLineCols(oneCur, extra) {
   const st = isStore();
+  const each = (r) => num(r.l.unitCost) * Math.max(1, num(r.l.pack) || 1);
+  const sub = (r) => num(r.l.unitCost) * num(r.l.qty), tax = (r) => num(r.l.unitTax) * num(r.l.qty);
+  const gsum = (f) => (rs) => rs.reduce((a, r) => a + f(r), 0);
+  const gm = (f) => (rs) => money(gsum(f)(rs), rs[0].g.cur);
+  const curTotal = (f) => (rs) => oneCur ? money(dtSum(rs, f), oneCur) : '';
+  return [
+    { k: 'photo', label: 'Photo', core: true, cls: 'thumbc', v: () => '', html: (r) => photoBtn(r.p, 34, 8) },
+    { k: 'item', label: 'Item', core: true, wrap: true, v: (r) => r.p.name, html: (r) => '<b>' + esc(r.p.name) + '</b>' + ([r.p.category, r.l.condition && r.l.condition !== 'New' ? r.l.condition : ''].filter(Boolean).length ? '<span class="dt-sub">' + esc([r.p.category, r.l.condition && r.l.condition !== 'New' ? r.l.condition : ''].filter(Boolean).join(' · ')) + '</span>' : '') },
+    { k: 'sup', label: st ? 'Supplier' : 'Seller', core: true, v: (r) => r.l.vendor || '', cls: 'mut' },
+    { k: 'date', label: 'Date', core: true, v: (r) => r.l.purchaseDate || '', html: (r) => dtDate(r.l.purchaseDate) },
+    { k: 'po', label: 'Receipt no.', v: (r) => r.l.poNumber || '', cls: 'mut' },
+    st ? null : { k: 'from', label: 'Bought from', v: (r) => r.l.sourceType || '', cls: 'mut' },
+    { k: 'qty', label: 'Qty', core: true, num: true, v: (r) => num(r.l.qty), g: (rs) => '<b>' + fmt(gsum((r) => num(r.l.qty))(rs)) + '</b>', total: (rs) => fmt(dtSum(rs, (r) => num(r.l.qty))) },
+    st ? null : { k: 'wt', label: 'Weight', num: true, v: (r) => num(r.l.weightKg) ? Math.round(num(r.l.weightKg) * num(r.l.qty) * 100) / 100 : '', html: (r) => num(r.l.weightKg) ? fmtKg(num(r.l.weightKg) * num(r.l.qty)) : dtNil, g: (rs) => { const w = gsum((r) => num(r.l.weightKg) * num(r.l.qty))(rs); return w ? fmtKg(w) : ''; } },
+    { k: 'each', label: 'Price each', core: true, money: true, v: (r) => num(r.l.unitCost), html: (r) => money(num(r.l.unitCost), r.l.currency || r.g.cur), g: () => '' },
+    { k: 'subt', label: 'Before tax', money: true, v: sub, html: (r) => money(sub(r), r.g.cur), g: gm(sub), total: curTotal(sub) },
+    { k: 'tax', label: 'Tax', core: true, money: true, v: (r) => tax(r) || '', html: (r) => tax(r) ? money(tax(r), r.g.cur) : dtNil, g: (rs) => gsum(tax)(rs) ? gm(tax)(rs) : '', total: curTotal(tax) },
+    { k: 'total', label: 'Total', core: true, money: true, cls: 'b', v: (r) => sub(r) + tax(r), html: (r) => money(sub(r) + tax(r), r.g.cur), g: (rs) => '<b>' + gm((r) => sub(r) + tax(r))(rs) + '</b>', total: curTotal((r) => sub(r) + tax(r)) },
+    st ? null : { k: 'totalx', label: 'Total (' + baseCode() + ')', money: true, v: (r) => Math.round(num(r.x.paidX) * num(r.l.qty)), g: (rs) => fmt(gsum((r) => num(r.x.paidX) * num(r.l.qty))(rs)), total: (rs) => fmt(dtSum(rs, (r) => num(r.x.paidX) * num(r.l.qty))) },
+  ].concat(extra || []).concat([
+    st ? null : { k: 'where', label: 'Where', core: true, v: (r) => whereTxt([r.l]), html: (r) => whereHtml([r.l]) + (r.l.shipmentId && r.x.stage === 'transit' ? '<span class="dt-sub">' + esc(shipName(r.l.shipmentId)) + '</span>' : ''), g: (rs) => whereOf(lotsOfRows(rs)).length > 1 ? whereHtml(lotsOfRows(rs)) : '' },
+    st ? null : { k: 'ship', label: 'Shipment', v: (r) => r.l.shipmentId ? shipName(r.l.shipmentId) : '', cls: 'mut' },
+  ]);
+}
+function receiptTable(groups) {
+  const rows = buyLineRows(groups, true);
+  const oneCur = new Set(groups.map((g) => g.cur)).size === 1 ? (groups[0] || {}).cur : null;
   return dataTable({
-    id: 'buyRcpt', rows, noun: 'receipt', limit: 400,
+    id: 'buyRcpt', rows, noun: 'line', limit: 600, footLabel: 'All receipts',
     empty: '<div class="big">🧾</div>No receipts here yet.',
     rowAttr: (r) => ' data-a="openPurchase" data-k="' + esc(r.g.key) + '" data-r="' + esc(r.rk) + '"',
-    cols: [
-      { k: 'date', label: 'Date', core: true, v: (r) => r.date, html: (r) => dtDate(r.date) },
-      { k: 'vendor', label: st ? 'Supplier' : 'Seller', core: true, v: (r) => r.vendor || 'Seller not given' },
-      { k: 'po', label: 'Receipt no.', v: (r) => r.po },
-      { k: 'purch', label: 'Purchase', core: true, v: (r) => (r.g.txnId || r.g.vendor || '') + (r.part ? ' · receipt ' + r.part : ''), cls: 'mut' },
-      { k: 'items', label: 'Items', core: true, wrap: true, v: (r) => itemsTxt(r.lots) },
-      { k: 'lines', label: 'Lines', num: true, v: (r) => r.lots.length, total: (rs) => fmt(dtSum(rs, (r) => r.lots.length)) },
-      { k: 'units', label: 'Units', core: true, num: true, v: (r) => r.units, total: (rs) => fmt(dtSum(rs, (r) => r.units)) },
-      { k: 'subt', label: 'Before tax', money: true, v: (r) => r.sub, html: (r) => money(r.sub, r.g.cur), total: curTotal((r) => r.sub) },
-      { k: 'tax', label: 'Tax', money: true, v: (r) => r.tax || '', html: (r) => r.tax ? money(r.tax, r.g.cur) : dtNil, total: curTotal((r) => r.tax) },
-      { k: 'total', label: 'Total', core: true, money: true, cls: 'b', v: (r) => r.total, html: (r) => money(r.total, r.g.cur), total: curTotal((r) => r.total) },
-      st ? null : { k: 'totalx', label: 'Total (' + baseCode() + ')', money: true, v: (r) => Math.round(r.totalX), total: (rs) => fmt(dtSum(rs, (r) => r.totalX)) },
-      st ? null : { k: 'where', label: 'Where', core: true, v: (r) => whereTxt(r.lots), html: (r) => whereHtml(r.lots) },
-    ],
+    group: {
+      key: (r) => r.gk, noun: 'receipt',
+      attr: (rs) => ' data-a="openPurchase" data-k="' + esc(rs[0].g.key) + '" data-r="' + esc(rs[0].rk) + '" title="' + esc(tr('Open this receipt')) + '"',
+      title: (rs) => { const ls = lotsOfRows(rs); const multi = rs[0].rk === '~multi'; const ds = ls.map((l) => l.purchaseDate || '').filter(Boolean).sort();
+        return '<div class="dt-gh"><b>' + esc(multi ? 'Several receipts (items added up)' : supList(ls) || rs[0].g.vendor || 'Seller not given') + '</b><span>' + [ds.length ? (ds[0] === ds[ds.length - 1] ? fmtDate(ds[0]) : fmtDate(ds[0]) + ' – ' + fmtDate(ds[ds.length - 1])) : fmtDate(rs[0].g.date), ls[0].poNumber ? tr('Receipt') + ' #' + esc(ls[0].poNumber) : '', esc(rs[0].g.txnId || '') + (rs[0].part ? ' · ' + tr('receipt') + ' ' + rs[0].part : ''), rs.length + ' ' + (rs.length === 1 ? tr('line') : tr('lines'))].filter(Boolean).join(' · ') + '</span></div>'; },
+    },
+    cols: buyLineCols(oneCur),
   });
 }
 /** every purchase line together, one row per item (all purchases as one): quantities added, average price */
@@ -475,42 +501,35 @@ function itemsTable(groups) {
   });
 }
 function purchaseTable(groups) {
-  const today = todayStr();
+  const today = todayStr(); const st = isStore();
   const pays = (g) => g.bill ? (g.bill.payments || []).filter((p) => num(p.amount) > 0) : [];
   const owed = (g) => g.bx && g.bill.status !== 'cancelled' && g.bx.balance > 0.005 ? g.bx.balance : 0;
-  const items = (g) => { const m = new Map(); g.lots.forEach((l) => { const n = (byId('products', l.productId) || {}).name || '?'; m.set(n, (m.get(n) || 0) + num(l.qty)); }); return [...m].map(([n, q]) => n + ' ×' + q).join(', '); };
   const oneCur = new Set(groups.map((g) => g.cur)).size === 1 ? (groups[0] || {}).cur : null; // totals in purchase currency only when all the same
-  const curTotal = (f) => (rows) => oneCur ? money(dtSum(rows, f), oneCur) : '';
-  const st = isStore(); // a store buys locally, in its own money: no source, currency, stage or shipment columns
+  const G = (rs) => rs[0].g; const firstOf = (rs, r) => rs.indexOf(r) === 0;
+  const uniq = (rows) => { const seen = new Set(); return rows.filter((r) => !seen.has(r.g.key) && seen.add(r.g.key)); }; // one per purchase (footer totals)
+  const curTotal = (f) => (rows) => oneCur ? money(dtSum(uniq(rows), (r) => f(r.g)), oneCur) : '';
+  // the purchase's own facts (payment, bill): on its header row only — the lines leave them empty
+  const pcol = (k, label, core, gf, o) => Object.assign({ k, label, core, v: (r) => { const x = gf(r.g); return typeof x === 'string' && /<[a-z]/i.test(x) ? '' : x; }, html: () => '', g: (rs) => { const x = gf(G(rs)); return x === '' || x == null ? '' : typeof x === 'number' ? money(x, G(rs).cur) : x; } }, o || {});
+  const rows = buyLineRows(groups, false);
   return dataTable({
-    id: 'buyList', rows: groups, noun: 'purchase', limit: 300,
+    id: 'buyList', rows, noun: 'line', limit: 600, footLabel: 'All purchases',
     empty: '<div class="big">🛒</div>No purchases here. Tap <b>New purchase</b> each time you buy stock, or import an Excel list inside it.',
-    rowAttr: (g) => ' data-a="openPurchase" data-k="' + esc(g.key) + '"',
-    cols: [
-      { k: 'date', label: 'Date', core: true, v: (g) => g.date, html: (g) => dtDate(g.date) },
-      { k: 'po', label: 'Receipt no.', v: (g) => g.po },
-      { k: 'txn', label: 'Transaction ID', v: (g) => g.txnId, cls: 'mut' },
-      { k: 'vendor', label: st ? 'Supplier' : 'Seller', core: true, v: (g) => g.vendor || g.source },
-      st ? null : { k: 'source', label: 'Bought from', v: (g) => g.source, cls: 'mut' },
-      { k: 'phone', label: st ? 'Supplier phone' : 'Seller phone', v: (g) => g.first.vendorPhone || '', cls: 'mut' },
-      { k: 'items', label: 'Items', core: true, wrap: true, v: items },
-      { k: 'lines', label: 'Lines', num: true, v: (g) => g.lots.length, total: (rows) => fmt(dtSum(rows, (g) => g.lots.length)) },
-      { k: 'units', label: 'Units', num: true, v: (g) => g.units, total: (rows) => fmt(dtSum(rows, (g) => g.units)) },
-      st ? null : { k: 'cur', label: 'Currency', v: (g) => g.cur, cls: 'mut' },
-      { k: 'subt', label: 'Before tax', money: true, v: (g) => g.sub, html: (g) => money(g.sub, g.cur), total: curTotal((g) => g.sub) },
-      { k: 'tax', label: 'Tax', money: true, v: (g) => g.tax || '', html: (g) => g.tax ? money(g.tax, g.cur) : dtNil, total: curTotal((g) => g.tax) },
-      { k: 'total', label: 'Total', core: true, money: true, cls: 'b', v: (g) => g.total, html: (g) => money(g.total, g.cur), total: curTotal((g) => g.total) },
-      st ? null : { k: 'totalx', label: 'Total (' + baseCode() + ')', money: true, v: (g) => Math.round(g.totalX), total: (rows) => fmt(dtSum(rows, (g) => g.totalX)) },
-      { k: 'mode', label: 'Payment mode', v: (g) => pays(g).length ? [...new Set(pays(g).map((p) => p.method || 'Cash'))].join(', ') : g.bill ? 'Not paid' : '', html: (g) => pays(g).length ? esc([...new Set(pays(g).map((p) => p.method || 'Cash'))].join(', ')) : g.bill ? '<span class="badge warn">Not paid</span>' : dtNil },
-      { k: 'ref', label: 'Payment txn ID', v: (g) => pays(g).map((p) => p.ref).filter(Boolean).join(', '), cls: 'mut' },
-      { k: 'paid', label: 'Paid', core: true, money: true, v: (g) => g.bx ? g.bx.paid : '', html: (g) => g.bx ? money(g.bx.paid, g.cur) : dtNil, total: curTotal((g) => g.bx ? g.bx.paid : 0) },
-      { k: 'fees', label: 'MoMo charges', money: true, v: (g) => g.bx && g.bx.fees > 0 ? g.bx.fees : '', html: (g) => g.bx && g.bx.fees > 0 ? money(g.bx.fees, g.cur) : dtNil },
-      { k: 'owed', label: 'Owed', core: true, money: true, v: (g) => owed(g) || '', html: (g) => owed(g) ? '<span style="color:var(--bad);font-weight:600">' + money(owed(g), g.cur) + '</span>' : dtNil, total: curTotal(owed) },
-      { k: 'due', label: 'Pay by', v: (g) => owed(g) ? (g.bill.dueDate || g.bill.date) : '', html: (g) => { if (!owed(g)) return dtNil; const d = g.bill.dueDate || g.bill.date; return d < today ? '<span class="badge bad">Overdue · ' + esc(dayMon(d)) + '</span>' : dtDate(d); } },
-      st ? null : { k: 'where', label: 'Where', core: true, v: (g) => whereTxt(g.lots), html: (g) => whereHtml(g.lots) },
-      { k: 'coll', label: 'Collected', v: (g) => g.atSeller ? 'No' : 'Yes', html: (g) => g.atSeller ? '<span class="badge warn">' + (g.atSeller === g.lots.length ? 'No · at ' + (st ? 'supplier' : 'seller') : 'Partly') + '</span>' : '<span class="badge">Yes</span>' },
-      st ? null : { k: 'ship', label: 'Shipment', v: (g) => g.ships.join(', '), cls: 'mut' },
-    ],
+    rowAttr: (r) => ' data-a="openPurchase" data-k="' + esc(r.g.key) + '"',
+    group: {
+      key: (r) => r.g.key, noun: 'purchase',
+      attr: (rs) => ' data-a="openPurchase" data-k="' + esc(G(rs).key) + '" title="' + esc(tr('Open this purchase')) + '"',
+      title: (rs) => { const g = G(rs); const nR = new Set(g.lots.map(rcptKey)).size;
+        return '<div class="dt-gh"><b>' + esc(g.vendor || g.source || 'Seller not given') + '</b><span>' + [fmtDate(g.date), g.po && nR < 2 ? tr('Receipt') + ' #' + esc(g.po) : '', esc(g.txnId || ''), nR > 1 ? nR + ' ' + tr('receipts') : '', rs.length + ' ' + (rs.length === 1 ? tr('line') : tr('lines')), g.atSeller ? '<span class="badge warn">' + (g.atSeller === g.lots.length ? tr('Not collected') : tr('Partly collected')) + '</span>' : ''].filter(Boolean).join(' · ') + '</span></div>'; },
+    },
+    cols: buyLineCols(oneCur, [
+      pcol('paid', 'Paid', true, (g) => g.bx ? g.bx.paid : '', { money: true, total: curTotal((g) => g.bx ? g.bx.paid : 0) }),
+      pcol('owed', 'Owed', true, (g) => owed(g) ? '<span style="color:var(--bad);font-weight:600">' + money(owed(g), g.cur) + '</span>' : g.bill ? '<span class="dt-nil">—</span>' : '', { money: true, v: (r) => owed(r.g) || '', total: curTotal(owed) }),
+      pcol('due', 'Pay by', false, (g) => { if (!owed(g)) return ''; const d = g.bill.dueDate || g.bill.date; return d < today ? '<span class="badge bad">Overdue · ' + esc(dayMon(d)) + '</span>' : dtDate(d); }, { v: (r) => owed(r.g) ? (r.g.bill.dueDate || r.g.bill.date) : '' }),
+      pcol('mode', 'Payment mode', false, (g) => pays(g).length ? esc([...new Set(pays(g).map((p) => p.method || 'Cash'))].join(', ')) : g.bill ? '<span class="badge warn">Not paid</span>' : '', { v: (r) => pays(r.g).length ? [...new Set(pays(r.g).map((p) => p.method || 'Cash'))].join(', ') : r.g.bill ? 'Not paid' : '' }),
+      pcol('ref', 'Payment txn ID', false, (g) => esc(pays(g).map((p) => p.ref).filter(Boolean).join(', ')), { v: (r) => pays(r.g).map((p) => p.ref).filter(Boolean).join(', ') }),
+      pcol('fees', 'MoMo charges', false, (g) => g.bx && g.bx.fees > 0 ? g.bx.fees : '', { money: true }),
+      pcol('phone', st ? 'Supplier phone' : 'Seller phone', false, (g) => esc(g.first.vendorPhone || ''), { v: (r) => r.g.first.vendorPhone || '' }),
+    ]),
   });
 }
 function purchaseRow(g) { // Excel row

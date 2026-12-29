@@ -962,7 +962,17 @@ function dataTable(cfg) {
     const dir = pref.sort.dir === 'desc' ? -1 : 1;
     list.sort((a, b) => { const x = sc.v ? sc.v(a) : '', y = sc.v ? sc.v(b) : ''; if (x === y) return 0; if (x === '' || x === null || x === undefined) return 1; if (y === '' || y === null || y === undefined) return -1; return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true, sensitivity: 'base' })) * dir; });
   }
-  const limit = cfg.limit || 300; const shown = list.slice(0, limit);
+  const limit = cfg.limit || 300; let shown = list.slice(0, limit);
+  // grouped (cfg.group): every line is a row, under a header row for its group (a receipt, a purchase…); the groups keep
+  // their order, sorting a column sorts the lines inside each group; the header's figures sit in the lines' columns
+  const G = cfg.group; let groups = null, nLines = list.length;
+  if (G) {
+    const gm = new Map(); rows.forEach((r) => { const k = G.key(r); if (!gm.has(k)) gm.set(k, []); });
+    list.forEach((r) => gm.get(G.key(r)).push(r));
+    groups = [...gm.entries()].map(([k, rs]) => ({ k, rows: rs })).filter((g) => g.rows.length);
+    let n = 0; const keep = []; for (const g of groups) { if (keep.length && n + g.rows.length > limit) break; keep.push(g); n += g.rows.length; }
+    shown = keep.flatMap((g) => g.rows); groups.shown = keep;
+  }
   const isNum = (c) => c.num || c.money;
   const cell = (c, r) => {
     let inner;
@@ -973,18 +983,21 @@ function dataTable(cfg) {
     return '<td class="' + [isNum(c) ? 'n' : '', c.wrap ? 'w' : '', c.cls || ''].filter(Boolean).join(' ') + '" data-l="' + esc(c.label || '') + '"' + (t && t.length > 18 ? ' title="' + esc(t) + '"' : '') + '>' + (c.wrap ? '<span class="dt-clamp">' + inner + '</span>' : inner) + '</td>';
   };
   const head = cols.map((c) => { const on = sc && sc.k === c.k; return '<th class="' + (isNum(c) ? 'n' : '') + (on ? ' on' : '') + '" data-a="dtSort" data-t="' + id + '" data-k="' + c.k + '" aria-sort="' + (on ? (pref.sort.dir === 'desc' ? 'descending' : 'ascending') : 'none') + '" title="Sort by ' + esc(c.label) + '">' + esc(c.label) + '<span class="dt-arrow">' + (on ? (pref.sort.dir === 'desc' ? '▼' : '▲') : '') + '</span></th>'; }).join('');
-  const body = shown.map((r) => {
+  const lineRow = (r) => '<tr class="' + ['dt-gl', cfg.rowClass ? cfg.rowClass(r) : ''].filter(Boolean).join(' ') + '"' + (cfg.rowAttr ? cfg.rowAttr(r) : '') + '>' + cols.map((c) => cell(c, r)).join('') + '</tr>';
+  const gHead = (g) => { const ti = cols.findIndex((c) => c.g); const span = ti < 0 ? cols.length : Math.max(1, ti);
+    return '<tr class="dt-g"' + (G.attr ? G.attr(g.rows) : '') + '><td class="dt-gt" colspan="' + span + '">' + G.title(g.rows) + '</td>' + cols.slice(span).map((c) => '<td class="' + [isNum(c) ? 'n' : '', c.gcls || ''].filter(Boolean).join(' ') + '" data-l="' + esc(c.label || '') + '">' + (c.g ? c.g(g.rows) : '') + '</td>').join('') + '</tr>'; };
+  const body = G ? groups.shown.map((g) => gHead(g) + g.rows.map(lineRow).join('')).join('') : shown.map((r) => {
     const open = cfg.expand && K.ui.expanded[cfg.expand.key(r)];
     return '<tr class="' + [cfg.rowClass ? cfg.rowClass(r) : '', open ? 'open' : ''].filter(Boolean).join(' ') + '"' + (cfg.rowAttr ? cfg.rowAttr(r) : '') + '>' + cols.map((c) => cell(c, r)).join('') + '</tr>' +
       (open ? '<tr class="dt-detail"><td colspan="' + cols.length + '">' + cfg.expand.html(r) + '</td></tr>' : '');
   }).join('');
   const hasFoot = cols.some((c) => c.total);
-  const foot = hasFoot ? '<tfoot><tr>' + cols.map((c, i) => '<td class="' + (isNum(c) ? 'n' : '') + '"' + (c.total ? ' data-l="' + esc(c.label || '') + '"' : '') + '>' + (c.total ? c.total(list) : i === 0 ? (cfg.footLabel || 'Total') + ' · ' + fmt(list.length) : '') + '</td>').join('') + '</tr></tfoot>' : '';
-  const bar = cfg.bar === false ? '' : '<div class="dt-bar"><span class="dt-count">' + fmt(list.length) + ' ' + (cfg.noun || 'row') + (list.length === 1 ? '' : 's') + (list.length > limit ? ' · showing first ' + limit : '') + '</span>' +
+  const foot = hasFoot ? '<tfoot><tr>' + cols.map((c, i) => '<td class="' + (isNum(c) ? 'n' : '') + '"' + (c.total ? ' data-l="' + esc(c.label || '') + '"' : '') + '>' + (c.total ? c.total(list) : i === 0 ? (cfg.footLabel || 'Total') + ' · ' + (G ? fmt(groups.length) + ' ' + G.noun + (groups.length === 1 ? '' : 's') : fmt(list.length)) : '') + '</td>').join('') + '</tr></tfoot>' : '';
+  const bar = cfg.bar === false ? '' : '<div class="dt-bar"><span class="dt-count">' + (G ? fmt(groups.length) + ' ' + G.noun + (groups.length === 1 ? '' : 's') + ' · ' + fmt(nLines) + ' line' + (nLines === 1 ? '' : 's') + (groups.shown.length < groups.length ? ' · showing first ' + groups.shown.length : '') : fmt(list.length) + ' ' + (cfg.noun || 'row') + (list.length === 1 ? '' : 's') + (list.length > limit ? ' · showing first ' + limit : '')) + '</span>' +
     (st ? '' : '<span class="dt-cols">') + (st ? '' : hidden ? hidden + ' more column' + (hidden === 1 ? '' : 's') + ' in Full view' : mode === 'full' && allCols.some((c) => !c.core) ? 'All ' + allCols.length + ' columns' : '') + (st ? '' : '</span>') +
     (!st && allCols.some((c) => !c.core) ? '<div class="seg dt-mode" role="group" aria-label="Table view"><button type="button" class="' + (mode === 'compact' ? 'on' : '') + '" data-a="dtMode" data-t="' + id + '" data-v="compact" aria-pressed="' + (mode === 'compact') + '">Compact</button><button type="button" class="' + (mode === 'full' ? 'on' : '') + '" data-a="dtMode" data-t="' + id + '" data-v="full" aria-pressed="' + (mode === 'full') + '">Full view</button></div>' : '') + '</div>';
   return '<div class="card dt dt-' + mode + '" id="' + id + '">' + bar +
-    (rows.length ? '<div class="dt-scroll"><table class="dt-t"><thead><tr>' + head + '</tr></thead><tbody>' + body + '</tbody>' + foot + '</table></div>' : '<div class="empty">' + (cfg.empty || 'Nothing here yet.') + '</div>') + '</div>';
+    (rows.length ? '<div class="dt-scroll"><table class="dt-t' + (G ? ' dt-grp' : '') + '"><thead><tr>' + head + '</tr></thead><tbody>' + body + '</tbody>' + foot + '</table></div>' : '<div class="empty">' + (cfg.empty || 'Nothing here yet.') + '</div>') + '</div>';
 }
 /** Redraw only one table (sorting / view toggle) without losing what is typed elsewhere on the page. */
 const DT_REDRAW = {}; // id → function, for tables drawn outside a view's render() (e.g. loaded from the server)

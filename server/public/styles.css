@@ -4000,3 +4000,29 @@ img.thumb.zoomable{cursor:zoom-in}
 .pm-op{font-size:20px;color:var(--ink3);padding-bottom:9px}
 .pm-qerr{color:var(--bad,#c0392b);font-size:12.5px;margin-top:-4px}
 @media (max-width:480px){.pm-qty{gap:5px}.pm-qb .lbl{font-size:11px}.pm-qb b,.pm-qin .inp{height:40px;font-size:15px;padding:0 8px}.pm-op{font-size:16px}}
+/* grouped tables (Buy → Receipts / Purchases): a header row per receipt or purchase, its item lines under it.
+ * The header is numbered 1, 2, 3… (bold); its lines 1, 2, 3… again; the header's totals sit in the lines' columns.
+ * (The usual row numbers count the lines; a header row has a colspan cell, so it is not counted as a line.) */
+:is(table.dt-t):not(.nonum):not(.rota):not(.fee-tbl).dt-grp>tbody{counter-reset:rg}
+table.dt-t.dt-grp>tbody>tr.dt-g{counter-increment:rg;counter-reset:rn}
+:is(table.dt-t):not(.nonum):not(.rota):not(.fee-tbl).dt-grp>tbody>tr.dt-g::before{content:counter(rg);font-weight:700;color:var(--ink);font-size:11.5px;background:var(--brandSoft);border-top:2px solid var(--line);border-bottom-color:var(--line)}
+table.dt-grp tr.dt-g td{background:var(--brandSoft);border-top:2px solid var(--line);border-bottom-color:var(--line);padding-top:10px;padding-bottom:10px;font-size:12px}
+table.dt-grp tbody tr.dt-g:hover td,table.dt-grp>tbody>tr.dt-g:hover::before{background:#dceeed}
+table.dt-grp tr.dt-g td.dt-gt{max-width:none;white-space:normal}
+.dt-gh{display:flex;align-items:baseline;gap:4px 10px;flex-wrap:wrap}
+.dt-gh b{font-size:13px;font-weight:600;color:var(--ink)}
+.dt-gh span{font-size:11.5px;color:var(--ink2)}
+table.dt-grp tr.dt-gl td:nth-child(2) b{font-weight:500}
+.dt-sub{display:block;font-size:10.5px;color:var(--ink3);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+table.dt-grp tr.dt-gl td.w{min-width:170px}
+/* Full view: no frozen first column here (the header row runs across it) */
+.dt-full table.dt-grp th:first-child,.dt-full table.dt-grp td:first-child{position:static;box-shadow:none}
+.dt-full table.dt-grp tr.dt-gl td:first-child{background:transparent}
+@media (max-width:640px){
+  table.dt-grp tr.dt-g{background:var(--brandSoft);border-top:2px solid var(--line)!important;margin-top:8px}
+  table.dt-grp tr.dt-g td{border-top:0!important}
+  table.dt-grp tr.dt-g td:empty{display:none!important}
+  .dt-t.dt-grp>tbody>tr.dt-g>td:first-child::before{content:counter(rg) '.'!important;font-weight:700!important;color:var(--ink)!important}
+  table.dt-grp .dt-gh{display:block}
+  table.dt-grp .dt-gh span{display:block;margin-top:2px}
+}
