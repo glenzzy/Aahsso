@@ -14,7 +14,7 @@ VIEWS.finance = {
     const tabs = finTabs(); if (!tabs.length) return '<div class="card pad">You do not have access to the financials.</div>';
     let tab = K.ui.finTab; if (!tabs.some((t) => t[0] === tab)) tab = tabs[0][0];
     const op = byId('capital', 'opening');
-    let html = '<div class="cap-head"><div><h2>Financials</h2><div class="hint">Income, expenses, cash flow and capital — for the whole business</div></div><div class="row">' +
+    let html = '<div class="cap-head"><div><h2>Financials</h2><div class="hint">' + (allLocs().length > 1 ? tr('Income, expenses, cash flow and capital at') + ' <b>' + esc(locName(K.loc)) + '</b>' : 'Income, expenses, cash flow and capital — for the whole business') + '</div></div><div class="row">' +
       '<button class="btn tour-btn" data-a="finGuide"><span class="tour-q" aria-hidden="true">?</span>How it works</button>' +
       (can('capital') && tab === 'capital' ? (op ? '' : '<button class="btn desk-only" data-a="capOpening">' + ic('wallet', 'sm') + 'Starting capital</button>') + '<button class="btn pri" data-a="capNew">' + ic('plus', 'sm') + 'Record entry</button>' : '') + '</div></div>';
     if (!op && can('capital') && !(typeof nextStep === 'function' && nextStep())) html += '<div class="cap-cta"><div class="cap-cta-i">' + ic('wallet') + '</div><div class="grow"><b>Set your starting position</b><div class="tiny muted">The money you had in each account — cash, bank, mobile money, at home or abroad, in any currency — when you started with Aahsso. The cash flow and your net worth start from it.</div></div><button class="btn pri" data-a="capOpening">Set up</button></div>';
@@ -74,7 +74,8 @@ function finSummary() {
     finCard('Money paid out', F(cashOut), 'stock, expenses, refunds, charges', 'violet', 'up') +
     finCard('Cash on hand', F(pos.value), (pos.rows.some((r) => r.used && r.currency !== baseCode()) ? 'all accounts at today\'s rate' : pos.since ? 'since ' + fmtDate(pos.since) : 'set the starting position'), pos.value >= 0 ? 'slate' : 'amber', 'wallet') +
     // sales money by channel: Cash, MTN MoMo, Orange Money (refunds taken off)
-    (() => { const by = {}, n = {}; live.filter((x) => x.src === 'sales').forEach((x) => { by[x.account] = (by[x.account] || 0) + x.dir * x.amount; if (x.dir > 0 && x.key === 'sales') n[x.account] = (n[x.account] || 0) + 1; });
+    (() => { const by = {}, n = {}; const AR = {}; accBalances().rows.forEach((r) => (AR[r.id] = r)); const ch = (x) => { const r = AR[x.accId]; return r && r.kind === 'cash' ? 'Cash' : r && r.kind === 'mobile' && r.provider ? r.provider : x.account; }; // a branch's own till is still cash
+      live.filter((x) => x.src === 'sales').forEach((x) => { const k = ch(x); by[k] = (by[k] || 0) + x.dir * x.amount; if (x.dir > 0 && x.key === 'sales') n[k] = (n[k] || 0) + 1; });
       const all = FIN_CHANNELS.reduce((a, [k]) => a + (by[k] || 0), 0);
       return FIN_CHANNELS.map(([k, l, tone]) => finCard(l, F(by[k] || 0), (n[k] || 0) + ' payment' + (n[k] === 1 ? '' : 's') + (all > 0 ? ' · ' + Math.round((by[k] || 0) / all * 100) + '% of sales money' : ''), tone, 'wallet')).join(''); })() + '</div>';
   // where the money is + who owes
@@ -224,9 +225,9 @@ function finScroll() { const s = $('#cfScroll'); if (!s) return; const i = +s.da
  * before it) is locked at that place until the owner reopens it. Everything comes from the money ledger, so it
  * always agrees with the Summary, Transactions and Cash Flow. */
 /** the places whose own money can be counted apart: shown as a choice when there is more than one */
-function dcPlaces() { const ps = placeList(); return ps.length > 1 ? ps : []; }
+function dcPlaces() { if (K.raw._place) return []; const ps = placeList(); return ps.length > 1 ? ps : []; } // a place on its own: no picker
 /** the place a day is closed for: the one chosen, or the only one ('' = all places: choose one first) */
-const dcClosePlace = (loc) => loc || (dcPlaces().length ? '' : 'main');
+const dcClosePlace = (loc) => loc || K.raw._place || (dcPlaces().length ? '' : 'main');
 /** a day at a place: closed (counted that day), locked (a later day was closed) or open */
 function dcStatus(d, place) {
   if (!place) return { k: 'open' };
@@ -293,7 +294,7 @@ function dcPast(c, n) {
   return out;
 }
 const dcRow = (l, v, cls, cur) => '<div class="row between cl' + (cls ? ' ' + cls : '') + '"><span>' + l + '</span><b class="money' + (v < -0.5 ? ' f-neg' : '') + '">' + money(v, cur || baseCode()) + '</b></div>';
-const dcLoc = () => { const ps = dcPlaces(); const v = K.ui.dcLoc !== undefined ? K.ui.dcLoc : can('allLocations') || !K.loc ? '' : K.loc; return ps.some((p) => p.id === v) ? v : ''; };
+const dcLoc = () => { if (K.raw._place) return K.raw._place; const ps = dcPlaces(); const v = K.ui.dcLoc !== undefined ? K.ui.dcLoc : can('allLocations') || !K.loc ? '' : K.loc; return ps.some((p) => p.id === v) ? v : ''; };
 const dcAccLabel = (a) => '<span class="fin-acc"><i class="' + finAccCls(a.k, a.row) + '"></i>' + esc(a.k) + '</span>';
 function finDayCash() {
   const d = K.ui.dcDate || todayStr(); const c = dayCash(d, dcLoc()); const ps = dcPlaces(); const place = dcClosePlace(c.loc); const st = dcStatus(d, place);
@@ -463,11 +464,11 @@ const finOwn = (x) => (x.cur && x.cur !== baseCode() ? '<div class="tiny muted">
 const hoOn = () => !!K.info && K.info.edition === 'import' && allLocs().length > 1;
 const hoMgr = () => can('approve') || can('allLocations');
 const hoLocs = () => allLocs().filter((l) => l.id !== KC.hoOf(S()) && (can('allLocations') || l.id === K.loc));
-const hoAcc = (loc) => KC.branchAccount(K.raw, K.C, S(), loc);
+const hoAcc = (loc) => KC.branchAccount(K.raw._full || K.raw, K.C, S(), loc);
 function finBranches() {
   const ho = KC.hoOf(S()); const rows = hoLocs().map((l) => Object.assign({ name: l.name }, hoAcc(l.id)));
   const tot = rows.reduce((a, r) => a + r.owed, 0);
-  const bs = KC.branchStock(K.raw, K.C); const cost = seeCost(); const all = can('allLocations');
+  const bs = KC.branchStock(K.raw._full || K.raw, K.C); const cost = seeCost(); const all = can('allLocations');
   const sl = allLocs().filter((l) => all || l.id === K.loc).map((l) => Object.assign({ name: l.name, id: l.id }, bs.locs[l.id] || { units: 0, sell: 0, cost: 0, noPrice: 0, below: 0 }));
   const sum = (k) => sl.reduce((a, r) => a + r[k], 0) + (all ? bs.way[k] : 0);
   const stockT = '<h3 class="mb">Stock in each branch</h3><div class="tw mb2"><table class="t ho-t"><thead><tr><th>Branch</th><th class="r">Units</th><th class="r">At selling price</th>' + (cost ? '<th class="r">At cost</th>' : '') + '<th></th></tr></thead><tbody>' +

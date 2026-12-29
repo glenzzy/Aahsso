@@ -52,7 +52,7 @@ function accSub(a) {
 const ownAndHome = (v, cur, home) => money(v, cur) + (isFx(cur) ? ' <span class="muted">≈ ' + F(home) + '</span>' : '');
 /** what money has gone through each account: used for the lists (cached until the data changes) */
 function accBalances() {
-  const key = (K._dataRev || 0) + '|' + JSON.stringify(S().fxRates || {}) + '|' + K.raw.moves.length + '|' + K.raw.accounts.length;
+  const key = (K._dataRev || 0) + '|' + (K.raw._place || '*') + '|' + JSON.stringify(S().fxRates || {}) + '|' + K.raw.moves.length + '|' + K.raw.accounts.length; // a place on its own: its own accounts
   if (K._accBal && K._accBal.key === key) return K._accBal.v;
   const v = KC.accountBalances(K.raw, S()); K._accBal = { key, v }; return v;
 }

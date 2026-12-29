@@ -167,6 +167,46 @@ const atPlace = (loc) => allLocs().length < 2 || (loc || 'main') === K.loc;
 const lotAtPlace = (l) => atPlace(((K.C.lotX || {})[l.id] || {}).home || l.locationId);
 /** a shipment belongs to the place it is unloaded at; before that, to head office */
 const shipAtPlace = (s) => atPlace(s.locationId || KC.hoOf(S()));
+/* ---------- each place on its own ----------
+ * With several places, every screen shows only the place picked at the top: a new branch starts empty, like a new shop,
+ * until stock is transferred to it and it records its own sales, expenses and money. Screens are drawn from a copy of the
+ * records that keeps only what belongs to that place (saving always works on the whole business). The money of a place is
+ * what went through its own accounts (compute.js: raw._place / raw._full); Settings and the team stay whole-business. */
+const PLACE_WIDE = ['settings', 'team', 'plans', 'billing', 'profile', 'account', 'admin'];
+function placeRaw() {
+  const R = K.raw; if (R._full || allLocs().length < 2 || PLACE_WIDE.includes(K.route)) return R;
+  const loc = K.loc || 'main'; const key = (K._dataRev || 0) + '|' + loc + '|' + allLocs().length;
+  if (K._pr && K._pr.key === key && K._pr.src === R) return K._pr.v;
+  const St = S(); const ho = KC.hoOf(St); const LX = (K.C && K.C.lotX) || {};
+  const at = (x) => (x || 'main') === loc, atHo = (x) => (x || ho) === loc;
+  const lotHome = (l) => (LX[l.id] || {}).home || l.locationId || 'main';
+  const txnPlace = {}; (R.lots || []).forEach((l) => { if (l.purchaseTxnId && !txnPlace[l.purchaseTxnId]) txnPlace[l.purchaseTxnId] = lotHome(l); });
+  const accAt = {}; KC.moneyAccounts(R, St).forEach((a) => (accAt[a.id] = (KC.accLoc(a) || ho) === loc));
+  const lotOf = {}; (R.lots || []).forEach((l) => (lotOf[l.id] = l));
+  const staffIds = new Set((R.staff || []).filter((f) => at(f.locationId)).map((f) => f.id));
+  const P = Object.assign({}, R, { _full: R, _place: loc,
+    sales: R.sales.filter((x) => at(x.locationId)),
+    expenses: R.expenses.filter((x) => at(x.locationId)),
+    adjustments: R.adjustments.filter((x) => at(x.locationId || (lotOf[x.lotId] ? lotHome(lotOf[x.lotId]) : ''))),
+    lots: R.lots.filter((l) => lotHome(l) === loc || ((LX[l.id] || {}).byLoc || {})[loc] > 0), // bought for this place, or stock now here
+    bills: R.bills.filter((b) => atHo(txnPlace[b.txnId] || b.locationId)),
+    capital: R.capital.filter((c) => c.id !== 'opening' && c.accountId ? !!accAt[c.accountId] : atHo(c.locationId)),
+    loans: R.loans.filter(() => loc === ho), funders: R.funders.filter(() => loc === ho), orders: (R.orders || []).filter(() => loc === ho),
+    claims: R.claims.filter((x) => atHo(x.locationId)),
+    assets: R.assets.filter((x) => at(x.locationId)),
+    audits: R.audits.filter((x) => at(x.locationId)), losses: R.losses.filter((x) => at(x.locationId)),
+    handovers: R.handovers.filter((x) => at(x.locationId)), tills: R.tills.filter((x) => at(x.locationId)),
+    closings: (R.closings || []).filter((x) => x.place === loc),
+    accounts: R.accounts.filter((a) => accAt[a.id]), moves: R.moves.filter((m) => accAt[m.fromId] || accAt[m.toId]),
+    shipments: R.shipments.filter((x) => atHo(x.locationId)),
+    transfers: R.transfers.filter((t) => at(t.from) || at(t.to)),
+    staff: R.staff.filter((f) => staffIds.has(f.id)), attendance: R.attendance.filter((x) => at(x.locationId)),
+    payroll: R.payroll.filter((x) => staffIds.has(x.staffId)), leaves: R.leaves.filter((x) => staffIds.has(x.staffId)),
+  });
+  K._pr = { key, src: R, v: P }; return P;
+}
+/** draw with the place's records, then put the whole business back */
+function inPlace(fn) { const R = K.raw; const P = placeRaw(); if (P === R) return fn(); K.raw = P; try { return fn(); } finally { K.raw = R; } }
 const visibleSales = () => (can('salesAll') ? K.raw.sales : K.raw.sales.filter((s) => s.createdById && s.createdById === K.me.id)).filter((s) => atPlace(s.locationId));
 function resolveAccessInner() {
   let m;
@@ -713,7 +753,7 @@ function render(force) {
   if (!force && (K.sheets.length || (document.activeElement && document.activeElement.closest && document.activeElement.closest('#view') && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)))) { K.pending = true; return; }
   K.pending = false;
   if (!K.C) recompute();
-  shell();
+  inPlace(shell);
   document.body.classList.toggle('plan-gate', planGate());
   if (planGate()) {
     if (typeof canBilling === 'function' && !canBilling()) { $('#view').innerHTML = planWaitView(); $('#fab').classList.add('hide'); return; }
@@ -721,8 +761,8 @@ function render(force) {
   }
   if (clockLocked() && K.route !== 'profile') { $('#view').innerHTML = clockLockView(); $('#fab').classList.add('hide'); return; }
   const v = VIEWS[K.route];
-  $('#view').innerHTML = (typeof nextBanner === 'function' ? nextBanner() : '') + subTabs(K.route) + v.render(); // the next setup step, on every screen
-  if (v.after) v.after();
+  $('#view').innerHTML = inPlace(() => (typeof nextBanner === 'function' ? nextBanner() : '') + subTabs(K.route) + v.render()); // the next setup step, on every screen; the place's own records
+  if (v.after) inPlace(() => v.after());
   $('#fab').classList.toggle('hide', !['home', 'sales', 'customers'].includes(K.route));
 }
 let _rt; function scheduleRender() { clearTimeout(_rt); _rt = setTimeout(() => render(), 60); }
@@ -850,7 +890,7 @@ A.pickLoc = () => {
   const L = myLocs(); if (L.length < 2) return;
   openSheet({ title: 'Working at', body: '<div class="card list">' + L.map((l) => '<div class="li" data-a="setLoc" data-id="' + l.id + '"><div class="av' + (l.id === K.loc ? '' : ' ink') + '">' + ic('home', 'sm') + '</div><div class="grow t">' + esc(l.name) + '</div>' + (l.id === K.loc ? ic('check') : '') + '</div>').join('') + '</div><div class="tiny muted mt">Sales and stock counts use this location.</div>' });
 };
-A.setLoc = (el) => { K.loc = el.dataset.id; fixLoc(); closeSheet(); render(true); toast('Now working at ' + locName(K.loc)); };
+A.setLoc = (el) => { K.loc = el.dataset.id; K.ui.repLoc = ''; K.ui.assetLoc = ''; delete K.ui.dcLoc; /* each place shows its own records */ fixLoc(); closeSheet(); render(true); toast('Now working at ' + locName(K.loc)); };
 
 /* ---------- activity log (hosted & this-device modes; the SaaS server keeps its own tamper-proof log) ---------- */
 const DEVICE = (() => { try { let d = localStorage.getItem('aahsso-device'); if (!d) { d = 'd' + Math.random().toString(36).slice(2, 8); localStorage.setItem('aahsso-device', d); } return d; } catch (e) { return 'd0'; } })();

@@ -1070,3 +1070,24 @@ test('packs you put together (workbook steps 4–5): one price, each item leaves
   const sh = KC.shownLines(raw.sales[0]);
   assert.equal(sh.length, 2); assert.deepEqual([sh[0].isPack, sh[0].name, sh[0].qty, sh[0].unitPrice, sh[0].items.length], [true, 'Gift box', 3, 11700, 2]);
 });
+
+test('each place on its own: a branch has its own till; its money is what went through its own accounts', () => {
+  const raw = { settings: { currency: 'XAF' }, products: [{ id: 'A', name: 'A', priceMax: 5000 }], shipments: [], adjustments: [], transfers: [], expenses: [], accounts: [], capital: [], bills: [],
+    locations: [{ id: 'yde', name: 'Yaoundé' }],
+    lots: [{ id: 'la', productId: 'A', qty: 40, unitCost: 3000, currency: 'XAF', inWarehouse: true, sourceType: 'Local (Cameroon)' }],
+    sales: [{ id: 's1', date: '2026-12-29', locationId: 'main', lines: [], payments: [{ id: 'p1', date: '2026-12-29', method: 'Cash', amount: 10000 }] },
+      { id: 's2', date: '2026-12-29', locationId: 'yde', lines: [], payments: [{ id: 'p2', date: '2026-12-29', method: 'Cash', amount: 15000 }] }],
+    moves: [{ id: 'm', date: '2026-12-29', fromId: 'till_yde', toId: 'cash', sent: 5000, received: 5000 }] };
+  const accs = KC.moneyAccounts(raw, raw.settings); const till = accs.find((a) => a.id === 'till_yde');
+  assert.ok(till && till.locationId === 'yde' && till.kind === 'cash');
+  // the whole business: main cash 10,000 + 5,000 moved in; the Yaoundé till 15,000 − 5,000
+  const all = KC.accountBalances(raw, raw.settings); const bal = (r, id) => Math.round(r.rows.find((x) => x.id === id).bal);
+  assert.deepEqual([bal(all, 'cash'), bal(all, 'till_yde')], [15000, 10000]);
+  // one place on its own: only its own accounts and their lines
+  const y = KC.accountBalances(Object.assign({}, raw, { _full: raw, _place: 'yde', sales: [raw.sales[1]] }), raw.settings);
+  assert.deepEqual(y.rows.map((r) => r.id), ['till_yde']); assert.equal(Math.round(y.total), 10000);
+  const m = KC.moneyLedger(Object.assign({}, raw, { _full: raw, _place: 'main' }), raw.settings);
+  assert.ok(m.lines.every((x) => x.accId !== 'till_yde')); assert.ok(m.AP.list.every((a) => a.id !== 'till_yde'));
+  // a branch with a cash account of its own gets no extra till
+  assert.ok(!KC.moneyAccounts(Object.assign({}, raw, { accounts: [{ id: 'yc', name: 'Yaoundé cash', kind: 'cash', locationId: 'yde' }] }), raw.settings).some((a) => a.id === 'till_yde'));
+});

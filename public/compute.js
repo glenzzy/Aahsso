@@ -1694,6 +1694,10 @@
     const own = new Map(saved.map((a) => [a.id, a]));
     const list = BUILTIN_ACCOUNTS.map(([id, name, kind, provider]) => Object.assign({ kind, provider, country: homeCountry(S) }, own.get(id) || {}, { id, name, kind, currency: base, builtin: true }));
     saved.forEach((a) => { if (!BUILTIN_IDS.includes(a.id)) list.push(Object.assign({ kind: 'cash', country: homeCountry(S) }, a, { currency: a.currency || base, builtin: false })); });
+    // each branch has its own till: its cash sales go there, not into the main place's cash (until it has a cash account of its own)
+    (raw.locations || []).forEach((l) => { if (!l || !l.id || l.archived || l.deleted || own.has('till_' + l.id)) return;
+      if (list.some((a) => !a.builtin && !a.archived && accLoc(a) === l.id && a.kind === 'cash' && a.currency === base)) return;
+      list.push({ id: 'till_' + l.id, name: 'Cash · ' + (l.name || 'Branch'), kind: 'cash', country: l.country || homeCountry(S), currency: base, builtin: false, auto: true, locationId: l.id }); });
     return list;
   }
   /** the place an account belongs to: a location id, or '' for the company (a bank, money abroad…). The built-in
@@ -1703,6 +1707,7 @@
    *  business's account in that currency, else the place's own till or wallet for how it was paid (a sale at the
    *  Yaoundé shop paid in cash goes to that shop's cash), else the built-in account for how it was paid */
   function accountPicker(raw, S, list) {
+    if (raw && raw._full) raw = raw._full;
     S = S || raw.settings || {}; list = list || moneyAccounts(raw, S); const base = S.currency || 'XAF'; const byId = {}; list.forEach((a) => (byId[a.id] = a));
     const live = (a, date) => !a.archived && (!a.since || !date || a.since <= String(date).slice(0, 10));
     const pick = (accountId, method, cur, date, loc) => {
@@ -1811,7 +1816,13 @@
   /** which account the money went through: Cash, MTN MoMo, Orange Money or Bank */
   const accountOf = (method) => { const m = String(method || '').toLowerCase(); if (!m || m === 'cash' || m.includes('espèce')) return 'Cash'; if (m.includes('mtn') || m === 'momo') return 'MTN MoMo'; if (m.includes('orange') || m === 'om') return 'Orange Money'; if (m.includes('mobile')) return 'Mobile money'; return 'Bank'; };
   /** the cash ledger with what goes with it: lines, realized exchange (a bill in dollars paid in francs), the accounts */
+  /* One place on its own (raw._place, with raw._full the whole business): its money is what went through its own
+   * accounts. A till or wallet belongs to its place; an account with no place (a bank, money abroad) to head office. */
+  const accPlace = (a, S) => accLoc(a) || hoOf(S);
+  const placeIds = (raw, S) => new Set(moneyAccounts(raw._full, S).filter((a) => accPlace(a, S) === raw._place).map((a) => a.id));
   function moneyLedger(raw, S) {
+    if (raw && raw._full && raw._place) { S = S || raw._full.settings || {}; const ML = moneyLedger(raw._full, S); const ids = placeIds(raw, S);
+      return { lines: ML.lines.filter((x) => ids.has(x.accId)), realized: ML.realized.filter((x) => !x.accId || ids.has(x.accId)), AP: Object.assign({}, ML.AP, { list: ML.AP.list.filter((a) => ids.has(a.id)) }) }; }
     S = S || raw.settings || {}; const out = [], realized = []; const base = S.currency || 'XAF';
     const AP = accountPicker(raw, S); const r2 = (v) => Math.round(num(v) * 100) / 100;
     const push = (date, key, dir, amount, x) => {
@@ -1965,6 +1976,8 @@
   }
   /** the starting money: { date, rates, own: {accountId: amount in its currency}, home: {accountId: home value} } */
   function openingMoney(raw, S) {
+    if (raw && raw._full && raw._place) { S = S || raw._full.settings || {}; const m = openingMoney(raw._full, S); const ids = placeIds(raw, S); const keep = (o) => Object.fromEntries(Object.entries(o).filter(([id]) => ids.has(id)));
+      return Object.assign({}, m, { own: keep(m.own), home: keep(m.home) }); }
     S = S || raw.settings || {}; const base = S.currency || 'XAF';
     const op = (raw.capital || []).find((e) => e && e.id === 'opening' && e.type === 'opening' && !e.deleted);
     const out = { date: '', rates: {}, own: {}, home: {}, op: op || null }; if (!op) return out;

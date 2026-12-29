@@ -69,7 +69,7 @@ VIEWS.assets = {
     if (due.length) html += '<div class="alert warn mb">' + ic('clock', 'sm') + '<div><b>' + due.length + ' reminder(s) due</b>: ' + due.slice(0, 4).map((x) => esc(x.a.name) + ' — ' + esc(dueText(x))).join('; ') + (due.length > 4 ? '…' : '') + '</div></div>';
     html += '<div class="row wrap mb"><input class="inp grow" style="min-width:180px" placeholder="Search name, number, serial, person…" value="' + esc(K.ui.assetQ || '') + '" data-i="assetQ">' +
       (cats.length > 1 ? '<select class="inp" style="width:auto" data-c="assetCat"><option value="">All types</option>' + cats.map((c) => '<option' + (K.ui.assetCat === c ? ' selected' : '') + '>' + esc(c) + '</option>').join('') + '</select>' : '') +
-      (allLocs().length > 1 ? '<select class="inp" style="width:auto" data-c="assetLoc"><option value="">All branches</option>' + allLocs().map((l) => '<option value="' + l.id + '"' + (loc === l.id ? ' selected' : '') + '>' + esc(l.name) + '</option>').join('') + '</select>' : '') + '</div>';
+      (allLocs().length > 1 && !K.raw._place ? '<select class="inp" style="width:auto" data-c="assetLoc"><option value="">All branches</option>' + allLocs().map((l) => '<option value="' + l.id + '"' + (loc === l.id ? ' selected' : '') + '>' + esc(l.name) + '</option>').join('') + '</select>' : '') + '</div>';
     return html + assetRows(assetList());
   },
 };

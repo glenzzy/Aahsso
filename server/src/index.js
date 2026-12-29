@@ -896,6 +896,7 @@ app.put('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, res) 
       const S1 = await tenantSettings(c, u.tenant_id);
       const r = await c.query("SELECT id, data FROM documents WHERE tenant_id=$1 AND collection='accounts'", [u.tenant_id]);
       const saved = r.rows.map((x) => Object.assign({}, x.data, { id: x.id }));
+      const locs = (await c.query("SELECT id, data FROM documents WHERE tenant_id=$1 AND collection='locations'", [u.tenant_id])).rows.map((x) => Object.assign({}, x.data, { id: x.id })); // each branch's own till
       if (col === 'accounts') {
         const bad = KC.accountCheck(Object.assign({}, body, { id }), saved, S1); if (bad) return { status: 400, error: bad };
         if (prev && prev.data.currency && body.currency && prev.data.currency !== body.currency && !KC.BUILTIN_IDS.includes(id)) return { status: 400, error: 'The currency of an account cannot change once it is saved. Add a new account instead.' };
@@ -904,12 +905,12 @@ app.put('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, res) 
       } else {
         const op = (await c.query("SELECT data FROM documents WHERE tenant_id=$1 AND collection='capital' AND id='opening'", [u.tenant_id])).rows[0];
         const since = op && op.data && op.data.type === 'opening' && !op.data.deleted ? String(op.data.date || '') : '';
-        const bad = KC.moveCheck(body, KC.moneyAccounts({ accounts: saved }, S1), since); if (bad) return { status: 400, error: bad };
+        const bad = KC.moveCheck(body, KC.moneyAccounts({ accounts: saved, locations: locs }, S1), since); if (bad) return { status: 400, error: bad };
         if (!prev) { body.byId = u.id; body.by = u.name; } else { body.byId = prev.data.byId; body.by = prev.data.by; }
         // the charges of a transfer are a cost: kept as an expense paid from the account the money left
         const eid = 'e_mv_' + id; const fee = body.deleted ? 0 : Math.max(0, Number(body.fee) || 0);
         if (fee > 0) {
-          const accs = KC.moneyAccounts({ accounts: saved }, S1); const from = accs.find((a) => a.id === body.fromId) || {}; const base = S1.currency || 'XAF';
+          const accs = KC.moneyAccounts({ accounts: saved, locations: locs }, S1); const from = accs.find((a) => a.id === body.fromId) || {}; const base = S1.currency || 'XAF';
           const fx = from.currency && from.currency !== base ? (Number(body.rate) || KC.rateOf(S1, from.currency, null, body.date)) : 1;
           const exp = { date: body.date, category: 'MoMo / bank fees', amount: Math.round(fee * fx), method: KC.methodOfAccount(from), accountId: body.fromId, description: 'Charges · to ' + ((accs.find((a) => a.id === body.toId) || {}).name || ''), moveId: id, stage: 'general', locationId: u.location_id || 'main', by: u.name, byId: u.id };
           if (from.currency && from.currency !== base) Object.assign(exp, { currency: from.currency, fAmount: fee, fxRate: fx });
