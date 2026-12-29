@@ -9418,4 +9418,6 @@ i18nStart({"% / year":"% / an",
 "Still saving this receipt — try again in a moment":"Ce reçu s'enregistre encore — réessayez dans un instant",
 "Receipts saved from your file":"Reçus enregistrés de votre fichier",
 "Tap one to see it. The receipt you are on stays open.":"Touchez-en un pour le voir. Le reçu en cours reste ouvert.",
+"new":"nouveau",
+"New supplier…":"Nouveau fournisseur…",
 });

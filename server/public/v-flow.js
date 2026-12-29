@@ -319,9 +319,16 @@ function purchaseForm(pre) {
   const srcCols = () => sh._rows.some((r) => r.src || r.srcOn);
   const nCols = () => (st ? 9 : 8) + (srcCols() ? 2 : 0);
   const manyPo = () => new Set(sh._rows.map((r) => String((r.src || {}).poNumber || ''))).size > 1; // lines from several receipts: each shows its receipt no.
-  const srcHtml = (r) => !srcCols() ? '' : '<td class="pu-sup" data-l="' + tr('Supplier') + '"><input class="inp" data-f="srcVendor" value="' + esc((r.src || {}).vendor || '') + '" placeholder="' + esc(tr('Same as above')) + '" title="' + esc(((r.src || {}).vendor || '') + ((r.src || {}).poNumber && manyPo() ? ' · ' + tr('receipt') + ' ' + r.src.poNumber : '')) + '" aria-label="' + tr('Supplier') + '" autocomplete="off"></td><td class="pu-dt" data-l="' + tr('Date') + '"><input class="inp" type="date" data-f="srcDate" value="' + esc((r.src || {}).purchaseDate || '') + '" aria-label="' + tr('Date') + '"></td>';
+  const supList = () => sh._supList || (sh._supList = puSellers(sh._where).filter((x) => !st || x.local).map((x) => x.name));
+  const supPick = (r) => {
+    const v = (r.src || {}).vendor || ''; const list = supList(); const known = list.find((n) => n.toLowerCase() === v.toLowerCase());
+    const tip = ' title="' + esc(v + ((r.src || {}).poNumber && manyPo() ? ' · ' + tr('receipt') + ' ' + r.src.poNumber : '')) + '" aria-label="' + tr('Supplier') + '"';
+    if (r._newSup) return '<input class="inp" data-f="srcVendor" value="" placeholder="' + esc(tr('New supplier name')) + '" autocomplete="off"' + tip + '>';
+    return '<select class="inp" data-f="srcPick"' + tip + '><option value="">' + esc(tr('Same as above')) + '</option>' + (v && !known ? '<option value="' + esc(v) + '" selected>' + esc(v) + ' · ' + tr('new') + '</option>' : '') + list.map((n) => '<option value="' + esc(n) + '"' + (known === n ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '<option value="__new">+ ' + tr('New supplier…') + '</option></select>';
+  };
+  const srcHtml = (r) => !srcCols() ? '' : '<td class="pu-sup" data-l="' + tr('Supplier') + '">' + supPick(r) + '</td><td class="pu-dt" data-l="' + tr('Date') + '"><input class="inp" type="date" data-f="srcDate" value="' + esc((r.src || {}).purchaseDate || '') + '" aria-label="' + tr('Date') + '"></td>';
   const headHtml = () => '<tr><th>Item</th>' + (srcCols() ? '<th>' + tr('Supplier') + '</th><th>' + tr('Date') + '</th>' : '') + '<th>Qty</th>' + (st ? '<th>Unit</th>' : '') + '<th title="Units you will sell for each one bought (e.g. a carton of 24)">Pack of</th>' + (st ? '' : '<th>Weight each (kg)</th>') + '<th id="puPriceH">Price each</th>' + (st ? '<th title="What you sell one unit for — the same selling price as in Stock, the till and price labels">Selling price (' + esc(baseSym()) + ')</th>' : '') + '<th class="r pu-thtax" id="puTaxH">Tax</th><th class="r" title="Price × quantity + the line\'s tax">Total</th><th></th></tr>';
-  sh._draw = () => { $('#puThead', sh).innerHTML = headHtml(); $('.pu-t2', sh).classList.toggle('pu-src', srcCols()); sh.classList.toggle('pu-xw', srcCols()); $('#puRows', sh).innerHTML = sh._rows.map(rowHtml).join(''); totals(); };
+  sh._draw = () => { sh._supList = null; $('#puThead', sh).innerHTML = headHtml(); $('.pu-t2', sh).classList.toggle('pu-src', srcCols()); sh.classList.toggle('pu-xw', srcCols()); $('#puRows', sh).innerHTML = sh._rows.map(rowHtml).join(''); totals(); };
   // seller dropdown: sellers used before + "+ New seller"
   const drawSellers = (keep) => {
     const list = puSellers(sh._where); const s = $('#puSeller', sh); const v = keep !== undefined ? keep : s.value;
@@ -348,7 +355,7 @@ function purchaseForm(pre) {
     const ab = $('#puAb', sh); if (ab) ab.classList.toggle('hide', w === 'local');
     if (w === 'local' && ['Store', 'Online', 'Auction'].includes($('#puSrc', sh).value) && !$('#puSeller', sh).value) $('#puSrc', sh).value = 'Local (Cameroon)';
     if (w === 'abroad' && $('#puSrc', sh).value === 'Local (Cameroon)') $('#puSrc', sh).value = 'Store';
-    drawSellers(); drawPay(); totals();
+    drawSellers(); drawPay(); if (sh._rows.some((r) => r.src || r.srcOn)) sh._draw(); else totals(); // the lines' supplier lists follow too
   };
   // the country it was bought in: its flag, its money (the person can still choose another) and the rate
   sh._setCountry = (c, quiet) => {
@@ -366,6 +373,12 @@ function purchaseForm(pre) {
     const f = e.target.dataset && e.target.dataset.f; if (!f) return; const tr = e.target.closest('tr[data-r],tr[data-m]'); if (!tr) return;
     const i = +(tr.dataset.r ?? tr.dataset.m); const r = sh._rows[i];
     if (f === 'taxAmt') { const a = Math.max(0, num(e.target.value)); const v = lineVal(r); r.taxPct = String(v ? Math.round(a / v * 1e8) / 1e6 : 0); r.taxFix = Math.round(a * 100) / 100; r.fixKey = [r.qty, num(r.unitCost), r.taxPct].join('|'); totals(); return; } // the line's tax in money: kept exactly, its rate follows
+    if (f === 'srcPick') { // the line's supplier, from the list (or a new name typed in its place)
+      if (e.type !== 'change') return;
+      if (e.target.value === '__new') { r._newSup = true; sh._draw(); const x = $('#puRows tr[data-r="' + i + '"] [data-f=srcVendor]', sh); if (x) x.focus(); return; }
+      r.src = r.src || { vendor: '', purchaseDate: '', poNumber: '', label: '' }; r.src.vendor = e.target.value; r.src.label = receiptLabel([r.src]); return;
+    }
+    if (f === 'srcVendor' && e.type === 'change') { r._newSup = false; r.src = r.src || { vendor: '', purchaseDate: '', poNumber: '', label: '' }; r.src.vendor = e.target.value.trim(); r.src.label = receiptLabel([r.src]); sh._draw(); return; }
     if (f === 'srcVendor' || f === 'srcDate') { r.src = r.src || { vendor: '', purchaseDate: '', poNumber: '', label: '' }; r.src[f === 'srcVendor' ? 'vendor' : 'purchaseDate'] = e.target.value.trim(); r.src.label = receiptLabel([r.src]); return; } // the line's own supplier / date
     r[f] = e.target.value;
     if (f === 'name' && e.type === 'change') { // a known item: bring back its category, condition and size
@@ -383,7 +396,6 @@ function purchaseForm(pre) {
     totals();
   };
   sh.addEventListener('input', onField); sh.addEventListener('change', onField);
-  $('[name=purchaseDate]', sh).addEventListener('change', (e) => { const old = sh._hd, nv = e.target.value; sh._hd = nv; if (!old || !nv || old === nv) return; let n = 0; sh._rows.forEach((r) => { if (r.src && r.src.purchaseDate === old) { r.src.purchaseDate = nv; r.src.label = receiptLabel([r.src]); n++; } }); if (n) sh._draw(); });
   itemSuggest(sh);
   sh.addEventListener('keydown', (e) => { // Enter in a price → next item
     if (e.defaultPrevented || e.key !== 'Enter' || !e.target.matches || !e.target.matches('[data-f=unitCost],[data-f=qty]')) return;
@@ -1048,7 +1060,7 @@ function puFill(sh, lines, intro, opts) {
   const perLine = rates.length > 1 || (mixed && rates.length > 0); // different rates on different lines (or receipts): each line keeps its own
   if (!perLine && rates.length && num(rates[0]) > 0 && !$('#puTax', sh).value) { if (sh._taxMode !== 'amt') A.puTaxMode($('#puTaxMode [data-v=amt]', sh)); $('#puTax', sh).value = String(Math.round(lines.reduce((a, l) => a + num(l.unitCost) * num(l.qty), 0) * num(rates[0])) / 100); } // a rate from the file: its amount
   sh._rows = sh._rows.filter((r) => r.name.trim()).concat(lines.map((l) => puRow({ taxFix: perLine && l.taxFix != null ? l.taxFix : null, fixKey: perLine && l.taxFix != null ? [l.qty, num(l.unitCost), l.taxPct || '0'].join('|') : '', src: { vendor: l.vendor || '', purchaseDate: l.purchaseDate || '', poNumber: l.poNumber || '', label: l._label || receiptLabel([l]) }, srcOn: true, name: l.name, brand: l.brand, model: l.model, taxPct: perLine ? l.taxPct || '0' : '', check: l.check, category: l.category, subcategory: l.subcategory, qty: String(l.qty), unitCost: l.unitCost === '' ? '' : String(num(l.unitCost)), condition: l.condition, regularPrice: l.regularPrice === '' ? '' : String(l.regularPrice), sellPrice: num(l.sellPrice) > 0 ? String(num(l.sellPrice)) : '', weight: l.weight === '' ? '' : String(l.weight), packOf: String(l.packOf), expiry: l.expiry, barcode: l.barcode, notes: l.notes, unit: l.unit, size: l.size, sizeUnit: l.sizeUnit })));
-  sh._draw(); sh._hd = $('[name=purchaseDate]', head).value; // lines on the purchase's date follow it when it is changed
+  sh._draw();
   const noPrice = lines.filter((l) => l.unitCost === '').length;
   const checks = lines.filter((l) => l.check).length;
   toast((intro || '') + lines.length + ' line' + (lines.length === 1 ? '' : 's') + ' imported' + (noPrice ? ' · ' + noPrice + ' without a price' : '') + (checks ? ' · ' + checks + ' to check (⚠)' : '') + ' — check them, then save');
