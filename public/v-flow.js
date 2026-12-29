@@ -326,9 +326,16 @@ function purchaseForm(pre) {
     if (r._newSup) return '<input class="inp" data-f="srcVendor" value="" placeholder="' + esc(tr('New supplier name')) + '" autocomplete="off"' + tip + '>';
     return '<select class="inp" data-f="srcPick"' + tip + '><option value="">' + esc(tr('Same as above')) + '</option>' + (v && !known ? '<option value="' + esc(v) + '" selected>' + esc(v) + ' · ' + tr('new') + '</option>' : '') + list.map((n) => '<option value="' + esc(n) + '"' + (known === n ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '<option value="__new">+ ' + tr('New supplier…') + '</option></select>';
   };
-  const srcHtml = (r) => !srcCols() ? '' : '<td class="pu-sup" data-l="' + tr('Supplier') + '">' + supPick(r) + '</td><td class="pu-dt" data-l="' + tr('Date') + '"><input class="inp" type="date" data-f="srcDate" value="' + esc((r.src || {}).purchaseDate || '') + '" aria-label="' + tr('Date') + '"></td>';
+  // the line's date: the same kind of list — the dates of this purchase and today, "Same as above", or any other day
+  const dateList = () => sh._dateList || (sh._dateList = [...new Set(sh._rows.map((x) => (x.src || {}).purchaseDate).filter(Boolean).concat(todayStr()))].sort().reverse());
+  const datePick = (r) => {
+    const v = (r.src || {}).purchaseDate || '';
+    if (r._pickDate) return '<input class="inp" type="date" data-f="srcDate" value="' + esc(v) + '" aria-label="' + tr('Date') + '">';
+    return '<select class="inp" data-f="srcDatePick" aria-label="' + tr('Date') + '"><option value="">' + esc(tr('Same as above')) + '</option>' + dateList().map((d) => '<option value="' + d + '"' + (d === v ? ' selected' : '') + '>' + esc(fmtDate(d)) + '</option>').join('') + '<option value="__pick">' + esc(tr('Pick a date…')) + '</option></select>';
+  };
+  const srcHtml = (r) => !srcCols() ? '' : '<td class="pu-sup" data-l="' + tr('Supplier') + '">' + supPick(r) + '</td><td class="pu-dt" data-l="' + tr('Date') + '">' + datePick(r) + '</td>';
   const headHtml = () => '<tr><th>Item</th>' + (srcCols() ? '<th>' + tr('Supplier') + '</th><th>' + tr('Date') + '</th>' : '') + '<th>Qty</th>' + (st ? '<th>Unit</th>' : '') + '<th title="Units you will sell for each one bought (e.g. a carton of 24)">Pack of</th>' + (st ? '' : '<th>Weight each (kg)</th>') + '<th id="puPriceH">Price each</th>' + (st ? '<th title="What you sell one unit for — the same selling price as in Stock, the till and price labels">Selling price (' + esc(baseSym()) + ')</th>' : '') + '<th class="r pu-thtax" id="puTaxH">Tax</th><th class="r" title="Price × quantity + the line\'s tax">Total</th><th></th></tr>';
-  sh._draw = () => { sh._supList = null; $('#puThead', sh).innerHTML = headHtml(); $('.pu-t2', sh).classList.toggle('pu-src', srcCols()); sh.classList.toggle('pu-xw', srcCols()); $('#puRows', sh).innerHTML = sh._rows.map(rowHtml).join(''); totals(); };
+  sh._draw = () => { sh._supList = null; sh._dateList = null; $('#puThead', sh).innerHTML = headHtml(); $('.pu-t2', sh).classList.toggle('pu-src', srcCols()); sh.classList.toggle('pu-xw', srcCols()); $('#puRows', sh).innerHTML = sh._rows.map(rowHtml).join(''); totals(); };
   // seller dropdown: sellers used before + "+ New seller"
   const drawSellers = (keep) => {
     const list = puSellers(sh._where); const s = $('#puSeller', sh); const v = keep !== undefined ? keep : s.value;
@@ -378,6 +385,12 @@ function purchaseForm(pre) {
       if (e.target.value === '__new') { r._newSup = true; sh._draw(); const x = $('#puRows tr[data-r="' + i + '"] [data-f=srcVendor]', sh); if (x) x.focus(); return; }
       r.src = r.src || { vendor: '', purchaseDate: '', poNumber: '', label: '' }; r.src.vendor = e.target.value; r.src.label = receiptLabel([r.src]); return;
     }
+    if (f === 'srcDatePick') { // the line's date, from the list (or any day, on the calendar)
+      if (e.type !== 'change') return;
+      if (e.target.value === '__pick') { r._pickDate = true; sh._draw(); const x = $('#puRows tr[data-r="' + i + '"] [data-f=srcDate]', sh); if (x) { x.focus(); try { x.showPicker(); } catch (er) { } } return; }
+      r.src = r.src || { vendor: '', purchaseDate: '', poNumber: '', label: '' }; r.src.purchaseDate = e.target.value; r.src.label = receiptLabel([r.src]); sh._dateList = null; return;
+    }
+    if (f === 'srcDate' && e.type === 'change') { r._pickDate = false; r.src = r.src || { vendor: '', purchaseDate: '', poNumber: '', label: '' }; r.src.purchaseDate = e.target.value; r.src.label = receiptLabel([r.src]); sh._draw(); return; }
     if (f === 'srcVendor' && e.type === 'change') { r._newSup = false; r.src = r.src || { vendor: '', purchaseDate: '', poNumber: '', label: '' }; r.src.vendor = e.target.value.trim(); r.src.label = receiptLabel([r.src]); sh._draw(); return; }
     if (f === 'srcVendor' || f === 'srcDate') { r.src = r.src || { vendor: '', purchaseDate: '', poNumber: '', label: '' }; r.src[f === 'srcVendor' ? 'vendor' : 'purchaseDate'] = e.target.value.trim(); r.src.label = receiptLabel([r.src]); return; } // the line's own supplier / date
     r[f] = e.target.value;
@@ -696,6 +709,8 @@ const TPL_COLS = [ // [key, template column, names it goes by (lower case, lette
 /** the template's own columns, in its order (what "Download in template form" writes) */
 const TPL_HEAD = ['Receipt', 'Date', 'Supplier', 'Bought From', 'Description', 'Category', 'Subcategory', 'Brand', 'Model', 'Condition', 'Shelf Price', 'Price Each', 'Selling Price', 'Quantity', 'Total', 'Tax %', 'Line Tax', 'Line Total', 'Receipt Tax', 'Pack Of', 'Unit', 'Size', 'Size Unit', 'Expiry Date', 'Barcode', 'Weight (kg)', 'Notes'];
 const colNorm = (h) => String(h ?? '').toLowerCase().replace(/%/g, 'pct').replace(/[^a-z0-9]/g, '');
+/** a column name in the file: a French one ("Prix unitaire", from a template downloaded in French) is read as its English name */
+const colKey = (h) => colNorm(typeof untr === 'function' ? untr(String(h ?? '').trim()) : h);
 const colLetter = (i) => XLSX.utils.encode_col(i);
 const cellTxt = (v) => String(v ?? '').trim();
 const STORE_RE = /costco|sam'?s\s*club|wal-?mart|target|total\s*wine|dollar\s*(tree|general)|b-?stock|amazon|best\s*buy|home\s*depot|lowe'?s|kroger|aldi|publix|bj'?s|cvs|walgreens|trader\s*joe|whole\s*foods|marshalls|tj\s*maxx|ross|macy|kohl|ebay|liquidat|h-?e-?b\b|safeway|wegmans|meijer|food\s*lion|ikea|staples|office\s*depot|five\s*below|big\s*lots|burlington|sephora|ulta|carrefour|santa\s*lucia|mahima|casino|super\s*u|market|supermarch|march[eé]|store|shop|boutique|wholesale/i;
@@ -703,14 +718,14 @@ const STORE_RE = /costco|sam'?s\s*club|wal-?mart|target|total\s*wine|dollar\s*(t
 function colHeaderRow(rows) {
   let best = { hr: -1, score: 0 };
   for (let i = 0; i < Math.min(25, rows.length); i++) {
-    const got = new Set(); (rows[i] || []).forEach((c) => { const n = colNorm(c); if (!n) return; const t = TPL_COLS.find((f) => f[2].includes(n)); if (t) got.add(t[0]); });
+    const got = new Set(); (rows[i] || []).forEach((c) => { const n = colKey(c); if (!n) return; const t = TPL_COLS.find((f) => f[2].includes(n)); if (t) got.add(t[0]); });
     if (got.size > best.score) best = { hr: i, score: got.size };
   }
   return best;
 }
 /** template column → the file's columns ([first choice, used when it is empty]) — by name, then the seller by what is in it */
 function colAutoMap(rows, hr) {
-  const head = (rows[hr] || []).map(colNorm); const map = {}; const used = new Set(); const why = {};
+  const head = (rows[hr] || []).map((h) => colKey(h)); const map = {}; const used = new Set(); const why = {};
   const width = rows.reduce((a, r) => Math.max(a, (r || []).length), 0);
   TPL_COLS.forEach(([k, , names]) => {
     const hits = []; names.forEach((n, rank) => head.forEach((h, c) => { if (h === n && !used.has(c)) hits.push([rank, c]); }));
@@ -762,7 +777,7 @@ function colPick(wb) {
   if (!best || best.hr < 0) return best ? Object.assign(best, { hr: 0 }, colAutoMap(best.rows, 0)) : null;
   const am = colAutoMap(best.rows, best.hr);
   const head = best.rows[best.hr].map(cellTxt);
-  const exact = (k, label) => am.map[k] && colNorm(head[am.map[k][0]]) === colNorm(label);
+  const exact = (k, label) => am.map[k] && colKey(head[am.map[k][0]]) === colNorm(label);
   best.direct = best.hr === 0 && !am.why.vendor && exact('name', 'Description') && exact('qty', 'Quantity') && (exact('price', 'Price Each') || exact('total', 'Total'));
   return Object.assign(best, am);
 }

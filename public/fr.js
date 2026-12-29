@@ -9420,4 +9420,5 @@ i18nStart({"% / year":"% / an",
 "Tap one to see it. The receipt you are on stays open.":"Touchez-en un pour le voir. Le reçu en cours reste ouvert.",
 "new":"nouveau",
 "New supplier…":"Nouveau fournisseur…",
+"Pick a date…":"Choisir une date…",
 });
