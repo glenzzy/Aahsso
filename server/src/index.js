@@ -1626,6 +1626,8 @@ app.post('/api/menu/:key/call', menuCallLimiter, wrap(async (req, res) => {
 }));
 // public legal pages (linked from the website footer, sign-up, and app stores / developer portals such as TikTok)
 app.get(['/privacy', '/privacy-policy'], (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'privacy.html')));
+// the purchase template to send to whoever does the buying (no account needed)
+app.get(['/purchase-template', '/modele-achats'], (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'purchase-template.html')));
 app.get(['/terms', '/terms-of-service'], (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'terms.html')));
 app.get('/t/:key/:token', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'menu.html')));
 app.get('/m/:key', wrap(async (req, res) => {

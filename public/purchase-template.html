@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en" data-lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Purchase template · Aahsso</title>
+<meta name="description" content="The Excel sheet to list what you bought: one row per item, with its supplier, date, quantity, price and tax.">
+<link rel="stylesheet" href="/legal.css">
+<style>
+  .dl{display:inline-flex;align-items:center;gap:10px;margin:8px 0 6px;padding:14px 22px;border:0;border-radius:12px;background:#0D5C63;color:#fff;font:inherit;font-size:16px;font-weight:600;cursor:pointer}
+  .dl:hover{background:#0a4a50}
+  .dl:disabled{opacity:.6;cursor:wait}
+  .dl svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  .cols{width:100%;border-collapse:collapse;margin:10px 0 4px;font-size:14px}
+  .cols th,.cols td{text-align:left;padding:8px 10px;border-bottom:1px solid #e6e3dc;vertical-align:top}
+  .cols th{font-size:12px;font-weight:600;color:#6b6b6b;text-transform:uppercase;letter-spacing:.03em}
+  .cols td:first-child{white-space:nowrap;font-weight:600}
+  .opt td{color:#6b6b6b}
+  .auto{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;background:#eef6f5;color:#0D5C63;font-size:11px;font-weight:600}
+  .err{color:#b3261e;font-size:14px}
+  @media (max-width:600px){.cols thead{display:none}.cols tr{display:block;padding:9px 0;border-bottom:1px solid #e6e3dc}.cols td{display:block;padding:1px 0;border:0}.cols td:first-child{white-space:normal}.dl{width:100%;justify-content:center}}
+</style>
+<script src="/legal.js" defer></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" defer></script>
+<script src="/purchase-tpl.js" defer></script>
+</head>
+<body>
+<span hidden lang-title="en">Purchase template · Aahsso</span><span hidden lang-title="fr">Modèle d'achats · Aahsso</span>
+<header class="top">
+  <a class="brand" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#0D5C63"/><circle cx="14.6" cy="17.4" r="6" fill="none" stroke="#fff" stroke-width="3"/><path d="M20.6 11.2v12.4" stroke="#fff" stroke-width="3" stroke-linecap="round"/><circle cx="24.4" cy="8.2" r="2.6" fill="#E8A33D"/></svg>aahsso</a>
+  <div class="lang" role="group" aria-label="Language"><button type="button" data-setlang="en">English</button><button type="button" data-setlang="fr">Français</button></div>
+</header>
+<main><article class="doc">
+
+<div lang-block="en">
+<h1>Purchase template</h1>
+<p>One Excel sheet to list what you bought: <b>one row per item</b>. Fill it, then send it back to the business that asked you, or upload it in Aahsso (<b>Buy → New purchase → Import Excel</b>).</p>
+<button type="button" class="dl" data-dl><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg>Download the template (Excel)</button>
+<p class="err" data-err hidden>The download needs an internet connection. Check it and try again.</p>
+<h2>The columns</h2>
+<table class="cols">
+<thead><tr><th>Column</th><th>What to type</th></tr></thead>
+<tbody>
+<tr><td>Receipt</td><td>The receipt or invoice number. Rows with the same number are one receipt, even with different suppliers or dates.</td></tr>
+<tr><td>Date</td><td>The day this item was bought.</td></tr>
+<tr><td>Supplier</td><td>Where this item was bought (a shop, a market seller, a website…).</td></tr>
+<tr><td>Description</td><td>The item, as on the receipt.</td></tr>
+<tr><td>Quantity</td><td>How many.</td></tr>
+<tr><td>Price Each</td><td>The price of one, before tax.</td></tr>
+<tr><td>Tax %</td><td>This item's tax rate (0 = no tax). One tax for the whole receipt? Leave it empty and type the amount once in <b>Receipt Tax</b>.</td></tr>
+<tr><td>Total · Line Tax · Line Total</td><td>Nothing to type <span class="auto">filled in for you</span></td></tr>
+<tr class="opt"><td>Receipt Tax … Notes</td><td>Optional: Category, Condition, Pack Of, Weight, Barcode, Expiry Date, Notes. Fill only what you have.</td></tr>
+</tbody>
+</table>
+<p>The file has an example to show the way: receipt INV-204 with two suppliers, and a receipt with one tax for everything. Replace it with your own rows.</p>
+</div>
+
+<div lang-block="fr">
+<h1>Modèle d'achats</h1>
+<p>Une feuille Excel pour lister ce que vous avez acheté : <b>une ligne par article</b>. Remplissez-la, puis renvoyez-la à l'entreprise qui vous l'a demandée, ou importez-la dans Aahsso (<b>Acheter → Nouvel achat → Importer Excel</b>).</p>
+<button type="button" class="dl" data-dl><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg>Télécharger le modèle (Excel)</button>
+<p class="err" data-err hidden>Le téléchargement a besoin d'une connexion internet. Vérifiez-la et réessayez.</p>
+<h2>Les colonnes</h2>
+<table class="cols">
+<thead><tr><th>Colonne</th><th>Quoi taper</th></tr></thead>
+<tbody>
+<tr><td>Reçu</td><td>Le numéro du reçu ou de la facture. Les lignes avec le même numéro forment un seul reçu, même avec des fournisseurs ou des dates différents.</td></tr>
+<tr><td>Date</td><td>Le jour où cet article a été acheté.</td></tr>
+<tr><td>Fournisseur</td><td>Où cet article a été acheté (une boutique, un vendeur du marché, un site…).</td></tr>
+<tr><td>Description</td><td>L'article, comme sur le reçu.</td></tr>
+<tr><td>Quantité</td><td>Combien.</td></tr>
+<tr><td>Prix unitaire</td><td>Le prix d'un seul, hors taxe.</td></tr>
+<tr><td>Taxe %</td><td>Le taux de taxe de cet article (0 = sans taxe). Une seule taxe pour tout le reçu ? Laissez vide et tapez le montant une fois dans <b>Taxe du reçu</b>.</td></tr>
+<tr><td>Total · Taxe de la ligne · Total de la ligne</td><td>Rien à taper <span class="auto">calculé pour vous</span></td></tr>
+<tr class="opt"><td>Taxe du reçu … Notes</td><td>Facultatif : Catégorie, État, Paquet de, Poids, Code-barres, Date d'expiration, Notes. Remplissez seulement ce que vous avez.</td></tr>
+</tbody>
+</table>
+<p>Le fichier contient un exemple pour montrer comment faire : le reçu INV-204 avec deux fournisseurs, et un reçu avec une seule taxe pour tout. Remplacez-le par vos propres lignes.</p>
+</div>
+
+</article></main>
+<footer class="foot"><span>© 2026 Bullekam · Aahsso</span><a href="/privacy">Privacy Policy / Confidentialité</a><a href="/terms">Terms of Service / Conditions</a><a href="/">www.aahsso.com</a></footer>
+<script>
+/* the file is made here, in the browser, in the page's language (the same file as in the app) */
+document.addEventListener('click', function (e) {
+  var b = e.target.closest('[data-dl]'); if (!b) return;
+  var box = b.parentNode.querySelector('[data-err]');
+  if (!window.XLSX || !window.PurchaseTpl) { if (box) box.hidden = false; return; }
+  if (box) box.hidden = true;
+  var lang = document.documentElement.dataset.lang === 'fr' ? 'fr' : 'en';
+  var d = new Date(); var today = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  var blob = PurchaseTpl.blob(XLSX, today, lang, lang === 'fr' ? PurchaseTpl.trFr : null);
+  var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = PurchaseTpl.fileName(lang);
+  document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+});
+</script>
+</body>
+</html>

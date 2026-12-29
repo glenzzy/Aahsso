@@ -51,6 +51,14 @@
       "destination": "/privacy.html"
     },
     {
+      "source": "/purchase-template",
+      "destination": "/purchase-template.html"
+    },
+    {
+      "source": "/modele-achats",
+      "destination": "/purchase-template.html"
+    },
+    {
       "source": "/terms",
       "destination": "/terms.html"
     },

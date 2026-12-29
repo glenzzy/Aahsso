@@ -47,7 +47,7 @@ VIEWS.buy = {
       return '<div class="kpis mb2">' + kpi('Bought this month', F(spent), nMonth + ' purchase' + (nMonth === 1 ? '' : 's') + (tax ? ' · tax ' + fmt(tax) : '')) + kpi('Owed to suppliers', F(owed), 'unpaid or part paid') + '</div>' +
         puqBanner() + '<div class="toolbar mb"><button class="btn pri" data-a="newPurchase">' + ic('plus') + 'New purchase</button>' + (K.info && K.info.receiptScan && has('receiptScan') ? '<button class="btn" data-a="scanPurchase">' + ic('cam') + 'Scan a receipt</button>' : '') + (typeof isResto === 'function' && isResto() ? '<button class="btn" data-a="buyDrinks">' + ic('glass') + 'Buy drinks</button>' + (typeof hasStation === 'function' && hasStation('kitchen') ? '<button class="btn" data-a="buyIngredients">' + ic('chef') + 'Buy ingredients</button>' : '') : '') +
           '<div class="search grow">' + ic('search') + '<input class="inp" placeholder="Search supplier, item, receipt or txn ID" value="' + esc(K.ui.buyQ || '') + '" data-c="buyQ"></div>' +
-          (can('purchases') ? '<button class="btn ghost" data-a="rpScan" title="Find items on more than one line and purchases entered twice">' + ic('check') + 'Check for repeats</button>' : '') + (can('export') ? '<button class="btn ghost" data-a="exportPurch" title="Download as Excel">' + ic('dl') + 'Excel</button>' : '') + '</div>' +
+          (can('purchases') ? '<button class="btn ghost" data-a="tplShare" title="The Excel sheet to fill, and a link to send to whoever does your buying">' + ic('dl') + 'Template</button><button class="btn ghost" data-a="rpScan" title="Find items on more than one line and purchases entered twice">' + ic('check') + 'Check for repeats</button>' : '') + (can('export') ? '<button class="btn ghost" data-a="exportPurch" title="Download as Excel">' + ic('dl') + 'Excel</button>' : '') + '</div>' +
         buyBySeg() + buyList(groups);
     }
     return '' +
@@ -55,7 +55,7 @@ VIEWS.buy = {
         '<div class="card kpi"><div class="l">Waiting to ship</div><div class="v">' + fmt(waitU) + ' <span class="hint">units</span></div><div class="s">' + (waitU && can('containers') ? '<a href="#ship">Put them in a shipment →</a>' : 'bought, not shipped yet') + '</div></div></div>' +
       puqBanner() + '<div class="toolbar mb"><button class="btn pri" data-a="newPurchase">' + ic('plus') + 'New purchase</button>' + (K.info && K.info.receiptScan && has('receiptScan') ? '<button class="btn" data-a="scanPurchase">' + ic('cam') + 'Scan a receipt</button>' : '') +
         '<div class="search grow">' + ic('search') + '<input class="inp" placeholder="Search seller, item, receipt or txn ID" value="' + esc(K.ui.buyQ || '') + '" data-c="buyQ"></div>' +
-        (can('purchases') ? '<button class="btn ghost" data-a="rpScan" title="Find items on more than one line and purchases entered twice">' + ic('check') + 'Check for repeats</button>' : '') + (can('export') ? '<button class="btn ghost" data-a="exportPurch" title="Download as Excel">' + ic('dl') + 'Excel</button>' : '') + '</div>' +
+        (can('purchases') ? '<button class="btn ghost" data-a="tplShare" title="The Excel sheet to fill, and a link to send to whoever does your buying">' + ic('dl') + 'Template</button><button class="btn ghost" data-a="rpScan" title="Find items on more than one line and purchases entered twice">' + ic('check') + 'Check for repeats</button>' : '') + (can('export') ? '<button class="btn ghost" data-a="exportPurch" title="Download as Excel">' + ic('dl') + 'Excel</button>' : '') + '</div>' +
       '<div class="row wrap between mb buy-bar"><div class="chips">' + [['all', 'All'], ['us', 'Waiting to ship'], ['transit', 'Shipping'], ['warehouse', 'In stock']].map(([k, l]) => '<button class="chip' + (f === k ? ' on' : '') + '" data-a="buyF" data-v="' + k + '">' + l + '</button>').join('') + '</div>' + buyBySeg(true) + '</div>' +
       buyList(groups);
   },
@@ -228,7 +228,7 @@ function purchaseForm(pre) {
         '<details class="pu-extra"><summary>Not collected yet?</summary><div class="pu-extra-b">' +
           field('Collected from the ' + who + '?', sel('puCollected', [['yes', 'Yes, we have the goods'], ['no', 'No — pick up later']], 'yes')) + '</div></details></section>' +
       // items
-      '<section class="pu-sec"><div class="pu-h2"><h3 class="pu-t3">Items</h3><div class="row gap6">' + (K.info && K.info.receiptScan && has('receiptScan') ? '<button type="button" class="btn sm" data-a="puScan">' + ic('cam', 'sm') + 'Scan receipt</button>' : '') + '<button type="button" class="btn sm ghost" data-a="puImport">' + ic('up', 'sm') + 'Import Excel</button><button type="button" class="btn sm ghost" data-a="tplPurch">' + ic('dl', 'sm') + 'Template</button></div></div>' +
+      '<section class="pu-sec"><div class="pu-h2"><h3 class="pu-t3">Items</h3><div class="row gap6">' + (K.info && K.info.receiptScan && has('receiptScan') ? '<button type="button" class="btn sm" data-a="puScan">' + ic('cam', 'sm') + 'Scan receipt</button>' : '') + '<button type="button" class="btn sm ghost" data-a="puImport">' + ic('up', 'sm') + 'Import Excel</button><button type="button" class="btn sm ghost" data-a="tplShare">' + ic('dl', 'sm') + 'Template</button></div></div>' +
         '<div class="pu-tw"><table class="t pu-t2' + (st ? ' pu-st' : '') + '"><thead id="puThead"><tr><th>Item</th><th>Qty</th>' + (st ? '<th>Unit</th>' : '') + '<th title="Units you will sell for each one bought (e.g. a carton of 24)">Pack of</th>' + (st ? '' : '<th>Weight each (kg)</th>') + '<th id="puPriceH">Price each</th>' + (st ? '<th title="What you sell one unit for — the same selling price as in Stock, the till and price labels">Selling price (' + esc(baseSym()) + ')</th>' : '') + '<th class="r pu-thtax" id="puTaxH">Tax</th><th class="r" title="Price × quantity + the line\'s tax">Total</th><th></th></tr></thead><tbody id="puRows"></tbody></table></div>' +
         '<div class="pu-under"><button type="button" class="btn sm" data-a="puAdd">' + ic('plus', 'sm') + 'Add item</button>' +
           '<div class="pu-taxrow"><span class="pu-tl">Tax</span><input class="inp" id="puTax" inputmode="decimal" placeholder="0.00" autocomplete="off" aria-label="Tax"><span class="seg sm" id="puTaxMode"><button type="button" data-a="puTaxMode" data-v="pct">%</button><button type="button" class="on" data-a="puTaxMode" data-v="amt" id="puTaxCur">$</button></span><span class="money pu-taxv" id="puTaxV"></span></div></div>' +
@@ -577,7 +577,7 @@ function parsePurchaseRows(rows) {
   const lines = rows.map((r0) => { const r = 'Line Tax' in r0 && 'Line Total' in r0 ? Object.fromEntries(Object.entries(r0).filter(([k]) => k !== 'Line Total')) : r0; return { // the template's Line Total = Total + Line Tax: never read as the Total
     purchaseDate: xlDate(pickCol(r, ['Date', 'Purchase Date'])), sourceType: String(pickCol(r, ['Source', 'Bought From'])), vendor: String(pickCol(r, ['Supplier', 'Seller', 'Store', 'Vendor'])).trim(), poNumber: String(pickCol(r, ['Order No', 'Receipt', 'PO', 'Order'])),
     name: String(pickCol(r, ['Description', 'Item Description', 'Product Name', 'Title', 'Item', 'Name'])).trim(), brand: String(pickCol(r, ['Brand', 'Make', 'Manufacturer'])).trim(), model: String(pickCol(r, ['Model', 'Model No', 'Model Number', 'MPN'])).trim(), category: String(pickCol(r, ['Category', 'Department'])), subcategory: String(pickCol(r, ['Subcategory', 'Sub Category', 'Class'])),
-    condition: (() => { const c = String(pickCol(r, ['Condition', 'Grade'])).toLowerCase(); return !c ? 'New' : /open|box/.test(c) ? 'Open box' : /refurb/.test(c) ? 'Refurbished' : /damag|part|salvage/.test(c) ? 'Damaged / Parts' : /used|return/.test(c) ? 'Used' : 'New'; })(),
+    condition: (() => { const c = String(pickCol(r, ['Condition', 'Grade'])).toLowerCase(); return !c ? 'New' : /open|box|ouvert/.test(c) ? 'Open box' : /refurb|recondition/.test(c) ? 'Refurbished' : /damag|part|salvage|endommag|pi[eè]ce/.test(c) ? 'Damaged / Parts' : /used|return|occasion|usag/.test(c) ? 'Used' : 'New'; })(),
     regularPrice: num(pickCol(r, ['Regular Price', 'Shelf Price', 'Retail Price', 'MSRP', 'Unit Retail', 'Ext Retail'])) || '', unitCost: pickCol(r, ['Price Paid', 'Price Each', 'Unit Cost', 'Unit Price', 'Cost', 'Price'], /shelf|retail|regular|msrp|total|tax|ext|amount|sell/i), sellPrice: num(pickCol(r, ['Selling Price', 'Sell Price', 'Sell At', 'Resale Price'])) || '', qty: Math.floor(num(pickCol(r, ['Quantity', 'Qty', 'Units']))) || 1,
     expiry: xlDate(pickCol(r, ['Expiry Date', 'Expiry', 'Expiration'])), barcode: String(pickCol(r, ['Barcode', 'UPC', 'EAN'])), notes: String(pickCol(r, ['Notes'])),
     unit: String(pickCol(r, ['Unit', 'Sold By'])), size: num(pickCol(r, ['Size'])) || null, weight: num(pickCol(r, ['Weight (kg)', 'Weight Kg', 'Weight', 'Kg'])) || '', sizeUnit: String(pickCol(r, ['Size Unit', 'Weight Unit'])), packOf: Math.max(1, Math.floor(num(pickCol(r, ['Pack Of', 'Units Per Pack', 'Pack'])) || 1)),
@@ -617,6 +617,7 @@ function parsePurchaseRows(rows) {
     l.check = ck.join('; ');
     if (!KC.SIZE_UNITS[l.sizeUnit]) { const mm = { kgs: 'kg', lbs: 'lb', ounce: 'oz', liter: 'L', litre: 'L', l: 'L', ml: 'mL', gallon: 'gal', floz: 'fl oz' }[String(l.sizeUnit).toLowerCase().replace(/[^a-z]/g, '')]; l.sizeUnit = mm || ''; }
     l.category = String(l.category || '').trim(); l.subcategory = String(l.subcategory || '').trim();
+    if (l.category && !catOpts().includes(l.category) && catOpts().includes(enCol(l.category))) l.category = enCol(l.category); // "Alimentation et snacks" (a French sheet) = "Food & Snacks"
     if (l.category && !catOpts().includes(l.category)) { const k = catOpts().find((c) => c.toLowerCase() === l.category.toLowerCase()); if (k) l.category = k; } // "wine" = "Wine"
     if (!l.category) { l.category = /tv|speaker|audio|laptop|phone|electr|computer|tablet/i.test(l.name + l.category) ? (catOpts().includes('Electronics') ? 'Electronics' : defCat()) : (catOpts().includes('Other') ? 'Other' : defCat()); l.subcategory = l.subcategory || subOpts(l.category)[0] || ''; } // the sheet's own category is kept (added to the list when saved)
   });
@@ -664,7 +665,7 @@ A.puImport = async (el) => {
   try {
     const wb = await readSheet(f); const pick = colPick(wb);
     if (!pick) return toast('This file has no rows to read', true);
-    if (pick.direct) lines = parsePurchaseRows(XLSX.utils.sheet_to_json(wb.Sheets[pick.sheet], { defval: '' })); // already the template: straight in
+    if (pick.direct) lines = parsePurchaseRows(XLSX.utils.sheet_to_json(wb.Sheets[pick.sheet], { defval: '' }).map((o) => { const n = {}; for (const k in o) n[enCol(k)] = o[k]; return n; })); // already the template (English or French): straight in
     else { lines = await colMapSheet(wb, f.name, pick); if (!lines) return; } // another layout: match its columns first
   } catch (e) { return toast('Could not read this file: ' + e.message, true); }
   if (!lines.length) return toast('No item rows found. Use the template column names.', true);
@@ -707,10 +708,11 @@ const TPL_COLS = [ // [key, template column, names it goes by (lower case, lette
   ['notes', 'Notes', ['notes', 'note', 'comments', 'comment', 'remarks', 'remark']],
 ];
 /** the template's own columns, in its order (what "Download in template form" writes) */
-const TPL_HEAD = ['Receipt', 'Date', 'Supplier', 'Bought From', 'Description', 'Category', 'Subcategory', 'Brand', 'Model', 'Condition', 'Shelf Price', 'Price Each', 'Selling Price', 'Quantity', 'Total', 'Tax %', 'Line Tax', 'Line Total', 'Receipt Tax', 'Pack Of', 'Unit', 'Size', 'Size Unit', 'Expiry Date', 'Barcode', 'Weight (kg)', 'Notes'];
+const TPL_HEAD = ['Receipt', 'Date', 'Supplier', 'Description', 'Quantity', 'Price Each', 'Tax %', 'Total', 'Line Tax', 'Line Total', 'Receipt Tax', 'Category', 'Subcategory', 'Condition', 'Bought From', 'Brand', 'Model', 'Shelf Price', 'Selling Price', 'Pack Of', 'Unit', 'Size', 'Size Unit', 'Expiry Date', 'Barcode', 'Weight (kg)', 'Notes'];
 const colNorm = (h) => String(h ?? '').toLowerCase().replace(/%/g, 'pct').replace(/[^a-z0-9]/g, '');
 /** a column name in the file: a French one ("Prix unitaire", from a template downloaded in French) is read as its English name */
-const colKey = (h) => colNorm(typeof untr === 'function' ? untr(String(h ?? '').trim()) : h);
+const enCol = (h) => { const t = String(h ?? '').trim(); const u = typeof untr === 'function' ? untr(t) : t; return u !== t ? u : window.PurchaseTpl ? PurchaseTpl.unFr(t) : t; }; // the app's French, or the template's (the app may be in English)
+const colKey = (h) => colNorm(enCol(h));
 const colLetter = (i) => XLSX.utils.encode_col(i);
 const cellTxt = (v) => String(v ?? '').trim();
 const STORE_RE = /costco|sam'?s\s*club|wal-?mart|target|total\s*wine|dollar\s*(tree|general)|b-?stock|amazon|best\s*buy|home\s*depot|lowe'?s|kroger|aldi|publix|bj'?s|cvs|walgreens|trader\s*joe|whole\s*foods|marshalls|tj\s*maxx|ross|macy|kohl|ebay|liquidat|h-?e-?b\b|safeway|wegmans|meijer|food\s*lion|ikea|staples|office\s*depot|five\s*below|big\s*lots|burlington|sephora|ulta|carrefour|santa\s*lucia|mahima|casino|super\s*u|market|supermarch|march[eé]|store|shop|boutique|wholesale/i;
@@ -1080,45 +1082,24 @@ function puFill(sh, lines, intro, opts) {
   const checks = lines.filter((l) => l.check).length;
   toast((intro || '') + lines.length + ' line' + (lines.length === 1 ? '' : 's') + ' imported' + (noPrice ? ' · ' + noPrice + ' without a price' : '') + (checks ? ' · ' + checks + ' to check (⚠)' : '') + ' — check them, then save');
 }
-/* the template: Total = Price Each × Quantity, then Line Tax = the line's share of the Receipt Tax by cost — formulas that update while typing */
+/* the template: one short sheet (purchase-tpl.js, the same file as the public page /purchase-template) */
 A.tplPurch = () => {
-  // one receipt (INV-204) with two suppliers on two dates, each line with its own tax; then a receipt with one tax for the whole receipt
-  const d0 = todayStr(), d1 = KC.addDays(d0, -1);
-  const ex = [
-    { Receipt: 'INV-204', Date: d1, Supplier: 'Costco', 'Bought From': 'Store', Description: 'Quaker Oats Old Fashioned 2x2.6kg', Category: 'Food & Snacks', Subcategory: 'Cereal & Oats', Brand: 'Quaker', Model: 'Old Fashioned', Condition: 'New', 'Shelf Price': 12.99, 'Price Each': 9.98, Quantity: 10, 'Tax %': 8.25, 'Pack Of': 1, Unit: 'pack', Size: 2.6, 'Size Unit': 'kg', 'Expiry Date': '2027-06-30', Barcode: '', 'Weight (kg)': 2.6, Notes: '' },
-    { Receipt: 'INV-204', Date: d0, Supplier: 'Walmart', 'Bought From': 'Store', Description: 'Great Value Olive Oil 2L', Category: 'Food & Snacks', Subcategory: '', Brand: 'Great Value', Model: '', Condition: 'New', 'Shelf Price': 21.99, 'Price Each': 17.5, Quantity: 6, 'Tax %': 0, 'Pack Of': 1, Unit: 'bottle', Size: 2, 'Size Unit': 'L', 'Expiry Date': '', Barcode: '', 'Weight (kg)': 2, Notes: '' },
-    { Receipt: 'INV-204', Date: d0, Supplier: 'Walmart', 'Bought From': 'Store', Description: 'Samsung 55" Crystal UHD TV', Category: 'Electronics', Subcategory: '', Brand: 'Samsung', Model: 'UN55DU7200', Condition: 'Open box', 'Shelf Price': 429.99, 'Price Each': 298, Quantity: 2, 'Tax %': 8.25, 'Pack Of': 1, Unit: 'piece', Size: '', 'Size Unit': '', 'Expiry Date': '', Barcode: '', 'Weight (kg)': 17, Notes: '' },
-    { Receipt: 'R-1187', Date: d0, Supplier: "Sam's Club", 'Bought From': 'Store', Description: 'Member\'s Mark Paper Towels 12 rolls', Category: 'Household', Subcategory: '', Brand: 'Member\'s Mark', Model: '', Condition: 'New', 'Shelf Price': 24.98, 'Price Each': 21.98, Quantity: 4, 'Receipt Tax': 9.86, 'Pack Of': 1, Unit: 'pack', Size: '', 'Size Unit': '', 'Expiry Date': '', Barcode: '', 'Weight (kg)': 3.4, Notes: '' },
-    { Receipt: 'R-1187', Date: d0, Supplier: "Sam's Club", 'Bought From': 'Store', Description: 'Tide Pods 152 ct', Category: 'Household', Subcategory: '', Brand: 'Tide', Model: '', Condition: 'New', 'Shelf Price': 33.98, 'Price Each': 28.98, Quantity: 3, 'Receipt Tax': '', 'Pack Of': 1, Unit: 'pack', Size: '', 'Size Unit': '', 'Expiry Date': '', Barcode: '', 'Weight (kg)': 3.7, Notes: '' },
-  ];
-  const r2 = (v) => Math.round(v * 100) / 100;
-  // the same figures the formulas give (the formulas then keep them right while typing)
-  const tot = (r) => r2(r['Price Each'] * r.Quantity);
-  const rows = ex.map((r) => {
-    const mine = ex.filter((x) => x.Receipt === r.Receipt); const sub = mine.reduce((a, x) => a + tot(x), 0); const T = mine.reduce((a, x) => a + (num(x['Receipt Tax']) || 0), 0);
-    const lt = r['Tax %'] !== undefined && r['Tax %'] !== '' ? r2(tot(r) * r['Tax %'] / 100) : sub ? r2(tot(r) / sub * T) : '';
-    const o = {}; TPL_HEAD.forEach((k) => { o[k] = k === 'Total' ? tot(r) : k === 'Line Tax' ? lt : k === 'Line Total' ? r2(tot(r) + (num(lt) || 0)) : r[k] ?? ''; }); return o;
-  });
-  const how = [
-    { Column: 'One row per item', 'How to fill it': 'Type every line of the receipt on its own row. Rows with the same Receipt number are one receipt (one purchase), even when their Supplier or Date differ.' },
-    { Column: 'Receipt', 'How to fill it': 'The receipt or invoice number. Leave it empty and rows with the same Date and Supplier are one receipt.' },
-    { Column: 'Date', 'How to fill it': 'The day this line was bought. Each line can have its own date.' },
-    { Column: 'Supplier', 'How to fill it': 'Who this line was bought from. One receipt can have several suppliers: each line keeps its own. When you save, you choose who the purchase is paid to.' },
-    { Column: 'Total', 'How to fill it': 'Price Each × Quantity, worked out for you. If the receipt only shows the line total, type it here and leave Price Each empty.' },
-    { Column: 'Tax %', 'How to fill it': 'This line\'s own tax rate (e.g. 8.25). 0 = no tax on this line. Leave it empty when you use Receipt Tax instead.' },
-    { Column: 'Line Tax', 'How to fill it': 'Worked out for you: Total × Tax %, or, without Tax %, the line\'s share of the Receipt Tax by cost (Line Total ÷ all the receipt\'s Totals × Receipt Tax).' },
-    { Column: 'Line Total', 'How to fill it': 'Worked out for you: Total + Line Tax, what this line costs with its tax. All the Line Totals of a receipt add up to what you paid.' },
-    { Column: 'Receipt Tax', 'How to fill it': 'Only when the receipt prints one tax for everything: that amount, typed once on the receipt\'s first row. Leave Tax % empty on its rows.' },
-    { Column: 'Notes', 'How to fill it': 'Anything to remember. "CHECK [Field]: reason" marks the line ⚠ Check.' },
-  ];
-  // Line Tax: the line's own rate, else its share of the receipt's tax (receipt = same Receipt no.; no number: same Date and Supplier)
-  const share = (crit) => 'ROUND({Total}/SUMIFS({@Total},' + crit + ')*SUMIFS({@Receipt Tax},' + crit + '),2)';
-  xlsxDownload('Purchase-template.xlsx', { Purchases: rows, 'How to fill': how }, { _blank: 50, Purchases: {
-    Total: 'IF(OR({Price Each}="",{Quantity}=""),"",ROUND({Price Each}*{Quantity},2))',
-    'Line Total': 'IF({Total}="","",ROUND({Total}+N({Line Tax}),2))',
-    'Line Tax': 'IF({Total}="","",IF({Tax %}<>"",ROUND({Total}*{Tax %}/100,2),IFERROR(IF({Receipt}<>"",' + share('{@Receipt},{Receipt}&""') + ',' + share('{@Date},{Date}&"",{@Supplier},{Supplier}&"",{@Receipt},""') + '),0)))',
-  } });
+  if (!window.XLSX || !window.PurchaseTpl) return toast('Excel library still loading — try again in a moment', true);
+  const lang = window.LANG === 'fr' ? 'fr' : 'en';
+  saveFile(PurchaseTpl.fileName(lang), PurchaseTpl.blob(XLSX, todayStr(), lang)); // the app's own translation turns the column names into French
 };
+/** the link to send to whoever does the buying: the template, with how to fill it, no account needed */
+const tplLink = () => location.origin + '/purchase-template' + (window.LANG === 'fr' ? '?lang=fr' : '');
+A.tplShare = () => {
+  const url = tplLink();
+  const sh = openSheet({ title: tr('Purchase template'), body: '<p class="small mb">' + tr('One short Excel sheet: a row per item bought, with its supplier, date, quantity, price and tax. Fill it, then upload it here: New purchase → Import Excel.') + '</p>' +
+    '<div class="tpl-link"><input class="inp" id="tplUrl" readonly value="' + esc(url) + '" aria-label="' + esc(tr('Link')) + '"><button type="button" class="btn" id="tplCopy">' + ic('copy', 'sm') + tr('Copy link') + '</button></div>' +
+    '<p class="tiny muted mt">' + tr('Send this link to whoever does your buying (an agent, a supplier, a colleague): they download the template without an account.') + '</p>',
+    foot: '<button class="btn" data-a="tplPurch">' + ic('dl', 'sm') + tr('Download') + '</button>' + (navigator.share ? '<button class="btn" id="tplNative">' + ic('up', 'sm') + tr('Share') + '</button>' : '') + '<a class="btn pri grow" id="tplWa" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent(tr('Please fill this purchase sheet (one row per item) and send it back:') + ' ' + url) + '">' + ic('wa', 'sm') + tr('Send on WhatsApp') + '</a>' });
+  $('#tplCopy', sh).onclick = async () => { try { await navigator.clipboard.writeText(url); toast(tr('Link copied')); } catch (e) { const i = $('#tplUrl', sh); i.select(); document.execCommand && document.execCommand('copy'); toast(tr('Link copied')); } };
+  const n = $('#tplNative', sh); if (n) n.onclick = () => navigator.share({ title: tr('Purchase template'), url }).catch(() => {});
+};
+
 /* ================= 2 · SHIP ================= */
 VIEWS.ship = {
   render() {
