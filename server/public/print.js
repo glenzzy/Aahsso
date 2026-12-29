@@ -52,7 +52,7 @@ const Printer = (() => {
     // the sale
     const meta = { meta: true };
     if (pb || s.tableLabel) two('Table', pb ? pb.table : s.tableLabel, meta);
-    two(pb ? 'Bill' : 'Receipt', s.no || '', meta); two('Date', fmtDate(saleDate(s)) + (s.createdAt ? ' ' + new Date(s.createdAt).toTimeString().slice(0, 5) : ''), meta);
+    two(pb ? 'Bill' : 'Receipt', (s.no || '') + (s.orderSrc ? ' · ' + s.orderSrc : ''), meta); two('Date', fmtDate(saleDate(s)) + (s.createdAt ? ' ' + new Date(s.createdAt).toTimeString().slice(0, 5) : ''), meta);
     if (d.showStaff && s.createdBy) two('Served by', s.createdBy, meta);
     if (d.showCustomer && receiptName(s)) two('Customer', receiptName(s), meta);
     rule();

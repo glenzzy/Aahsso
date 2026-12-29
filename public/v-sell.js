@@ -562,6 +562,22 @@ function coSummaries(root) {
 }
 ['input', 'change'].forEach((t) => document.addEventListener(t, (e) => { if (e.target.closest && e.target.closest('.co-sec')) coSummaries(e.target.closest('.scrim')); }));
 
+/* ---------- where the order came from: WA (WhatsApp / DM), WI (walk-in), RP (repeat buyer) — required on every sale ---------- */
+/** the customer has bought before (another sale, not cancelled) */
+function boughtBefore(custId, notId) { return !!custId && K.raw.sales.some((x) => x.customerId === custId && x.id !== notId && !x.opening && (K.C.saleX[x.id] || {}).status !== 'cancelled'); }
+/** the cart's order source: the one picked, else Repeat buyer when the customer has bought before */
+const cartSrc = () => K.cart.src || (boughtBefore(K.cart.customerId, K.cart.editingId) ? 'RP' : '');
+const srcBadge = (c) => c ? '<span class="badge src-' + c + '" title="' + esc(tr(KC.srcName(c))) + '">' + c + '</span>' : '<span class="badge src-none">—</span>';
+/** the three buttons (cart: data-a cartSrc; a saved sale: data-a saleSrcSet + data-id) */
+function srcPicker(cur, saleId) {
+  const auto = !saleId && !K.cart.src && cur === 'RP';
+  return '<div class="src-pick" role="radiogroup" aria-label="' + esc(tr('Order came from')) + '"><span class="src-l">' + tr('Order came from') + (saleId ? '' : ' <b class="req">*</b>') + (auto ? ' <span class="hint">· ' + tr('bought before') + '</span>' : '') + '</span><div class="src-bs">' +
+    KC.ORDER_SRC.map(([c, n]) => '<button type="button" role="radio" aria-checked="' + (cur === c) + '" class="src-b' + (cur === c ? ' on' : '') + '" data-a="' + (saleId ? 'saleSrcSet' : 'cartSrc') + '" data-v="' + c + '"' + (saleId ? ' data-id="' + saleId + '"' : '') + '><b>' + c + '</b><span>' + tr(n) + '</span></button>').join('') + '</div></div>';
+}
+A.cartSrc = (el) => { K.cart.src = el.dataset.v; saveCart(); const w = el.closest('.src-pick'); w.classList.remove('need'); $$('.src-b', w).forEach((b) => { b.classList.toggle('on', b === el); b.setAttribute('aria-checked', b === el); }); const h = $('.src-l .hint', w); if (h) h.remove(); };
+A.saleSrcSet = async (el) => { const s = byId('sales', el.dataset.id); if (!s || s.orderSrc === el.dataset.v) return; if (await save('sales', Object.assign({}, s, { orderSrc: el.dataset.v }))) { refreshSheets(); scheduleRender(); toast(tr('Order source') + ': ' + el.dataset.v + ' · ' + tr(KC.srcName(el.dataset.v))); } };
+const canSrcEdit = (s) => can('sell') && (can('salesAll') || s.createdById === K.me.id);
+
 /* ---------- checkout ---------- */
 A.checkout = () => {
   if (!K.cart.lines.length) return;
@@ -577,6 +593,7 @@ A.checkout = () => {
     const due = total + dFee + (editing ? num(editing.tip) : 0) - el._paid;
     setSheetBody(el, '<div class="col">' +
       '<div class="cust-pill" data-a="pickCustomer">' + (cu ? '<div class="av">' + esc(initials(cu.name)) + '</div><div class="grow"><div class="b">' + esc(cu.name) + '</div><div class="tiny muted">' + esc(cu.phone || '') + creditTag(cu) + '</div></div>' : '<div class="av">' + ic('users', 'sm') + '</div><div class="grow b">Walk-in customer — tap to select</div>') + ic('chev', 'sm') + '</div>' +
+      srcPicker(cartSrc()) +
       (cartFlagged().length ? '<div class="alert warn">' + ic('alert', 'sm') + '<div><b>' + tr('Price outside the allowed range') + '</b> · ' + tr('the sale is allowed and flagged for the manager') + '<div class="tiny">' + cartFlagged().map((x) => esc(x.name) + ': ' + fmt(x.price) + ' (' + tr(x.f === 'low' ? 'lowest' : 'highest') + ' ' + fmt(x.lim) + ')').join(' · ') + '</div></div></div>' : '') +
       '<div class="card pad"><div class="row between"><span class="muted">Subtotal (' + cartCount() + ' items)</span><span class="money b">' + F(sub) + '</span></div>' +
       (canOrAsk('discount') ? '<div class="row between mt"><span class="muted">Discount (' + baseSym() + ')' + (can('discount') ? '' : ' <span class="tiny">· manager approves</span>') + '</span><input class="inp price-in" inputmode="numeric" id="discIn" value="' + (disc || '') + '" placeholder="0"></div>' : '') +
@@ -650,6 +667,7 @@ async function completeSale(v) {
   }
   { const blk = KC.handOverBlock({ delivery: dl.delivery }, remaining, dl.delivery.status); if (blk) { toast(blk + ' Leave the delivery status on "To send", or take the payment now.', true); return false; } }
   if (pay && pay.amount > total - (editing ? KC.saleTotals(editing).paid : 0) + 0.5) { if (!(await confirmBox('Payment is more than the amount due. Record anyway?', 'Record'))) return false; }
+  const src = cartSrc(); if (!src) { const w = $('.src-pick', K.sheets[K.sheets.length - 1] || document); if (w) { w.classList.add('need'); w.scrollIntoView({ block: 'center', behavior: 'smooth' }); } toast(tr('Choose where this order came from: WA, WI or RP'), true); return false; }
   const d = new Date();
   const sale = Object.assign({}, editing || {
     id: uid('s_'), no: 'S' + String(d.getFullYear()).slice(2) + pad2(d.getMonth() + 1) + pad2(d.getDate()) + '-' + Math.random().toString(36).slice(2, 5).toUpperCase(),
@@ -657,7 +675,7 @@ async function completeSale(v) {
   });
   Object.assign(sale, {
     date: v.saleDate || todayStr(), customerId: cu ? cu.id : null, customerName: cu ? cu.name : (qc && qc.name) || 'Walk-in customer', customerPhone: cu ? cu.whatsapp || cu.phone || '' : (qc && qc.phone) || '',
-    lines, discount: num(K.cart.discount), notes: v.notes || '', locationId: K.loc,
+    lines, discount: num(K.cart.discount), notes: v.notes || '', locationId: K.loc, orderSrc: src,
   });
   if (tip) Object.assign(sale, { tip }, editing && editing.tipFor ? { tipFor: editing.tipFor, tipForName: editing.tipForName } : tipStaff(sale.createdById || K.me.id)); else { delete sale.tip; delete sale.tipFor; delete sale.tipForName; }
   // delivery: pickup → "collected?" question; delivery → its status (to send / sent / delivered)
@@ -689,7 +707,7 @@ function receiptText(s) {
   const st = S(), t = K.C.saleX[s.id] || KC.saleTotals(s);
   const L = ['*' + st.businessName + '*'];
   if (st.phone) L.push('Tel: ' + st.phone);
-  L.push('', 'Receipt: ' + s.no, 'Date: ' + fmtDate(saleDate(s))); if (receiptName(s)) L.push('Customer: ' + receiptName(s)); L.push('');
+  L.push('', 'Receipt: ' + s.no + (s.orderSrc ? ' · ' + s.orderSrc : ''), 'Date: ' + fmtDate(saleDate(s))); if (receiptName(s)) L.push('Customer: ' + receiptName(s)); L.push('');
   KC.shownLines(s).forEach((l) => L.push('• ' + l.name + (l.isPack ? ' (' + packOf(l) + ')' : itemNote(l) ? ' (' + itemNote(l) + ')' : '') + '\n   ' + (l.isPack ? fmtQ(l.qty) + ' × ' + fmt(l.unitPrice) : KC.lineQtyText(l, fmt)) + ' = ' + F(l.qty * l.unitPrice)));
   L.push('');
   if (t.discount) L.push('Subtotal: ' + F(t.subtotal), 'Discount: −' + F(t.discount));
@@ -713,7 +731,7 @@ function receiptHTML(s) {
   const st = S(), t = K.C.saleX[s.id] || KC.saleTotals(s);
   return '<div class="receipt" id="rcpt"><div class="rh"><div class="rlogo">' + (st.logo ? '<img src="' + esc(st.logo) + '">' : esc(initials(st.businessName).slice(0, 2))) + '</div><div class="b" style="font-size:14.5px">' + esc(st.businessName) + '</div>' +
     (st.tagline ? '<div class="tiny muted">' + esc(st.tagline) + '</div>' : '') + '<div class="tiny muted">' + esc([st.address, st.phone].filter(Boolean).join(' · ')) + '</div></div>' +
-    '<div class="row between small"><span class="muted">Receipt</span><b>' + esc(s.no) + '</b></div><div class="row between small"><span class="muted">Date</span><span>' + fmtDate(saleDate(s)) + '</span></div>' + (receiptName(s) ? '<div class="row between small mb"><span class="muted">Customer</span><span class="b">' + esc(receiptName(s)) + '</span></div>' : '<div class="mb"></div>') +
+    '<div class="row between small"><span class="muted">Receipt</span><b>' + esc(s.no) + (s.orderSrc ? ' · ' + esc(s.orderSrc) : '') + '</b></div><div class="row between small"><span class="muted">Date</span><span>' + fmtDate(saleDate(s)) + '</span></div>' + (receiptName(s) ? '<div class="row between small mb"><span class="muted">Customer</span><span class="b">' + esc(receiptName(s)) + '</span></div>' : '<div class="mb"></div>') +
     '<table data-multi>' + KC.shownLines(s).map((l) => { const rq = l.isPack ? l.returnedItems : (l.returns || []).reduce((a, r) => a + num(r.qty), 0); return '<tr><td><div class="b">' + esc(l.name) + '</div><div class="rc-q">' + (l.isPack ? fmtQ(l.qty) + ' × ' + fmt(l.unitPrice) + ' · ' + esc(packOf(l)) : KC.lineQtyText(l, fmt)) + (l.promoName ? ' · ' + esc(l.promoName) : '') + (itemNote(l) ? ' · ' + esc(itemNote(l)) : '') + (rq ? ' · ' + rq + ' returned' : '') + '</div></td><td class="right money nowrap">' + fmt(l.qty * l.unitPrice) + '</td></tr>'; }).join('') +
     (t.discount ? '<tr><td class="muted">Discount</td><td class="right money">−' + fmt(t.discount) + '</td></tr>' : '') + (t.returned ? '<tr><td class="muted">Returns</td><td class="right money">−' + fmt(t.returned) + '</td></tr>' : '') +
     '<tr class="tot"><td>TOTAL</td><td class="right money">' + F(t.net) + '</td></tr>' + (t.deliveryFee > 0 ? '<tr><td class="muted">Delivery fee</td><td class="right money">' + F(t.deliveryFee) + '</td></tr>' : '') + (t.tip > 0 ? '<tr><td class="muted">Tip</td><td class="right money">' + F(t.tip) + '</td></tr>' : '') + (t.deliveryFee > 0 || t.tip > 0 ? '<tr class="tot"><td>TOTAL TO PAY</td><td class="right money">' + F(t.due) + '</td></tr>' : '') + '<tr><td class="muted">Paid</td><td class="right money">' + F(t.paid) + '</td></tr>' +
@@ -772,7 +790,7 @@ function receiptPDF(s) {
   doc.setFont('helvetica', 'normal'); doc.setFontSize(8);
   [st.tagline, st.address, st.phone].filter(Boolean).forEach((x) => { doc.text(String(x), c, y, { align: 'center' }); y += 4; });
   y += 2; doc.line(5, y, 75, y); y += 5;
-  doc.text('Receipt: ' + s.no, 5, y); doc.text(fmtDate(saleDate(s)), 75, y, { align: 'right' }); y += 4;
+  doc.text('Receipt: ' + s.no + (s.orderSrc ? ' · ' + s.orderSrc : ''), 5, y); doc.text(fmtDate(saleDate(s)), 75, y, { align: 'right' }); y += 4;
   if (receiptName(s)) { doc.text('Customer: ' + receiptName(s), 5, y); y += 6; } else y += 2;
   lines.forEach((l) => {
     doc.setFont('helvetica', 'bold'); doc.text(doc.splitTextToSize(l.name, 50)[0], 5, y);
@@ -805,16 +823,19 @@ function salesInRange() {
 VIEWS.sales = {
   render() {
     let list = K.ui.salesStatus === 'owing' || K.ui.salesStatus === 'pickup' || K.ui.salesStatus === 'deliver' ? visibleSales().slice() : salesInRange();
-    const st = K.ui.salesStatus, q = K.ui.salesQ.toLowerCase();
+    const st = K.ui.salesStatus, q = K.ui.salesQ.toLowerCase(); const sf = K.ui.salesSrc || '';
     list = list.filter((s) => { const x = K.C.saleX[s.id]; return st === 'all' ? true : st === 'owing' ? x.status === 'partial' || x.status === 'unpaid' : st === 'pickup' ? !KC.isDelivery(s) && !s.delivered && x.status !== 'cancelled' : st === 'deliver' ? KC.isDelivery(s) && s.delivery.status !== 'delivered' && x.status !== 'cancelled' : st === 'cancelled' ? x.status === 'cancelled' : true; })
       .filter((s) => !q || (s.no + ' ' + KC.saleTxnId(s) + ' ' + s.customerName + ' ' + s.customerPhone + ' ' + (s.payments || []).map((p) => (p.ref || '') + ' ' + (p.phone || '')).join(' ') + ' ' + (s.lines || []).map((l) => l.name).join(' ')).toLowerCase().includes(q))
       .sort((a, b) => (saleDate(b) + b.createdAt).localeCompare(saleDate(a) + a.createdAt));
+    const live0 = list.filter((s) => K.C.saleX[s.id].status !== 'cancelled'); // every source: for the By order source strip
+    if (sf) list = list.filter((s) => sf === 'none' ? !s.orderSrc : s.orderSrc === sf);
     const live = list.filter((s) => K.C.saleX[s.id].status !== 'cancelled');
     const tot = live.reduce((a, s) => a + K.C.saleX[s.id].net, 0), paid = live.reduce((a, s) => a + K.C.saleX[s.id].paid, 0), bal = live.reduce((a, s) => a + Math.max(0, K.C.saleX[s.id].balance), 0), prof = live.reduce((a, s) => a + K.C.saleX[s.id].profit, 0);
     const R = [['today', 'Today'], ['yday', 'Yesterday'], ['week', '7 days'], ['month', 'This month'], ['all', 'All']];
     const SS = isStore() ? [['all', 'All'], ['owing', 'Owing']] : [['all', 'All'], ['owing', 'Owing'], ['pickup', 'Awaiting pickup'], ['deliver', 'To deliver'], ['cancelled', 'Cancelled']];
     return (!can('salesAll') ? '<div class="alert info mb">Showing your own sales only.</div>' : '') + '<div class="row wrap between mb"><div class="seg">' + R.map(([k, l]) => '<button class="' + (K.ui.salesRange === k ? 'on' : '') + '" data-a="salesRange" data-v="' + k + '">' + l + '</button>').join('') + '</div>' + (can('sell') ? '<button class="btn pri" data-a="newSale">' + ic('plus') + 'New sale</button>' : '') + (can('export') ? '<button class="btn ghost" data-a="exportSales">' + ic('dl') + 'Excel</button>' : '') + '</div>' +
       '<div class="chips mb">' + SS.map(([k, l]) => '<button class="chip' + (st === k ? ' on' : '') + '" data-a="salesStatus" data-v="' + k + '">' + l + '</button>').join('') + '</div>' +
+      srcStrip(live0, sf) +
       '<div class="kpis mb">' + kpi('Sales', F(tot), live.length + ' receipt(s)', true) + (isStore() ? kpi('Owed to you', F(bal)) : kpi('Collected', F(paid)) + kpi('Balance owed', F(bal)) + (seeCost() ? kpi('Gross profit', F(prof), tot ? pct(prof / tot * 100) + ' margin' : '') : kpi('Items', fmt(live.reduce((a, s) => a + (s.lines || []).reduce((b, l) => b + num(l.qty), 0), 0))))) + '</div>' +
       '<div class="search mb">' + ic('search') + '<input class="inp" placeholder="Search customer, receipt no., item" value="' + esc(K.ui.salesQ) + '" data-i="salesQ"></div>' +
       salesRows(list);
@@ -850,6 +871,7 @@ function salesRows(list) {
       { k: 'no', label: 'Receipt', core: true, st: false, v: (s) => s.no, html: (s) => '<b>' + esc(s.no) + '</b>' },
       { k: 'txn', label: 'Transaction ID', v: (s) => KC.saleTxnId(s), cls: 'mut' },
       { k: 'cust', label: 'Customer', core: true, v: (s) => s.customerName },
+      { k: 'src', label: 'Source', core: true, v: (s) => s.orderSrc || '', html: (s) => srcBadge(s.orderSrc) },
       { k: 'phone', label: 'Phone', v: (s) => s.customerPhone || '', cls: 'mut' },
       { k: 'items', label: 'Items', wrap: true, v: (s) => KC.shownLines(s).map((l) => l.name + ' ×' + l.qty + (!l.isPack && itemNote(l) ? ' (' + itemNote(l) + ')' : '')).join(', ') },
       { k: 'qty', label: 'Qty', num: true, v: qty, total: sumLive(qty) },
@@ -875,6 +897,14 @@ function salesRows(list) {
   });
 }
 A.salesRange = (el) => { K.ui.salesRange = el.dataset.v; if (['owing', 'pickup', 'deliver'].includes(K.ui.salesStatus)) K.ui.salesStatus = 'all'; render(true); };
+/** Sales page: what each order source brought in (the receipts listed), and tap one to see only its sales */
+function srcStrip(live, sf) {
+  const by = { WA: [0, 0], WI: [0, 0], RP: [0, 0], none: [0, 0] }; let all = 0;
+  live.forEach((s) => { const k = by[s.orderSrc] ? s.orderSrc : 'none'; by[k][0]++; by[k][1] += K.C.saleX[s.id].net; all += K.C.saleX[s.id].net; });
+  const b = (k, lab, x) => '<button class="src-f' + (sf === k ? ' on' : '') + '" data-a="salesSrc" data-v="' + k + '">' + lab + '<span>' + fmt(x[0]) + ' · ' + F(x[1]) + (all && k ? ' · ' + Math.round(x[1] / all * 100) + '%' : '') + '</span></button>';
+  return '<div class="src-strip mb"><span class="src-l">' + tr('By order source') + '</span>' + b('', tr('All'), [live.length, all]) + KC.ORDER_SRC.map(([c, n]) => b(c, srcBadge(c) + ' ' + tr(n), by[c])).join('') + (by.none[0] || sf === 'none' ? b('none', tr('Not tagged'), by.none) : '') + '</div>';
+}
+A.salesSrc = (el) => { K.ui.salesSrc = el.dataset.v; render(true); };
 A.salesStatus = (el) => { K.ui.salesStatus = el.dataset.v; render(true); };
 I.salesQ = (el) => { K.ui.salesQ = el.value; clearTimeout(I._sq); I._sq = setTimeout(() => dtRefresh('salesList'), 150); };
 
@@ -888,6 +918,7 @@ function openSale(id) {
     const hasReturns = (s.lines || []).some((l) => (l.returns || []).length);
     $('.sh h2', el).textContent = 'Sale ' + s.no;
     setSheetBody(el, '<div class="row between mb"><div><div class="b" style="font-size:14.5px">' + esc(s.customerName) + '</div><div class="tiny muted">' + fmtDate(saleDate(s)) + ' · by ' + esc(s.createdBy || '—') + (s.customerPhone ? ' · ' + esc(s.customerPhone) : '') + (allLocs().length > 1 ? ' · ' + esc(locName(s.locationId)) : '') + (x.txnId ? ' · txn ' + esc(x.txnId) : '') + (x.balance > 0 && !cancelled ? ' · <b>pay by ' + fmtDate(KC.dueDateOf(s, S())) + '</b>' : '') + '</div></div><div class="col gap4" style="align-items:flex-end">' + statusBadge(x.status) + (!cancelled ? (s.delivered ? '<span class="badge">Collected' + (s.pickedUpAt ? ' ' + esc(dayMon(s.pickedUpAt.slice(0, 10))) : '') + '</span>' : '<span class="badge info">Not collected — at shop</span>') : '') + '</div></div>' +
+      (cancelled || !canSrcEdit(s) ? '<div class="small mb"><span class="muted">' + tr('Order came from') + ':</span> ' + srcBadge(s.orderSrc) + ' ' + esc(s.orderSrc ? tr(KC.srcName(s.orderSrc)) : tr('Not tagged')) + '</div>' : '<div class="mb">' + srcPicker(s.orderSrc || '', s.id) + '</div>') +
       '<div class="card"><table class="t" data-multi><thead><tr><th>Item</th><th class="r">Qty</th><th class="r">Price</th><th class="r">Total</th></tr></thead><tbody>' +
       KC.shownLines(s).map((l) => { const rq = l.isPack ? l.returnedItems : (l.returns || []).reduce((a, r) => a + num(r.qty), 0); return '<tr><td>' + esc(l.name) + '<div class="tiny muted">' + esc(l.isPack ? tr('Pack') + ': ' + packOf(l) : lineCond(l) + ' · ' + lineWork(l)) + '</div>' + (l.priceFlag ? '<div class="tiny" style="color:var(--warn)">' + (l.priceFlag === 'low' ? 'Under the lowest price' : 'Over the highest price') + (l.priceRange && num(l.priceRange[l.priceFlag === 'low' ? 0 : 2]) ? ' ' + fmt(l.priceRange[l.priceFlag === 'low' ? 0 : 2]) : '') + ' · ' + tr('flagged') + '</div>' : '') + (rq ? '<div class="tiny" style="color:var(--warn)">' + rq + ' returned</div>' : '') + '</td><td class="r">' + l.qty + '</td><td class="r money">' + fmt(l.unitPrice) + '</td><td class="r money">' + fmt(l.qty * l.unitPrice) + '</td></tr>'; }).join('') +
       '</tbody></table><div class="pad"><div class="row between small"><span class="muted">Subtotal</span><span class="money">' + F(x.subtotal) + '</span></div>' + (x.discount ? '<div class="row between small"><span class="muted">Discount</span><span class="money">−' + F(x.discount) + '</span></div>' : '') + (x.returned ? '<div class="row between small"><span class="muted">Returns</span><span class="money">−' + F(x.returned) + '</span></div>' : '') +
@@ -911,7 +942,7 @@ A.markPicked = async (el) => { const s = byId('sales', el.dataset.id); await sav
 A.editSale = (el) => {
   const s = byId('sales', el.dataset.id);
   if (K.cart.lines.length && K.cart.editingId !== s.id) { toast('Finish or clear the current cart first', true); return; }
-  K.cart = { editingId: s.id, customerId: s.customerId, discount: num(s.discount), delivery: s.delivery ? JSON.parse(JSON.stringify(s.delivery)) : null, lines: KC.shownLines(s).map((l) => l.isPack ? { bundleId: l.packId, name: l.name, qty: l.qty, unitPrice: l.unitPrice, manual: true } : { productId: l.productId, name: l.name, qty: l.qty, unitPrice: l.unitPrice, pack: l.pack || null, condition: l.condition, working: l.working, manual: true }) };
+  K.cart = { editingId: s.id, customerId: s.customerId, src: s.orderSrc || '', discount: num(s.discount), delivery: s.delivery ? JSON.parse(JSON.stringify(s.delivery)) : null, lines: KC.shownLines(s).map((l) => l.isPack ? { bundleId: l.packId, name: l.name, qty: l.qty, unitPrice: l.unitPrice, manual: true } : { productId: l.productId, name: l.name, qty: l.qty, unitPrice: l.unitPrice, pack: l.pack || null, condition: l.condition, working: l.working, manual: true }) };
   if ((s.locationId || 'main') !== K.loc) { if (!myLocs().find((x) => x.id === (s.locationId || 'main'))) { toast('This sale belongs to another location', true); K.cart = { lines: [], customerId: null, editingId: null, discount: 0 }; return; } K.loc = s.locationId || 'main'; fixLoc(); }
   saveCart(); while (K.sheets.length) closeSheet(); A.newSale();
 };
@@ -1185,7 +1216,7 @@ A.orderToSale = async (el) => {
   let cu = K.raw.customers.find((x) => digits(x.phone) && digits(x.phone) === digits(c.phone));
   if (!cu) { cu = { id: uid('c_'), name: c.name, phone: c.phone, whatsapp: c.whatsapp || c.phone, city: c.city || '', type: 'Retail', source: 'Online shop' }; if (!(await save('customers', cu))) return; }
   const q = o.quote;
-  K.cart = { lines: orderLines(o).map((l) => ({ productId: l.productId, name: l.name, qty: num(l.qty), unitPrice: num(l.unitPrice), manual: true })), customerId: cu.id, editingId: null, discount: 0, orderId: o.id,
+  K.cart = { lines: orderLines(o).map((l) => ({ productId: l.productId, name: l.name, qty: num(l.qty), unitPrice: num(l.unitPrice), manual: true })), customerId: cu.id, editingId: null, discount: 0, orderId: o.id, src: 'WA',
     delivery: o.delivery && o.delivery.mode !== 'pickup' ? Object.assign({}, o.delivery, { fee: q ? num(q.deliveryFee) : 0, payer: 'client_us', status: 'to_send' }) : { mode: 'pickup', payer: 'client_us', status: 'to_send' } };
   saveCart(); while (K.sheets.length) closeSheet(); A.newSale();
   toast('Order ' + o.no + ' is in the cart with your prices — take the payment and complete the sale');

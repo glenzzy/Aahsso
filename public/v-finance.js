@@ -78,6 +78,10 @@ function finSummary() {
       live.filter((x) => x.src === 'sales').forEach((x) => { const k = ch(x); by[k] = (by[k] || 0) + x.dir * x.amount; if (x.dir > 0 && x.key === 'sales') n[k] = (n[k] || 0) + 1; });
       const all = FIN_CHANNELS.reduce((a, [k]) => a + (by[k] || 0), 0);
       return FIN_CHANNELS.map(([k, l, tone]) => finCard(l, F(by[k] || 0), (n[k] || 0) + ' payment' + (n[k] === 1 ? '' : 's') + (all > 0 ? ' · ' + Math.round((by[k] || 0) / all * 100) + '% of sales money' : ''), tone, 'wallet')).join(''); })() + '</div>';
+  // sales by order source (WA / WI / RP), against the month / year before
+  { const pv = mode === 'month' ? { from: KC.addDays(r.from, -1).slice(0, 8) + '01', to: KC.addDays(r.from, -1) } : mode === 'year' ? { from: (+r.from.slice(0, 4) - 1) + '-01-01', to: (+r.from.slice(0, 4) - 1) + '-12-31' } : null;
+    const ff = (a, b) => KC.saleFacts(K.raw, K.C, { from: a, to: b, sales: visibleSales() });
+    h += srcCard(srcRows(ff(r.from, r.to), pv ? ff(pv.from, pv.to) : null), pv ? tr(mode === 'month' ? 'the month before' : 'the year before') : ''); }
   // where the money is + who owes
   const accs = pos.rows.filter((r) => r.used && (Math.round(r.bal) || r.n)).sort((a, b) => b.value - a.value);
   h += '<div class="fin-row mb"><div class="card pad"><div class="row between mb"><b>Where the money is</b><a href="#" class="tiny" data-a="finTab" data-v="accounts">All accounts</a></div>' +
@@ -327,12 +331,14 @@ function finDayCash() {
       '<section class="card pad dc-card"><h3 class="mb">Overall summary</h3>' + M('Income', g.income) + M('Expenses', g.expT) + M('Balance', g.income - g.expT, 'b dc-tot') + '</section></div>';
   });
   // what was sold
+  if (c.sold.length) { const ss = c.sold.map((r) => byId('sales', r.id)).filter(Boolean); h += '<div class="mt2">' + srcCard(srcRows(KC.saleFacts(K.raw, K.C, { sales: ss }), null), '') + '</div>'; }
   h += '<h3 class="mb mt2">What was sold · ' + esc(fmtDate(d)) + '</h3>' + (c.sold.length ? dataTable({
     id: 'dcSold', rows: c.sold, noun: 'sale', bar: false, limit: 60,
     rowAttr: (r) => ' data-a="openSale" data-id="' + esc(r.id) + '"',
     cols: [
       { k: 'no', label: 'Sale', core: true, v: (r) => r.no, html: (r) => '<b>' + esc(r.no || '—') + '</b>' },
       { k: 'who', label: 'Customer', core: true, v: (r) => r.who },
+      { k: 'src', label: 'Source', core: true, v: (r) => (byId('sales', r.id) || {}).orderSrc || '', html: (r) => srcBadge((byId('sales', r.id) || {}).orderSrc) },
       { k: 'items', label: 'Items', core: true, wrap: true, v: (r) => r.items, cls: 'mut' },
       { k: 'total', label: 'Total', core: true, money: true, cls: 'b', v: (r) => r.total, total: (rs) => fmt(dtSum(rs, (r) => r.total)) },
       { k: 'paid', label: 'Paid that day', core: true, money: true, v: (r) => r.paid, total: (rs) => fmt(dtSum(rs, (r) => r.paid)) },
