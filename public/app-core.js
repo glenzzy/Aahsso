@@ -772,7 +772,10 @@ function render(force) {
 }
 let _rt; function scheduleRender() { clearTimeout(_rt); _rt = setTimeout(() => render(), 60); }
 function flush() { if (K.pending) render(); }
-function refreshSheets() { K.sheets.forEach((s) => s._refresh && s._refresh()); }
+// a change made in a window (a line moved, edited, deleted…): the windows redraw, and the page under them too
+// (unless something is being typed on that page) — no stale status left behind
+let _rb; function renderBehind() { clearTimeout(_rb); _rb = setTimeout(() => { const a = document.activeElement; if (K.viewDirty || (a && a.closest && a.closest('#view') && /INPUT|TEXTAREA|SELECT/.test(a.tagName))) { K.pending = true; return; } if (K.sheets.length) render(true); }, 80); }
+function refreshSheets() { K.sheets.forEach((s) => s._refresh && s._refresh()); if (K.sheets.length) renderBehind(); }
 document.addEventListener('focusout', () => setTimeout(() => { if (!K.sheets.length) flush(); }, 250));
 
 /* ---------- event delegation ---------- */

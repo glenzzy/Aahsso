@@ -389,6 +389,16 @@ function purchaseGroups(lots) {
 }
 const STAGE_BADGE = { us: '<span class="badge acc">Waiting to ship</span>', transit: '<span class="badge info">Shipping</span>', warehouse: '<span class="badge ok">In stock</span>' };
 const STAGE_NAME = { us: 'Waiting to ship', transit: 'Shipping', warehouse: 'In stock' };
+/** where a receipt's (or purchase's) lines are now: waiting to ship, the step of each shipment (loading, arrived…), in stock — with the units in each when they are split */
+function whereOf(lots) {
+  const m = new Map();
+  lots.forEach((l) => { const st = (K.C.lotX[l.id] || {}).stage || 'us'; const sh = st === 'transit' && l.shipmentId ? byId('shipments', l.shipmentId) : null; const i = sh ? stIdx(sh.status) : -1;
+    const k = st === 'transit' ? 'transit|' + (i >= 0 ? i : '') : st; if (!m.has(k)) m.set(k, { st, name: st === 'transit' && i >= 0 ? KC.SHIP_STATUSES[i][1] : STAGE_NAME[st] || st, order: st === 'us' ? 0 : st === 'transit' ? 1 + Math.max(0, i) / 10 : 2, units: 0 }); m.get(k).units += num(l.qty); });
+  return [...m.values()].sort((a, b) => a.order - b.order);
+}
+const WHERE_CLS = { us: 'acc', transit: 'info', warehouse: 'ok' };
+const whereTxt = (lots) => { const w = whereOf(lots); return w.map((x) => x.name + (w.length > 1 ? ' (' + fmt(x.units) + ')' : '')).join(', '); };
+const whereHtml = (lots) => { const w = whereOf(lots); return '<span class="where-b">' + w.map((x) => '<span class="badge ' + (WHERE_CLS[x.st] || '') + '">' + esc(tr(x.name)) + (w.length > 1 ? ' · ' + fmt(x.units) : '') + '</span>').join(' ') + '</span>'; };
 /* ---------- the Buy list three ways: by purchase, by receipt (a purchase imported "all in one" still shows its
  * receipts), or every item together as one list (all purchases as one) ---------- */
 const BUY_BY = [['purch', 'Purchases'], ['rcpt', 'Receipts'], ['items', 'All items']];
@@ -428,7 +438,7 @@ function receiptTable(groups) {
       { k: 'tax', label: 'Tax', money: true, v: (r) => r.tax || '', html: (r) => r.tax ? money(r.tax, r.g.cur) : dtNil, total: curTotal((r) => r.tax) },
       { k: 'total', label: 'Total', core: true, money: true, cls: 'b', v: (r) => r.total, html: (r) => money(r.total, r.g.cur), total: curTotal((r) => r.total) },
       st ? null : { k: 'totalx', label: 'Total (' + baseCode() + ')', money: true, v: (r) => Math.round(r.totalX), total: (rs) => fmt(dtSum(rs, (r) => r.totalX)) },
-      st ? null : { k: 'where', label: 'Where', core: true, v: (r) => [...new Set(r.lots.map((l) => K.C.lotX[l.id].stage))].map((s) => STAGE_NAME[s]).join(', '), html: (r) => [...new Set(r.lots.map((l) => K.C.lotX[l.id].stage))].map((s) => STAGE_BADGE[s] || '').join(' ') },
+      st ? null : { k: 'where', label: 'Where', core: true, v: (r) => whereTxt(r.lots), html: (r) => whereHtml(r.lots) },
     ],
   });
 }
@@ -460,7 +470,7 @@ function itemsTable(groups) {
       { k: 'np', label: 'Purchases', core: true, num: true, v: (r) => r.purch.size },
       { k: 'sellers', label: st ? 'Suppliers' : 'Sellers', v: (r) => r.sellers.join(', '), cls: 'mut' },
       { k: 'last', label: 'Last bought', v: (r) => r.last, html: (r) => dtDate(r.last) },
-      st ? null : { k: 'where', label: 'Where', core: true, v: (r) => [...new Set(r.lots.map((l) => K.C.lotX[l.id].stage))].map((s) => STAGE_NAME[s]).join(', '), html: (r) => [...new Set(r.lots.map((l) => K.C.lotX[l.id].stage))].map((s) => STAGE_BADGE[s] || '').join(' ') },
+      st ? null : { k: 'where', label: 'Where', core: true, v: (r) => whereTxt(r.lots), html: (r) => whereHtml(r.lots) },
     ],
   });
 }
@@ -497,7 +507,7 @@ function purchaseTable(groups) {
       { k: 'fees', label: 'MoMo charges', money: true, v: (g) => g.bx && g.bx.fees > 0 ? g.bx.fees : '', html: (g) => g.bx && g.bx.fees > 0 ? money(g.bx.fees, g.cur) : dtNil },
       { k: 'owed', label: 'Owed', core: true, money: true, v: (g) => owed(g) || '', html: (g) => owed(g) ? '<span style="color:var(--bad);font-weight:600">' + money(owed(g), g.cur) + '</span>' : dtNil, total: curTotal(owed) },
       { k: 'due', label: 'Pay by', v: (g) => owed(g) ? (g.bill.dueDate || g.bill.date) : '', html: (g) => { if (!owed(g)) return dtNil; const d = g.bill.dueDate || g.bill.date; return d < today ? '<span class="badge bad">Overdue · ' + esc(dayMon(d)) + '</span>' : dtDate(d); } },
-      st ? null : { k: 'where', label: 'Where', core: true, v: (g) => Object.keys(g.stages).map((s) => STAGE_NAME[s]).join(', '), html: (g) => Object.keys(g.stages).map((s) => STAGE_BADGE[s] || '').join(' ') },
+      st ? null : { k: 'where', label: 'Where', core: true, v: (g) => whereTxt(g.lots), html: (g) => whereHtml(g.lots) },
       { k: 'coll', label: 'Collected', v: (g) => g.atSeller ? 'No' : 'Yes', html: (g) => g.atSeller ? '<span class="badge warn">' + (g.atSeller === g.lots.length ? 'No · at ' + (st ? 'supplier' : 'seller') : 'Partly') + '</span>' : '<span class="badge">Yes</span>' },
       st ? null : { k: 'ship', label: 'Shipment', v: (g) => g.ships.join(', '), cls: 'mut' },
     ],
@@ -693,7 +703,10 @@ function pmMove(ids, one, psh) {
     title: one ? 'Move ' + (p0.name || 'this line') : 'Move ' + lots.length + ' line' + (lots.length === 1 ? '' : 's'),
     body: '<div class="col">' +
       '<div class="small">' + (one ? esc(p0.name || '?') : lots.length + ' line' + (lots.length === 1 ? '' : 's')) + ' · <b>' + fmt(units) + ' unit' + (units === 1 ? '' : 's') + '</b></div>' +
-      (one && num(lots[0].qty) > 1 ? field('Units to move', inp('pmQ', num(lots[0].qty), 'inputmode="numeric"') + '<span class="hint">of ' + fmt(lots[0].qty) + ' — the rest stays where it is</span>') : '') +
+      // part of a line: what is on it, what is moving, what stays (worked out while typing)
+      (one && num(lots[0].qty) > 1 ? '<div class="pm-qty"><div class="pm-qb"><span class="lbl">' + tr('On this line') + '</span><b>' + fmt(lots[0].qty) + '</b></div><span class="pm-op" aria-hidden="true">−</span>' +
+        '<label class="pm-qb pm-qin"><span class="lbl">' + tr('Units to move') + '</span><input class="inp" name="pmQ" inputmode="numeric" value="' + num(lots[0].qty) + '" autocomplete="off"></label><span class="pm-op" aria-hidden="true">=</span>' +
+        '<div class="pm-qb pm-left"><span class="lbl">' + tr('Stays where it is') + '</span><b id="pmLeft">0</b></div></div><div class="pm-qerr hide" id="pmQErr" role="alert"></div>' : '') +
       '<div class="pm-opts">' + opt('wait', 'Waiting to ship', 'Bought, not in a shipment yet') + opt('ship', 'In a shipment', 'Consolidating, loading, on the way, arrived, customs cleared') + opt('stock', 'In stock', 'In the warehouse, ready to sell') + '</div>' +
       '<div id="pmShip" class="grid2">' + field('Shipment', sel('pmSid', open.map((s) => [s.id, (s.name || 'Shipment') + ' · ' + KC.SHIP_STATUSES[stIdx(s.status)][1]]).concat([['__new', '+ New shipment']]), sid0)) +
         field('Step', sel('pmStep', KC.SHIP_STATUSES.slice(0, 5), stepOf(sid0))) +
@@ -720,6 +733,11 @@ function pmMove(ids, one, psh) {
     if (done && to !== 'stock') notes.push(done + ' line' + (done === 1 ? ' is' : 's are') + ' already unloaded in the warehouse and stay' + (done === 1 ? 's' : '') + ' there.');
     $('#pmNote', m).innerHTML = notes.map((t) => '<div>' + esc(t) + '</div>').join('');
   };
+  const qSync = () => { const qi = $('[name=pmQ]', m); if (!qi) return; const tot = num(lots[0].qty), q = Math.floor(num(qi.value)), bad = qi.value.trim() !== '' && !(q > 0 && q <= tot);
+    $('#pmLeft', m).textContent = fmt(Math.max(0, tot - (q > 0 ? Math.min(q, tot) : 0))); $('.pm-left', m).classList.toggle('all', !(q > 0)); qi.classList.toggle('bad', bad);
+    const er = $('#pmQErr', m); er.classList.toggle('hide', !bad); er.textContent = bad ? (q > tot ? tr('Only') + ' ' + fmt(tot) + ' ' + tr('units on this line') : tr('Type how many to move (at least 1)')) : ''; };
+  m.addEventListener('input', (e) => { if (e.target.name === 'pmQ') qSync(); });
+  { const qi = $('[name=pmQ]', m); if (qi) { qi.addEventListener('focus', () => qi.select()); qSync(); } }
   m.addEventListener('change', (e) => { if (e.target.name === 'pmSid') { const st = $('[name=pmStep]', m); st.value = stepOf(e.target.value); } sync(); });
   sync();
   $('#pmGo', m).onclick = async () => {

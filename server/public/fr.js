@@ -9442,4 +9442,8 @@ i18nStart({"% / year":"% / an",
 "Name, e.g. the agent":"Nom, ex. l'agent",
 "See the full photo":"Voir la photo entière",
 "See the photo of ":"Voir la photo de ",
+"On this line":"Sur cette ligne",
+"Stays where it is":"Reste où il est",
+"units on this line":"unités sur cette ligne",
+"Type how many to move (at least 1)":"Tapez combien déplacer (au moins 1)",
 });
