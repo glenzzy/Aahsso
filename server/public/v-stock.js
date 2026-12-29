@@ -704,6 +704,7 @@ function pmWire(sh) {
     const a = $('#pmAct', sh); if (a) a.outerHTML = pmAct(sh);
   });
 }
+A.lotMove = (el) => { closeSheet(); pmMove([el.dataset.id], true); }; // one way to move a line: the Move window
 A.pmMove1 = (el) => pmMove([el.dataset.id], true, el.closest('.scrim'));
 A.pmMoveSel = (el) => { const sh = el.closest('.scrim'); if (!sh._sel || !sh._sel.size) return toast('Tick the lines to move', true); pmMove([...sh._sel], false, sh); };
 A.pmMoveAll = async (el) => { const sh = el.closest('.scrim'); if (!sh._mv) return;
@@ -723,11 +724,16 @@ function pmMove(ids, one, psh) {
   const ws = lots.map(pmWhere); const units = lots.reduce((a, l) => a + num(l.qty), 0);
   const open = K.raw.shipments.filter((s) => stIdx(s.status) < 5);
   const inShip = ws.find((w) => w.k === 'ship' && !w.done);
-  const def = ws.every((w) => w.k === 'wait') ? 'ship' : ws.every((w) => w.k === 'ship' && !w.done) ? 'ship' : 'stock'; // one step further
   const sid0 = inShip ? inShip.s.id : open.length ? open[open.length - 1].id : '__new';
   const stepOf = (sid) => { const s = byId('shipments', sid); return s && stIdx(s.status) < 5 ? s.status : 'planning'; };
+  // one list, in the order goods travel: waiting → each shipment step → in stock. It starts one step further on.
+  const sameShip = inShip && ws.every((w) => w.k === 'ship' && !w.done && w.s.id === inShip.s.id);
+  const def = ws.every((w) => w.k === 'wait') ? stepOf(sid0) : sameShip ? (inShip.i < 4 ? KC.SHIP_STATUSES[inShip.i + 1][0] : 'stock') : 'stock';
+  const kindOf = (v) => v === 'wait' || v === 'stock' ? v : 'ship';
+  const toOpts = '<option value="wait"' + (def === 'wait' ? ' selected' : '') + '>' + tr('Waiting to ship') + '</option><optgroup label="' + esc(tr('In a shipment')) + '">' +
+    KC.SHIP_STATUSES.slice(0, 5).map(([k, l]) => '<option value="' + k + '"' + (def === k ? ' selected' : '') + '>' + esc(tr(l)) + '</option>').join('') + '</optgroup>' +
+    '<option value="stock"' + (def === 'stock' ? ' selected' : '') + '>' + tr('In stock · ready to sell') + '</option>';
   const p0 = byId('products', lots[0].productId) || {};
-  const opt = (v, t, d) => '<label class="pm-opt"><input type="radio" name="pmTo" value="' + v + '"' + (v === def ? ' checked' : '') + '><span><b>' + t + '</b><span class="hint">' + d + '</span></span></label>';
   const m = openSheet({
     title: one ? 'Move ' + (p0.name || 'this line') : 'Move ' + lots.length + ' line' + (lots.length === 1 ? '' : 's'),
     body: '<div class="col">' +
@@ -736,9 +742,9 @@ function pmMove(ids, one, psh) {
       (one && num(lots[0].qty) > 1 ? '<div class="pm-qty"><div class="pm-qb"><span class="lbl">' + tr('On this line') + '</span><b>' + fmt(lots[0].qty) + '</b></div><span class="pm-op" aria-hidden="true">−</span>' +
         '<label class="pm-qb pm-qin"><span class="lbl">' + tr('Units to move') + '</span><input class="inp" name="pmQ" inputmode="numeric" value="' + num(lots[0].qty) + '" autocomplete="off"></label><span class="pm-op" aria-hidden="true">=</span>' +
         '<div class="pm-qb pm-left"><span class="lbl">' + tr('Stays where it is') + '</span><b id="pmLeft">0</b></div></div><div class="pm-qerr hide" id="pmQErr" role="alert"></div>' : '') +
-      '<div class="pm-opts">' + opt('wait', 'Waiting to ship', 'Bought, not in a shipment yet') + opt('ship', 'In a shipment', 'Consolidating, loading, on the way, arrived, customs cleared') + opt('stock', 'In stock', 'In the warehouse, ready to sell') + '</div>' +
-      '<div id="pmShip" class="grid2">' + field('Shipment', sel('pmSid', open.map((s) => [s.id, (s.name || 'Shipment') + ' · ' + KC.SHIP_STATUSES[stIdx(s.status)][1]]).concat([['__new', '+ New shipment']]), sid0)) +
-        field('Step', sel('pmStep', KC.SHIP_STATUSES.slice(0, 5), stepOf(sid0))) +
+      '<div class="pm-now"><span class="lbl">' + tr('Now') + '</span>' + [...new Set(ws.map((w) => w.k === 'wait' ? 'Waiting to ship' : w.k === 'stock' || w.done ? 'In stock' : (w.s.name || 'Shipment') + ' · ' + KC.SHIP_STATUSES[w.i][1]))].map((t) => '<span class="badge">' + esc(tr(t)) + '</span>').join(' ') + '</div>' +
+      field('Move to', '<select class="inp pm-to" name="pmTo">' + toOpts + '</select>') +
+      '<div id="pmShip">' + field('Shipment', sel('pmSid', open.map((s) => [s.id, (s.name || 'Shipment') + ' · ' + KC.SHIP_STATUSES[stIdx(s.status)][1]]).concat([['__new', '+ New shipment']]), sid0)) +
         '<div id="pmNew" class="hide">' + field('New shipment name', inp('pmName', 'Shipment #' + (K.raw.shipments.length + 1) + ' – ' + MONTHS[new Date().getMonth()] + ' ' + new Date().getFullYear())) + '</div></div>' +
       (allLocs().length > 1 ? '<div id="pmLocW">' + field('Into', sel('pmLoc', allLocs().map((L) => [L.id, L.name]), K.loc)) + '</div>' : '') +
       '<div class="hint" id="pmNote"></div></div>',
@@ -746,16 +752,17 @@ function pmMove(ids, one, psh) {
   });
   const val = (n) => { const e = $('[name=' + n + ']', m); return e ? e.value : ''; };
   const sync = () => {
-    const to = ($('[name=pmTo]:checked', m) || {}).value; const sid = val('pmSid');
+    const v = val('pmTo'), to = kindOf(v); const sid = val('pmSid');
+    const go = $('#pmGo', m); if (go) go.textContent = to === 'stock' ? tr('Move to stock') : to === 'wait' ? tr('Move to waiting to ship') : tr('Move') + ' · ' + tr(KC.SHIP_STATUSES[stIdx(v)][1]);
     $('#pmShip', m).classList.toggle('hide', to !== 'ship'); $('#pmNew', m).classList.toggle('hide', sid !== '__new');
     const lw = $('#pmLocW', m); if (lw) lw.classList.toggle('hide', to !== 'stock');
     const notes = [];
     const sold = lots.filter((l, i) => !ws[i].done && ws[i].k !== 'wait' && num((K.C.lotX[l.id] || {}).sold) + num((K.C.lotX[l.id] || {}).out) > 0).length;
     const done = ws.filter((w) => w.done).length;
-    if (to === 'ship' && sid !== '__new') { const others = shipLots(sid).filter((l) => !ids.includes(l.id)).length; const s = byId('shipments', sid); if (others && s && val('pmStep') !== s.status) notes.push('The step belongs to the whole shipment: its ' + others + ' other line' + (others === 1 ? ' moves' : 's move') + ' to it too.'); }
+    if (to === 'ship' && sid !== '__new') { const others = shipLots(sid).filter((l) => !ids.includes(l.id)).length; const s = byId('shipments', sid); if (others && s && v !== s.status) notes.push('The step belongs to the whole shipment: its ' + others + ' other line' + (others === 1 ? ' moves' : 's move') + ' to it too.'); }
     if (to === 'stock') {
       const sx = [...new Set(ws.filter((w) => w.k === 'ship' && !w.done).map((w) => w.s.id))].map((id) => byId('shipments', id));
-      if (sx.length) notes.push(sx.map((s) => '“' + (s.name || 'Shipment') + '”').join(', ') + ' will be marked unloaded in the warehouse, with all ' + sx.reduce((a, s) => a + shipLots(s.id).length, 0) + ' lines in ' + (sx.length === 1 ? 'it' : 'them') + '.' + (one ? ' A shipment is unloaded as a whole.' : ''));
+      if (sx.length) notes.push(sx.map((s) => '“' + (s.name || 'Shipment') + '”').join(', ') + ' will be marked unloaded in the warehouse' + ((n) => n > 1 ? ', with all ' + n + ' lines in ' + (sx.length === 1 ? 'it' : 'them') : '')(sx.reduce((a, s) => a + shipLots(s.id).length, 0)) + '.' + (one ? ' A shipment is unloaded as a whole.' : ''));
       if (ws.some((w) => w.k === 'wait')) notes.push('Lines waiting to ship go straight to stock, with no shipping costs.');
     }
     if (to !== 'stock' && sold) notes.push(sold + ' line' + (sold === 1 ? ' has' : 's have') + ' sales already and stay' + (sold === 1 ? 's' : '') + ' where ' + (sold === 1 ? 'it is' : 'they are') + '.');
@@ -767,13 +774,13 @@ function pmMove(ids, one, psh) {
     const er = $('#pmQErr', m); er.classList.toggle('hide', !bad); er.textContent = bad ? (q > tot ? tr('Only') + ' ' + fmt(tot) + ' ' + tr('units on this line') : tr('Type how many to move (at least 1)')) : ''; };
   m.addEventListener('input', (e) => { if (e.target.name === 'pmQ') qSync(); });
   { const qi = $('[name=pmQ]', m); if (qi) { qi.addEventListener('focus', () => qi.select()); qSync(); } }
-  m.addEventListener('change', (e) => { if (e.target.name === 'pmSid') { const st = $('[name=pmStep]', m); st.value = stepOf(e.target.value); } sync(); });
+  m.addEventListener('change', () => sync());
   sync();
   $('#pmGo', m).onclick = async () => {
-    const to = ($('[name=pmTo]:checked', m) || {}).value; if (!to) return toast('Choose where they go', true);
+    const v = val('pmTo'), to = kindOf(v); if (!v) return toast('Choose where they go', true);
     const q = one && $('[name=pmQ]', m) ? Math.floor(num(val('pmQ'))) : 0;
     if (one && $('[name=pmQ]', m) && !(q > 0 && q <= num(lots[0].qty))) return toast('Type between 1 and ' + fmt(lots[0].qty) + ' units', true);
-    let sid = val('pmSid'); const step = val('pmStep') || 'planning'; const loc = val('pmLoc') || K.loc; let newShip = null;
+    let sid = val('pmSid'); const step = to === 'ship' ? v : 'planning'; const loc = val('pmLoc') || K.loc; let newShip = null;
     if (to === 'ship' && sid === '__new') {
       const fxRates = Object.assign({}, S().fxRates || { USD: S().fxRate });
       newShip = { id: uid('sh_'), name: val('pmName').trim() || 'Shipment #' + (K.raw.shipments.length + 1), status: step, origin: shipOrigin(lots), destination: shipDest(), size: "40' HC", fxRates, fxRate: fxRates.USD || num(S().fxRate) || 600, costs: [] };
@@ -821,7 +828,6 @@ function findOrCreateProduct(name, cat, sub, cond, barcode) {
   p = { id: uid('pr_'), name: name.trim(), category: cat || 'Other', subcategory: sub || '', condition: cond || 'New', barcode: barcode || '', markup: null, minMarkup: null, priceMax: null, priceMin: null };
   return { p, isNew: true };
 }
-const shipOptions = (val) => [['', 'Waiting to ship'], ['__local', 'In Cameroon — in stock']].concat(K.raw.shipments.filter((s) => s.status !== 'closed').map((s) => [s.id, (s.name || s.containerNo || 'Container') + ' · ' + (KC.SHIP_STATUSES.find((x) => x[0] === s.status) || [0, ''])[1]]));
 
 /** Saves a purchase's lines: their products first, then the lines, a few at a time. `progress(done, total)` while it
  *  works. Returns false when some could not be saved — calling it again saves only those (each line saved is marked). */
@@ -868,7 +874,7 @@ A.editLot = (el) => {
     body: '<div class="col"><div class="ph-row">' + photoBtn(p, 56, 12) + '<div><div class="b">' + esc(p.name) + '</div>' + (l.purchaseTxnId ? '<div class="tiny muted">Purchase txn ' + esc(l.purchaseTxnId) + '</div>' : '') + '</div></div>' + '<div class="grid2">' + field('Date', inp('purchaseDate', l.purchaseDate, 'type="date"')) + (isStore() ? '<input type="hidden" name="sourceType" value="' + esc(l.sourceType || 'Local (Cameroon)') + '">' : field('Bought from', sel('sourceType', KC.SOURCE_TYPES.includes(l.sourceType) || !l.sourceType ? KC.SOURCE_TYPES : KC.SOURCE_TYPES.concat([l.sourceType]), l.sourceType))) + field(isStore() ? 'Supplier' : 'Seller', inp('vendor', l.vendor)) + field('Receipt / order no.', inp('poNumber', l.poNumber)) +
       field('Regular price / unit', inp('regularPrice', l.regularPrice ?? '', 'inputmode="decimal"')) + field('Price paid / unit (' + curSym(l.currency) + ')', inp('unitCost', l.unitCost, 'inputmode="decimal"')) + field('Tax / unit (' + curSym(l.currency) + ')', inp('unitTax', l.unitTax ? Math.round(num(l.unitTax) * 10000) / 10000 : '', 'inputmode="decimal" placeholder="0"')) + field('Quantity', inp('qty', l.qty, 'inputmode="decimal"')) + field('Expiry date', inp('expiry', l.expiry, 'type="date"')) + '</div>' +
       '<div class="grid3">' + field('Condition', sel('condition', KC.CONDITIONS, l.condition || 'New')) + (isStore() ? '<input type="hidden" name="working" value="' + esc(l.working || 'Working') + '">' : field('Working?', sel('working', KC.WORKING, l.working || 'Working'))) + field('Collected from ' + (isStore() ? 'supplier' : 'seller') + '?', sel('collected', [['yes', 'Yes'], ['no', 'No — still at the ' + (isStore() ? 'supplier' : 'seller')]], l.collected === false ? 'no' : 'yes')) + '</div>' +
-      (isStore() ? '<input type="hidden" name="shipmentId" value="__local">' : field('Shipment', sel('shipmentId', shipOptions(l.shipmentId), l.inWarehouse ? '__local' : l.shipmentId || ''))) + field('Bought for client', sel('reservedFor', custOpts(), l.reservedFor || '')) + field('Notes', inp('notes', l.notes)) +
+      (isStore() ? '<input type="hidden" name="shipmentId" value="__local">' : '<input type="hidden" name="shipmentId" value="' + esc(l.inWarehouse ? '__local' : l.shipmentId || '') + '">' + field('Where it is', '<div class="row">' + whereHtml([l]) + (can('containers') && lotMovable(l) ? '<button type="button" class="btn sm" data-a="lotMove" data-id="' + l.id + '">' + ic('chev', 'sm') + 'Move</button>' : '') + '</div>')) + field('Bought for client', sel('reservedFor', custOpts(), l.reservedFor || '')) + field('Notes', inp('notes', l.notes)) +
       (!seeCost() ? '' : isStore() ? '<div class="alert info">Cost per unit: <b class="money">' + F(x.landedUnit) + '</b>' + (x.taxX ? ' (' + F(x.unitX) + ' item + ' + F(x.taxX) + ' tax)' : '') + '</div>'
         : '<div class="alert info">Landed cost per unit: <b class="money">' + F(x.landedUnit) + '</b> (' + F(x.unitX) + ' item' + (x.taxX ? ' + ' + F(x.taxX) + ' tax' : '') + ' + ' + F(x.landedUnit - x.paidX) + ' shipping & customs share)</div>') +
       (x.sold > 0 ? '<div class="hint">' + fmtQ(x.sold) + ' already sold keep their profit' + (seeCost() ? ' · a new price paid applies to the ' + fmtQ(Math.max(0, num(l.qty) - x.sold)) + ' left' : '') + '. The quantity cannot go below ' + fmtQ(lotUsed(l, x)) + '.</div>' : '') +
