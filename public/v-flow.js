@@ -229,7 +229,7 @@ function purchaseForm(pre) {
           field('Collected from the ' + who + '?', sel('puCollected', [['yes', 'Yes, we have the goods'], ['no', 'No — pick up later']], 'yes')) + '</div></details></section>' +
       // items
       '<section class="pu-sec"><div class="pu-h2"><h3 class="pu-t3">Items</h3><div class="row gap6">' + (K.info && K.info.receiptScan && has('receiptScan') ? '<button type="button" class="btn sm" data-a="puScan">' + ic('cam', 'sm') + 'Scan receipt</button>' : '') + '<button type="button" class="btn sm ghost" data-a="puImport">' + ic('up', 'sm') + 'Import Excel</button><button type="button" class="btn sm ghost" data-a="tplPurch">' + ic('dl', 'sm') + 'Template</button></div></div>' +
-        '<div class="pu-tw"><table class="t pu-t2' + (st ? ' pu-st' : '') + '"><thead><tr><th>Item</th><th>Qty</th>' + (st ? '<th>Unit</th>' : '') + '<th title="Units you will sell for each one bought (e.g. a carton of 24)">Pack of</th>' + (st ? '' : '<th>Weight each (kg)</th>') + '<th id="puPriceH">Price each</th>' + (st ? '<th title="What you sell one unit for — the same selling price as in Stock, the till and price labels">Selling price (' + esc(baseSym()) + ')</th>' : '') + '<th class="r">Total</th><th class="r">Tax</th><th></th></tr></thead><tbody id="puRows"></tbody></table></div>' +
+        '<div class="pu-tw"><table class="t pu-t2' + (st ? ' pu-st' : '') + '"><thead id="puThead"><tr><th>Item</th><th>Qty</th>' + (st ? '<th>Unit</th>' : '') + '<th title="Units you will sell for each one bought (e.g. a carton of 24)">Pack of</th>' + (st ? '' : '<th>Weight each (kg)</th>') + '<th id="puPriceH">Price each</th>' + (st ? '<th title="What you sell one unit for — the same selling price as in Stock, the till and price labels">Selling price (' + esc(baseSym()) + ')</th>' : '') + '<th class="r">Total</th><th class="r">Tax</th><th></th></tr></thead><tbody id="puRows"></tbody></table></div>' +
         '<div class="pu-under"><button type="button" class="btn sm" data-a="puAdd">' + ic('plus', 'sm') + 'Add item</button>' +
           '<div class="pu-taxrow"><span class="pu-tl">Tax</span><input class="inp" id="puTax" inputmode="decimal" placeholder="0" autocomplete="off" aria-label="Tax"><span class="seg sm" id="puTaxMode"><button type="button"' + (st ? '' : ' class="on"') + ' data-a="puTaxMode" data-v="pct">%</button><button type="button"' + (st ? ' class="on"' : '') + ' data-a="puTaxMode" data-v="amt" id="puTaxCur">$</button></span><span class="money pu-taxv" id="puTaxV"></span></div></div>' +
         '<div class="hint pu-taxhint" id="puTaxHint"></div>' +
@@ -297,7 +297,7 @@ function purchaseForm(pre) {
   const rowHtml = (r, i) => '<tr data-r="' + i + '"' + (r.perCase ? ' class="pu-dk"' : '') + '><td class="pu-item"><div class="pu-iw"><div class="pu-nm">' + phBtn(r, i) + '<input class="inp" data-f="name" value="' + esc(r.name) + '" placeholder="' + (typeof isResto === 'function' && isResto() ? 'Search a drink or item' : 'Item name') + '" autocomplete="off" autocapitalize="words" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-label="Item"></div>' + byHtml(r, i) +
       (rs && r.name ? '<button type="button" class="pu-kit' + (puKitchen(r) ? ' on' : '') + '" data-a="puUse" data-i="' + i + '" data-v="' + (puKitchen(r) ? 'sale' : 'kitchen') + '" title="Tap to change">' + (puKitchen(r) ? '🍳 Ingredient' : '🏷 For sale') + '</button>' : '') +
       (r.brand || r.model ? '<div class="pu-bm">' + esc([r.brand, r.model].filter(Boolean).join(' · ')) + '</div>' : '') +
-      (r.check ? '<div class="pu-check" title="' + esc(r.check) + '">⚠ Check: ' + esc([...new Set((r.check.match(/\[([^\]]+)\]/g) || []).map((x) => x.slice(1, -1)))].join(', ') || 'see notes') + '</div>' : '') + '</div></td>' +
+      (r.check ? '<div class="pu-check" title="' + esc(r.check) + '">⚠ Check: ' + esc([...new Set((r.check.match(/\[([^\]]+)\]/g) || []).map((x) => x.slice(1, -1)))].join(', ') || 'see notes') + '</div>' : '') + '</div></td>' + srcHtml(r) +
     '<td class="pu-q" data-l="' + qtyL(r) + '"><div class="pu-qw' + (!st && unitTag(r) ? ' has-u' : '') + '"><input class="inp r" data-f="qty" inputmode="decimal" value="' + esc(r.qty) + '" placeholder="' + (r.perCase || r.unitName ? '0' : '') + '" aria-label="' + qtyL(r) + '">' + (st ? '' : unitTag(r)) + '</div></td>' +
     (st ? '<td class="pu-un" data-l="Unit">' + puUnitSel(r) + puEqHTML(r) + '</td>' : '') +
     '<td class="pu-pk" data-l="Pack of">' + (r.perCase ? '<span class="faint">—</span>' : '<input class="inp r" data-f="packOf" inputmode="numeric" value="' + esc(r.packOf) + '" placeholder="1" aria-label="Pack of" title="Units you will sell for each one bought (e.g. a carton of 24)">') + '</td>' +
@@ -305,18 +305,23 @@ function purchaseForm(pre) {
     '<td class="pu-p" data-l="' + priceL(r) + ' (' + esc(curSym(cur())) + ')"><div class="in-unit"><input class="inp r" data-f="unitCost" inputmode="decimal" value="' + esc(r.unitCost) + '" placeholder="' + esc(r.hint || '0') + '" aria-label="' + priceL(r) + '"><span data-unit data-per="' + esc(perTag(r)) + '">' + esc(perTag(r)) + '</span></div></td>' +
     (st ? '<td class="pu-sp" data-l="Selling price (' + esc(baseSym()) + ')"><input class="inp r" data-f="sellPrice" inputmode="decimal" value="' + esc(r.sellPrice) + '" placeholder="' + esc(puSellHint(r)) + '" aria-label="Selling price each" title="What you sell one unit for. Leave empty to use your markup."></td>' : '') +
     '<td class="r pu-ltot" data-l="Total"><b class="money" data-out="total">—</b></td>' +
-    '<td class="r pu-ltax" data-l="Tax"><span class="money" data-out="tax">—</span></td>' +
+    '<td class="r pu-ltax" data-l="Tax">' + (lineTax() ? '<div class="pu-txp"><input class="inp r" data-f="taxPct" inputmode="decimal" value="' + esc(r.taxPct) + '" placeholder="0" aria-label="Tax %"><span>%</span></div>' : '') + '<span class="money" data-out="tax">—</span></td>' +
     '<td class="nowrap r"><button type="button" class="icon-btn' + (r.open ? ' on' : '') + '" data-a="puMore" data-i="' + i + '" title="Category, condition, expiry, barcode, photo…" aria-label="Item details">' + ic('more', 'sm') + '</button><button type="button" class="icon-btn" data-a="puRm" data-i="' + i + '" aria-label="Remove item">' + ic('x', 'sm') + '</button></td></tr>' +
-    '<tr class="pu-cost' + (r.open ? ' show' : '') + '" data-c="' + i + '"><td colspan="' + (st ? 9 : 8) + '"><div class="pu-cb" data-out="cost"></div></td></tr>' +
-    (r.open ? '<tr class="pu-more" data-m="' + i + '"><td colspan="' + (st ? 9 : 8) + '"><div class="grid4">' +
+    '<tr class="pu-cost' + (r.open ? ' show' : '') + '" data-c="' + i + '"><td colspan="' + nCols() + '"><div class="pu-cb" data-out="cost"></div></td></tr>' +
+    (r.open ? '<tr class="pu-more" data-m="' + i + '"><td colspan="' + nCols() + '"><div class="grid4">' +
       field('Brand', '<input class="inp" data-f="brand" value="' + esc(r.brand || '') + '" placeholder="e.g. Samsung, Nutella" autocomplete="off">') + field('Model', '<input class="inp" data-f="model" value="' + esc(r.model || '') + '" placeholder="e.g. Galaxy A15, UN55" autocomplete="off">') +
-      (lineTax() ? field('Tax %', '<input class="inp" data-f="taxPct" inputmode="decimal" value="' + esc(r.taxPct) + '" placeholder="0">') : '') +
       field('Category', sel('cat_' + i, catOpts().includes(r.category) || !r.category ? catOpts() : [r.category].concat(catOpts()), r.category, 'data-f="category"')) + (rs ? '' : field('Condition', sel('cond_' + i, KC.CONDITIONS, r.condition, 'data-f="condition"'))) + (st ? '' : field('Working?', sel('work_' + i, KC.WORKING, r.working, 'data-f="working"'))) +
       (rs ? '' : field('Shelf price each', '<input class="inp" data-f="regularPrice" inputmode="decimal" value="' + esc(r.regularPrice) + '" placeholder="Optional">')) + field('Expiry date', '<input class="inp" type="date" data-f="expiry" value="' + esc(r.expiry) + '">') + field('Barcode', '<input class="inp" data-f="barcode" value="' + esc(r.barcode) + '" placeholder="Optional">') +
       (rs ? '' : field('Bought for a client?', sel('res_' + i, custOpts(), r.reservedFor, 'data-f="reservedFor"'))) +
       '</div>' + (rs ? '<div class="pu-use mt"><span class="lbl">Used for</span><div class="seg sm" role="group" aria-label="Used for"><button type="button" data-a="puUse" data-i="' + i + '" data-v="sale"' + (puKitchen(r) ? '' : ' class="on"') + '>Selling (menu / bar)</button><button type="button" data-a="puUse" data-i="' + i + '" data-v="kitchen"' + (puKitchen(r) ? ' class="on"' : '') + '>Kitchen ingredient</button></div><span class="hint">' + (puKitchen(r) ? 'Stays in the kitchen for cooking — never sold on its own or put on the menu.' : 'Can be put on the menu and sold.') + '</span></div>' : '') +
       '<div class="row mt wrap"><input class="inp grow" data-f="notes" value="' + esc(r.notes) + '" placeholder="Notes (optional)" aria-label="Notes"></div></td></tr>' : '');
-  sh._draw = () => { $('#puRows', sh).innerHTML = sh._rows.map(rowHtml).join(''); totals(); };
+  // lines with their own supplier and date (an imported receipt with several suppliers, or several receipts): two more columns
+  const srcCols = () => sh._rows.some((r) => r.src || r.srcOn);
+  const nCols = () => (st ? 9 : 8) + (srcCols() ? 1 : 0);
+  const manyPo = () => new Set(sh._rows.map((r) => String((r.src || {}).poNumber || ''))).size > 1; // lines from several receipts: each shows its receipt no.
+  const srcHtml = (r) => !srcCols() ? '' : '<td class="pu-sup" data-l="' + tr('Supplier') + ' · ' + tr('Date') + '"><input class="inp" data-f="srcVendor" value="' + esc((r.src || {}).vendor || '') + '" placeholder="' + esc(tr('Same as above')) + '" aria-label="' + tr('Supplier') + '" autocomplete="off"><input class="inp" type="date" data-f="srcDate" value="' + esc((r.src || {}).purchaseDate || '') + '" aria-label="' + tr('Date') + '">' + ((r.src || {}).poNumber && manyPo() ? '<div class="pu-rc">' + tr('receipt') + ' ' + esc(r.src.poNumber) + '</div>' : '') + '</td>';
+  const headHtml = () => '<tr><th>Item</th>' + (srcCols() ? '<th>' + tr('Supplier') + ' · ' + tr('Date') + '</th>' : '') + '<th>Qty</th>' + (st ? '<th>Unit</th>' : '') + '<th title="Units you will sell for each one bought (e.g. a carton of 24)">Pack of</th>' + (st ? '' : '<th>Weight each (kg)</th>') + '<th id="puPriceH">Price each</th>' + (st ? '<th title="What you sell one unit for — the same selling price as in Stock, the till and price labels">Selling price (' + esc(baseSym()) + ')</th>' : '') + '<th class="r">Total</th><th class="r">Tax</th><th></th></tr>';
+  sh._draw = () => { $('#puThead', sh).innerHTML = headHtml(); $('.pu-t2', sh).classList.toggle('pu-src', srcCols()); $('#puRows', sh).innerHTML = sh._rows.map(rowHtml).join(''); totals(); };
   // seller dropdown: sellers used before + "+ New seller"
   const drawSellers = (keep) => {
     const list = puSellers(sh._where); const s = $('#puSeller', sh); const v = keep !== undefined ? keep : s.value;
@@ -359,7 +364,9 @@ function purchaseForm(pre) {
   sh._draw();
   const onField = (e) => {
     const f = e.target.dataset && e.target.dataset.f; if (!f) return; const tr = e.target.closest('tr[data-r],tr[data-m]'); if (!tr) return;
-    const i = +(tr.dataset.r ?? tr.dataset.m); const r = sh._rows[i]; r[f] = e.target.value;
+    const i = +(tr.dataset.r ?? tr.dataset.m); const r = sh._rows[i];
+    if (f === 'srcVendor' || f === 'srcDate') { r.src = r.src || { vendor: '', purchaseDate: '', poNumber: '', label: '' }; r.src[f === 'srcVendor' ? 'vendor' : 'purchaseDate'] = e.target.value.trim(); r.src.label = receiptLabel([r.src]); return; } // the line's own supplier / date
+    r[f] = e.target.value;
     if (f === 'name' && e.type === 'change') { // a known item: bring back its category, condition and size
       const p = K.raw.products.find((x) => x.name.toLowerCase() === r.name.trim().toLowerCase());
       if (p) { r.category = p.category || r.category; r.subcategory = p.subcategory || ''; r.condition = p.condition || 'New'; r.unit = p.unit || ''; r.size = p.size ?? null; { const us = tr.querySelector('[data-f=unit]'); if (us) us.outerHTML = puUnitSel(r); } r.sizeUnit = p.sizeUnit || ''; if (!r.brand) r.brand = p.brand || ''; if (!r.model) r.model = p.model || ''; if (st && r.sellPrice === '' && num(p.priceMax) > 0) { r.sellPrice = String(num(p.priceMax)); r._sellAuto = true; const si = tr.querySelector('[data-f=sellPrice]'); if (si) si.value = r.sellPrice; } }
@@ -379,7 +386,7 @@ function purchaseForm(pre) {
   sh.addEventListener('keydown', (e) => { // Enter in a price → next item
     if (e.defaultPrevented || e.key !== 'Enter' || !e.target.matches || !e.target.matches('[data-f=unitCost],[data-f=qty]')) return;
     e.preventDefault(); const i = +e.target.closest('tr').dataset.r;
-    if (i === sh._rows.length - 1) { sh._rows.push(puRow()); sh._draw(); }
+    if (i === sh._rows.length - 1) { sh._rows.push(puRow({ srcOn: srcCols() })); sh._draw(); }
     const ins = $$('#puRows [data-f=name]', sh); if (ins[i + 1]) ins[i + 1].focus();
   });
   $('#puTax', sh).addEventListener('input', totals);
@@ -520,7 +527,7 @@ function itemSuggest(sh) {
   pop.addEventListener('pointerdown', (e) => { e.preventDefault(); const o = e.target.closest('.ac-o'); if (o) choose(+o.dataset.k); }); // keeps the focus in the field
   $('.sb', sh).addEventListener('scroll', place, { passive: true }); window.addEventListener('resize', place);
 }
-A.puAdd = (el) => { const sh = puSheet(el); sh._rows.push(puRow()); sh._draw(); const ins = $$('[data-f=name]', sh); const n = ins[ins.length - 1]; n.focus(); if (sh._suggest) sh._suggest(n); };
+A.puAdd = (el) => { const sh = puSheet(el); sh._rows.push(puRow({ srcOn: sh._rows.some((r) => r.src || r.srcOn) })); sh._draw(); const ins = $$('[data-f=name]', sh); const n = ins[ins.length - 1]; n.focus(); if (sh._suggest) sh._suggest(n); };
 A.puRm = (el) => { const sh = puSheet(el); sh._rows.splice(+el.dataset.i, 1); if (!sh._rows.length) sh._rows.push(puRow()); sh._draw(); };
 A.puMore = (el) => { const sh = puSheet(el); const r = sh._rows[+el.dataset.i]; r.open = !r.open; sh._draw(); };
 A.puPhoto = async (el) => { const sh = puSheet(el); const f = await photoPicker(); if (!f) return; sh._rows[+el.dataset.i].photo = f; sh._draw(); };
@@ -541,7 +548,7 @@ A.puSpread = (el) => {
 /* Import an Excel list (store receipt, B-Stock manifest…) into the open purchase */
 function parsePurchaseRows(rows) {
   const lines = rows.map((r) => ({
-    purchaseDate: xlDate(pickCol(r, ['Date', 'Purchase Date'])), sourceType: String(pickCol(r, ['Source', 'Bought From'])), vendor: String(pickCol(r, ['Store', 'Vendor', 'Seller'])), poNumber: String(pickCol(r, ['Order No', 'Receipt', 'PO', 'Order'])),
+    purchaseDate: xlDate(pickCol(r, ['Date', 'Purchase Date'])), sourceType: String(pickCol(r, ['Source', 'Bought From'])), vendor: String(pickCol(r, ['Supplier', 'Seller', 'Store', 'Vendor'])).trim(), poNumber: String(pickCol(r, ['Order No', 'Receipt', 'PO', 'Order'])),
     name: String(pickCol(r, ['Description', 'Item Description', 'Product Name', 'Title', 'Item', 'Name'])).trim(), brand: String(pickCol(r, ['Brand', 'Make', 'Manufacturer'])).trim(), model: String(pickCol(r, ['Model', 'Model No', 'Model Number', 'MPN'])).trim(), category: String(pickCol(r, ['Category', 'Department'])), subcategory: String(pickCol(r, ['Subcategory', 'Sub Category', 'Class'])),
     condition: (() => { const c = String(pickCol(r, ['Condition', 'Grade'])).toLowerCase(); return !c ? 'New' : /open|box/.test(c) ? 'Open box' : /refurb/.test(c) ? 'Refurbished' : /damag|part|salvage/.test(c) ? 'Damaged / Parts' : /used|return/.test(c) ? 'Used' : 'New'; })(),
     regularPrice: num(pickCol(r, ['Regular Price', 'Shelf Price', 'Retail Price', 'MSRP', 'Unit Retail', 'Ext Retail'])) || '', unitCost: pickCol(r, ['Price Paid', 'Price Each', 'Unit Cost', 'Unit Price', 'Cost', 'Price'], /shelf|retail|regular|msrp|total|tax|ext|amount|sell/i), sellPrice: num(pickCol(r, ['Selling Price', 'Sell Price', 'Sell At', 'Resale Price'])) || '', qty: Math.floor(num(pickCol(r, ['Quantity', 'Qty', 'Units']))) || 1,
@@ -608,12 +615,20 @@ function parsePurchaseRows(rows) {
   });
   return lines;
 }
-/** the receipts in a file: one per date + seller + receipt number, in the file's order */
+/** the receipts in a file, in the file's order: one per receipt number (its lines may have several suppliers and
+ * dates); lines without a receipt number: one per date + supplier */
 function receiptGroups(lines) {
-  const m = new Map(); lines.forEach((l) => { const k = [l.purchaseDate, String(l.vendor).toLowerCase().trim(), String(l.poNumber).trim(), l.group || ''].join('|'); if (!m.has(k)) m.set(k, []); m.get(k).push(l); });
+  const m = new Map(); lines.forEach((l) => { const po = String(l.poNumber || '').trim().toLowerCase(); const k = (po ? ['#' + po] : [l.purchaseDate, String(l.vendor).toLowerCase().trim()]).concat(l.group || '').join('|'); if (!m.has(k)) m.set(k, []); m.get(k).push(l); });
   return [...m.values()];
 }
-const receiptLabel = (g) => [g[0].vendor || 'Seller not given', g[0].purchaseDate ? fmtDate(g[0].purchaseDate) : '', g[0].poNumber ? 'receipt ' + g[0].poNumber : ''].filter(Boolean).join(' · ');
+/** the suppliers of some lines: "Costco", "Costco, Walmart" or "4 suppliers" */
+function supNames(ls) {
+  const seen = new Map(); ls.forEach((l) => { const v = String(l.vendor || '').trim(); if (v && !seen.has(v.toLowerCase())) seen.set(v.toLowerCase(), v); });
+  const v = [...seen.values()]; return !v.length ? '' : v.length <= 2 ? v.join(', ') : v.length + ' ' + tr('suppliers');
+}
+/** the dates of some lines: one date, or first – last */
+function dateSpan(ls) { const d = [...new Set(ls.map((l) => l.purchaseDate).filter(Boolean))].sort(); return !d.length ? '' : d.length === 1 ? fmtDate(d[0]) : fmtDate(d[0]) + ' – ' + fmtDate(d[d.length - 1]); }
+const receiptLabel = (g) => [supNames(g) || tr('Supplier not given'), dateSpan(g), g[0].poNumber ? tr('receipt') + ' ' + g[0].poNumber : ''].filter(Boolean).join(' · ');
 A.puImport = async (el) => {
   const sh = puSheet(el);
   if (!window.XLSX) return toast('Excel library still loading — try again in a moment', true);
@@ -637,7 +652,7 @@ A.puImport = async (el) => {
 const TPL_COLS = [ // [key, template column, names it goes by (lower case, letters and digits only), required]
   ['date', 'Date', ['date', 'purchasedate', 'datebought', 'orderdate', 'receiptdate', 'invoicedate', 'boughton', 'dateofpurchase']],
   ['source', 'Bought From', ['boughtfrom', 'source', 'sourcetype', 'channel']],
-  ['vendor', 'Seller', ['seller', 'store', 'vendor', 'supplier', 'shop', 'merchant', 'boughtat', 'storename', 'sellername', 'vendorname', 'suppliername']],
+  ['vendor', 'Supplier', ['supplier', 'seller', 'store', 'vendor', 'shop', 'merchant', 'boughtat', 'storename', 'sellername', 'vendorname', 'suppliername']],
   ['po', 'Receipt', ['receipt', 'receiptno', 'receiptnumber', 'order', 'orderno', 'ordernumber', 'orderid', 'po', 'pono', 'ponumber', 'invoice', 'invoiceno', 'invoicenumber']],
   ['name', 'Description', ['description', 'itemdescription', 'item', 'items', 'itemname', 'product', 'productname', 'productdescription', 'title', 'name', 'article', 'designation'], true],
   ['category', 'Category', ['category', 'type', 'department', 'dept', 'cat', 'itemtype', 'producttype']],
@@ -665,7 +680,7 @@ const TPL_COLS = [ // [key, template column, names it goes by (lower case, lette
   ['notes', 'Notes', ['notes', 'note', 'comments', 'comment', 'remarks', 'remark']],
 ];
 /** the template's own columns, in its order (what "Download in template form" writes) */
-const TPL_HEAD = ['Date', 'Bought From', 'Seller', 'Receipt', 'Description', 'Category', 'Subcategory', 'Brand', 'Model', 'Condition', 'Shelf Price', 'Price Each', 'Selling Price', 'Quantity', 'Total', 'Line Tax', 'Receipt Tax', 'Pack Of', 'Unit', 'Size', 'Size Unit', 'Expiry Date', 'Barcode', 'Weight (kg)', 'Notes'];
+const TPL_HEAD = ['Receipt', 'Date', 'Supplier', 'Bought From', 'Description', 'Category', 'Subcategory', 'Brand', 'Model', 'Condition', 'Shelf Price', 'Price Each', 'Selling Price', 'Quantity', 'Total', 'Tax %', 'Line Tax', 'Receipt Tax', 'Pack Of', 'Unit', 'Size', 'Size Unit', 'Expiry Date', 'Barcode', 'Weight (kg)', 'Notes'];
 const colNorm = (h) => String(h ?? '').toLowerCase().replace(/%/g, 'pct').replace(/[^a-z0-9]/g, '');
 const colLetter = (i) => XLSX.utils.encode_col(i);
 const cellTxt = (v) => String(v ?? '').trim();
@@ -814,13 +829,14 @@ async function puLoad(sh, lines, from) {
   if (added.length) setTimeout(() => toast((nc.length ? 'New categories from the file: ' + nc.slice(0, 4).join(', ') + (nc.length > 4 ? ' +' + (nc.length - 4) : '') : 'New subcategories from the file') + (ns ? ' · ' + ns + ' subcategor' + (ns === 1 ? 'y' : 'ies') : '') + ' — added to your settings'), 2600);
   const groups = receiptGroups(lines);
   if (groups.length > 1) { // several receipts: one purchase each (recommended), or everything here
-    const key = (g) => String(g[0].vendor).toLowerCase().trim() + '|' + g[0].purchaseDate;
+    const key = (g) => [...new Set(g.map((l) => String(l.vendor).toLowerCase().trim()))].sort().join(',') + '|' + [...new Set(g.map((l) => l.purchaseDate))].sort().join(',');
     const same = groups.every((g) => key(g) === key(groups[0])); // one seller and one date: they can be one purchase
     const tot = groups.flat(); const sum = tot.reduce((a, l) => a + num(l.unitCost) * num(l.qty), 0);
     const nAll = combineLines(tot).length, nEach = groups.reduce((a, g) => a + combineLines(g).length, 0);
-    const box = openSheet({ title: 'This file has ' + groups.length + ' receipts', body: '<p class="small"><b>One purchase per receipt</b> (recommended): each receipt is saved with its own seller, date, payment and tax, one after the other.<br><b>All in one purchase</b>: one purchase and one payment for the whole file' + (same ? '.' : ' — each line keeps its own receipt\'s seller, date and tax.') + '</p><div class="tiny muted mb">' + tot.length + ' lines · ' + fmt(tot.reduce((a, l) => a + num(l.qty), 0)) + ' items · ' + money(sum, (tot[0] || {}).currency || 'USD') + ' before tax</div>' +
+    const box = openSheet({ title: 'This file has ' + groups.length + ' receipts', body: '<p class="small"><b>One purchase per receipt</b> (recommended): each receipt is saved with its own suppliers, dates, payment and tax, one after the other.<br><b>All in one purchase</b>: one purchase and one payment for the whole file' + (same ? '.' : ' — each line keeps its own supplier, date and tax.') + '</p><div class="tiny muted mb">' + tot.length + ' lines · ' + fmt(tot.reduce((a, l) => a + num(l.qty), 0)) + ' items · ' + money(sum, (tot[0] || {}).currency || 'USD') + ' before tax</div>' +
       (nAll < tot.length ? '<label class="toggle ri-merge mb"><input type="checkbox" id="riMerge" checked><span><b>Add up the same items</b> — the same product on several lines becomes one line with the quantities added (the money stays exactly the same).<span class="sub">All in one purchase: <b>' + tot.length + ' lines → ' + nAll + '</b> · One purchase per receipt: <b>' + tot.length + ' → ' + nEach + '</b> (each purchase is added up on its own)</span></span></label>' : '') +
-      '<div class="card list">' + groups.map((g, i) => '<div class="li" style="cursor:default"><div class="grow"><b>' + esc(receiptLabel(g)) + '</b><div class="tiny muted">' + g.length + ' line' + (g.length === 1 ? '' : 's') + ' · ' + fmt(g.reduce((a, l) => a + num(l.qty), 0)) + ' items</div></div></div>').join('') + '</div>',
+      '<div class="tw ri-tw"><table class="t ri-t" data-multi><thead><tr><th>' + tr('Receipt') + '</th><th>' + tr('Supplier') + '</th><th>' + tr('Date') + '</th><th class="r">' + tr('Lines') + '</th><th class="r">' + tr('Items') + '</th><th class="r">' + tr('Before tax') + '</th></tr></thead><tbody>' +
+        groups.map((g) => '<tr><td>' + esc(g[0].poNumber || '—') + '</td><td>' + esc(supNames(g) || tr('Supplier not given')) + '</td><td class="nowrap">' + esc(dateSpan(g)) + '</td><td class="r">' + g.length + '</td><td class="r">' + fmt(g.reduce((a, l) => a + num(l.qty), 0)) + '</td><td class="r money">' + money(g.reduce((a, l) => a + num(l.unitCost) * num(l.qty), 0), g[0].currency || (tot[0] || {}).currency || 'USD') + '</td></tr>').join('') + '</tbody></table></div>',
       foot: '<button class="btn" id="riAll">All in one purchase</button><button class="btn pri grow" id="riOne">One purchase per receipt</button>' });
     const pick = await new Promise((ok) => { $('#riOne', box).onclick = () => ok('one'); $('#riAll', box).onclick = () => ok('all'); box._onClose = () => ok(null); });
     const merge = !$('#riMerge', box) || $('#riMerge', box).checked;
@@ -841,7 +857,7 @@ async function puLoad(sh, lines, from) {
 function combineLines(src) {
   const norm = (t) => String(t || '').toLowerCase().replace(/\s+/g, ' ').trim();
   const lines = src.map((l) => Object.assign({}, l));
-  const key = (l) => [norm(l.name), l.condition || 'New', Math.max(1, Math.floor(num(l.packOf) || 1)), norm(l.unit), l.currency || ''].join('|');
+  const key = (l) => [norm(l.name), norm(l.vendor), l.condition || 'New', Math.max(1, Math.floor(num(l.packOf) || 1)), norm(l.unit), l.currency || ''].join('|');
   const m = new Map(); lines.forEach((l) => { const k = String(l.unitCost).trim() === '' ? 'np|' + Math.random() : key(l); if (!m.has(k)) m.set(k, []); m.get(k).push(l); });
   const packs = new Map(); lines.forEach((l) => { const n = norm(l.name); if (!packs.has(n)) packs.set(n, new Set()); packs.get(n).add(Math.max(1, Math.floor(num(l.packOf) || 1))); });
   const r2 = (v) => Math.round(v * 100) / 100; const out = [];
@@ -958,7 +974,7 @@ function scanRows(list) {
     x.lines.forEach((l, i) => {
       const notes = l.checks.map((c) => 'CHECK [' + (c.field || 'Line').replace(/[\[\];|]/g, ' ').trim() + ']: ' + String(c.reason).replace(/[;|]/g, ','));
       if (i === 0) rc.forEach((m) => notes.push('CHECK [Receipt]: ' + String(m).replace(/[;|]/g, ',')));
-      out.push({ __scanGroup: ri, Date: x.date, Seller: x.seller, Receipt: x.receiptNo, Currency: x.currency, Description: l.description, Brand: l.brand, Model: l.model, Category: l.category, Unit: l.unit,
+      out.push({ __scanGroup: ri, Date: x.date, Supplier: x.seller, Receipt: x.receiptNo, Currency: x.currency, Description: l.description, Brand: l.brand, Model: l.model, Category: l.category, Unit: l.unit,
         Quantity: l.quantity == null ? '' : l.quantity, 'Price Each': l.unitPrice == null ? '' : l.unitPrice, Total: l.lineTotal == null ? '' : l.lineTotal,
         'Tax %': l.taxPct != null ? l.taxPct : l.taxAmount != null && lineV(l) > 0 ? Math.round(l.taxAmount / lineV(l) * 1e6) / 1e4 : '', 'Total Tax': rTax, Notes: notes.join(' | ') });
     });
@@ -996,10 +1012,11 @@ function puFill(sh, lines, intro, opts) {
   const head = $('#puHead', sh); const setIf = (n, v) => { const i = $('[name=' + n + ']', head); if (i && v && (fresh || !i.value || (n === 'purchaseDate' && i.value === todayStr()))) i.value = v; };
   // several receipts in one purchase: each line keeps its own receipt (seller, date, no.); the purchase takes the seller
   // and date only when all receipts share them (otherwise: the seller is chosen, the date is the last receipt's)
-  const mixed = opts && opts.mixed > 1;
-  const oneSeller = new Set(lines.map((l) => String(l.vendor).toLowerCase().trim())).size === 1, oneDate = new Set(lines.map((l) => l.purchaseDate)).size === 1;
-  const f0 = mixed ? Object.assign({}, lines[0], { vendor: oneSeller ? lines[0].vendor : '', purchaseDate: lines.reduce((a, l) => (l.purchaseDate > a ? l.purchaseDate : a), ''), poNumber: '' }) : lines[0];
-  const mx = $('#puMix', sh); if (mx && fresh) { mx.classList.toggle('hide', !mixed); mx.textContent = mixed ? opts.mixed + ' receipts in one purchase: each item keeps its own receipt\'s seller, date and tax.' + (oneSeller ? '' : ' Choose above who this purchase is paid to (or a name for it, e.g. the container).') : ''; }
+  const nRec = (opts && opts.mixed) || 1;
+  const oneSeller = new Set(lines.map((l) => String(l.vendor).toLowerCase().trim())).size === 1, oneDate = new Set(lines.map((l) => l.purchaseDate)).size === 1, onePo = new Set(lines.map((l) => String(l.poNumber || '').trim())).size === 1;
+  const mixed = nRec > 1 || !oneSeller || !oneDate; // several receipts, or one receipt with several suppliers or dates: each line keeps its own
+  const f0 = mixed ? Object.assign({}, lines[0], { vendor: oneSeller ? lines[0].vendor : '', purchaseDate: lines.reduce((a, l) => (l.purchaseDate > a ? l.purchaseDate : a), ''), poNumber: onePo ? lines[0].poNumber : '' }) : lines[0];
+  const mx = $('#puMix', sh); if (mx && fresh) { mx.classList.toggle('hide', !mixed); mx.textContent = !mixed ? '' : (nRec > 1 ? nRec + ' ' + tr('receipts in one purchase') : tr('One receipt') + (oneSeller ? '' : ' · ' + supNames(lines))) + ': ' + tr('each line keeps its own supplier, date and tax (see the columns below).') + (oneSeller ? '' : ' ' + tr('Choose above who this purchase is paid to.')); }
   if (fresh) { const pk = $('#puSeller', sh); if (pk) pk.value = ''; $('#puNewSel', sh).classList.add('hide'); ['vendor', 'poNumber'].forEach((n) => { const i = $('[name=' + n + ']', head); if (i) i.value = ''; }); }
   if (f0.currency && sh._setWhere && !sh._rows.some((r) => r.name.trim())) { if (f0.currency === baseCode() && sh._where !== 'local') sh._setWhere('local'); else if (f0.currency !== baseCode() && KC.CURRENCIES.some((c) => c[0] === f0.currency)) { if (sh._where !== 'abroad') sh._setWhere('abroad'); const cs = $('#puCtry', sh), fc = KC.countryOfCurrency(f0.currency); if (cs && fc && fc !== KC.homeCountry(S()) && puCurOf(cs.value) !== f0.currency) { cs.value = fc; sh._setCountry(fc, true); } const pc = $('#puCur', sh); if (pc && pc.value !== f0.currency) { pc.value = f0.currency; $('#puRate', sh).innerHTML = puRateText(f0.currency); } } } // the receipt's currency: bought at home / abroad, in that money (first, as it redraws the seller list)
   const pick = $('#puSeller', sh);
@@ -1014,7 +1031,7 @@ function puFill(sh, lines, intro, opts) {
   const rates = [...new Set(lines.map((l) => l.taxPct).filter((t) => t !== ''))];
   const perLine = rates.length > 1 || (mixed && rates.length > 0); // different rates on different lines (or receipts): each line keeps its own
   if (!perLine && rates.length && num(rates[0]) > 0 && !$('#puTax', sh).value) { if (sh._taxMode !== 'pct') A.puTaxMode($('#puTaxMode [data-v=pct]', sh)); $('#puTax', sh).value = rates[0]; } // a rate from the file
-  sh._rows = sh._rows.filter((r) => r.name.trim()).concat(lines.map((l) => puRow({ taxFix: perLine && l.taxFix != null ? l.taxFix : null, fixKey: perLine && l.taxFix != null ? [l.qty, num(l.unitCost), l.taxPct || '0'].join('|') : '', src: mixed ? { vendor: l.vendor || '', purchaseDate: l.purchaseDate || '', poNumber: l.poNumber || '', label: l._label || receiptLabel([l]) } : null, name: l.name, brand: l.brand, model: l.model, taxPct: perLine ? l.taxPct || '0' : '', check: l.check, category: l.category, subcategory: l.subcategory, qty: String(l.qty), unitCost: l.unitCost === '' ? '' : String(num(l.unitCost)), condition: l.condition, regularPrice: l.regularPrice === '' ? '' : String(l.regularPrice), sellPrice: num(l.sellPrice) > 0 ? String(num(l.sellPrice)) : '', weight: l.weight === '' ? '' : String(l.weight), packOf: String(l.packOf), expiry: l.expiry, barcode: l.barcode, notes: l.notes, unit: l.unit, size: l.size, sizeUnit: l.sizeUnit })));
+  sh._rows = sh._rows.filter((r) => r.name.trim()).concat(lines.map((l) => puRow({ taxFix: perLine && l.taxFix != null ? l.taxFix : null, fixKey: perLine && l.taxFix != null ? [l.qty, num(l.unitCost), l.taxPct || '0'].join('|') : '', src: mixed ? { vendor: l.vendor || '', purchaseDate: l.purchaseDate || '', poNumber: l.poNumber || '', label: l._label || receiptLabel([l]) } : null, srcOn: mixed, name: l.name, brand: l.brand, model: l.model, taxPct: perLine ? l.taxPct || '0' : '', check: l.check, category: l.category, subcategory: l.subcategory, qty: String(l.qty), unitCost: l.unitCost === '' ? '' : String(num(l.unitCost)), condition: l.condition, regularPrice: l.regularPrice === '' ? '' : String(l.regularPrice), sellPrice: num(l.sellPrice) > 0 ? String(num(l.sellPrice)) : '', weight: l.weight === '' ? '' : String(l.weight), packOf: String(l.packOf), expiry: l.expiry, barcode: l.barcode, notes: l.notes, unit: l.unit, size: l.size, sizeUnit: l.sizeUnit })));
   sh._draw();
   const noPrice = lines.filter((l) => l.unitCost === '').length;
   const checks = lines.filter((l) => l.check).length;
@@ -1022,27 +1039,41 @@ function puFill(sh, lines, intro, opts) {
 }
 /* the template: Total = Price Each × Quantity, then Line Tax = the line's share of the Receipt Tax by cost — formulas that update while typing */
 A.tplPurch = () => {
+  // one receipt (INV-204) with two suppliers on two dates, each line with its own tax; then a receipt with one tax for the whole receipt
+  const d0 = todayStr(), d1 = KC.addDays(d0, -1);
   const ex = [
-    { Date: todayStr(), 'Bought From': 'Store', Seller: 'Costco', Receipt: '', Description: 'Quaker Oats Old Fashioned 2x2.6kg', Category: 'Food & Snacks', Subcategory: 'Cereal & Oats', Brand: 'Quaker', Model: 'Old Fashioned', Condition: 'New', 'Shelf Price': 12.99, 'Price Each': 9.98, Quantity: 10, 'Pack Of': 1, Unit: 'pack', Size: 2.6, 'Size Unit': 'kg', 'Expiry Date': '2027-06-30', Barcode: '', 'Weight (kg)': 2.6, 'Total Tax': 18.13, Notes: '' },
-    { Date: todayStr(), 'Bought From': 'Store', Seller: 'Costco', Receipt: '', Description: 'Kirkland Olive Oil 2L', Category: 'Food & Snacks', Subcategory: '', Brand: 'Kirkland', Model: '', Condition: 'New', 'Shelf Price': 24.99, 'Price Each': 19.99, Quantity: 6, 'Pack Of': 1, Unit: 'bottle', Size: 2, 'Size Unit': 'L', 'Expiry Date': '', Barcode: '', 'Weight (kg)': 2, 'Total Tax': '', Notes: '' },
+    { Receipt: 'INV-204', Date: d1, Supplier: 'Costco', 'Bought From': 'Store', Description: 'Quaker Oats Old Fashioned 2x2.6kg', Category: 'Food & Snacks', Subcategory: 'Cereal & Oats', Brand: 'Quaker', Model: 'Old Fashioned', Condition: 'New', 'Shelf Price': 12.99, 'Price Each': 9.98, Quantity: 10, 'Tax %': 8.25, 'Pack Of': 1, Unit: 'pack', Size: 2.6, 'Size Unit': 'kg', 'Expiry Date': '2027-06-30', Barcode: '', 'Weight (kg)': 2.6, Notes: '' },
+    { Receipt: 'INV-204', Date: d0, Supplier: 'Walmart', 'Bought From': 'Store', Description: 'Great Value Olive Oil 2L', Category: 'Food & Snacks', Subcategory: '', Brand: 'Great Value', Model: '', Condition: 'New', 'Shelf Price': 21.99, 'Price Each': 17.5, Quantity: 6, 'Tax %': 0, 'Pack Of': 1, Unit: 'bottle', Size: 2, 'Size Unit': 'L', 'Expiry Date': '', Barcode: '', 'Weight (kg)': 2, Notes: '' },
+    { Receipt: 'INV-204', Date: d0, Supplier: 'Walmart', 'Bought From': 'Store', Description: 'Samsung 55" Crystal UHD TV', Category: 'Electronics', Subcategory: '', Brand: 'Samsung', Model: 'UN55DU7200', Condition: 'Open box', 'Shelf Price': 429.99, 'Price Each': 298, Quantity: 2, 'Tax %': 8.25, 'Pack Of': 1, Unit: 'piece', Size: '', 'Size Unit': '', 'Expiry Date': '', Barcode: '', 'Weight (kg)': 17, Notes: '' },
+    { Receipt: 'R-1187', Date: d0, Supplier: "Sam's Club", 'Bought From': 'Store', Description: 'Member\'s Mark Paper Towels 12 rolls', Category: 'Household', Subcategory: '', Brand: 'Member\'s Mark', Model: '', Condition: 'New', 'Shelf Price': 24.98, 'Price Each': 21.98, Quantity: 4, 'Receipt Tax': 9.86, 'Pack Of': 1, Unit: 'pack', Size: '', 'Size Unit': '', 'Expiry Date': '', Barcode: '', 'Weight (kg)': 3.4, Notes: '' },
+    { Receipt: 'R-1187', Date: d0, Supplier: "Sam's Club", 'Bought From': 'Store', Description: 'Tide Pods 152 ct', Category: 'Household', Subcategory: '', Brand: 'Tide', Model: '', Condition: 'New', 'Shelf Price': 33.98, 'Price Each': 28.98, Quantity: 3, 'Receipt Tax': '', 'Pack Of': 1, Unit: 'pack', Size: '', 'Size Unit': '', 'Expiry Date': '', Barcode: '', 'Weight (kg)': 3.7, Notes: '' },
   ];
   const r2 = (v) => Math.round(v * 100) / 100;
-  const sub = ex.reduce((a, r) => a + r['Price Each'] * r.Quantity, 0); const T = ex.reduce((a, r) => a + (num(r['Total Tax']) || 0), 0); // the example is one receipt
-  const rows = ex.map((r) => { const o = {}; Object.entries(r).forEach(([k, v]) => { if (k === 'Total Tax') return; o[k] = v;
-    if (k === 'Quantity') { const tot = r2(r['Price Each'] * r.Quantity); o.Total = tot; o['Line Tax'] = sub ? r2(tot / sub * T) : ''; o['Receipt Tax'] = r['Total Tax'] ?? ''; } }); return o; });
+  // the same figures the formulas give (the formulas then keep them right while typing)
+  const tot = (r) => r2(r['Price Each'] * r.Quantity);
+  const rows = ex.map((r) => {
+    const mine = ex.filter((x) => x.Receipt === r.Receipt); const sub = mine.reduce((a, x) => a + tot(x), 0); const T = mine.reduce((a, x) => a + (num(x['Receipt Tax']) || 0), 0);
+    const lt = r['Tax %'] !== undefined && r['Tax %'] !== '' ? r2(tot(r) * r['Tax %'] / 100) : sub ? r2(tot(r) / sub * T) : '';
+    const o = {}; TPL_HEAD.forEach((k) => { o[k] = k === 'Total' ? tot(r) : k === 'Line Tax' ? lt : r[k] ?? ''; }); return o;
+  });
   const how = [
-    { Column: 'One row per item', 'How to fill it': 'Rows with the same Date, Seller and Receipt are one receipt (one purchase).' },
+    { Column: 'One row per item', 'How to fill it': 'Type every line of the receipt on its own row. Rows with the same Receipt number are one receipt (one purchase), even when their Supplier or Date differ.' },
+    { Column: 'Receipt', 'How to fill it': 'The receipt or invoice number. Leave it empty and rows with the same Date and Supplier are one receipt.' },
+    { Column: 'Date', 'How to fill it': 'The day this line was bought. Each line can have its own date.' },
+    { Column: 'Supplier', 'How to fill it': 'Who this line was bought from. One receipt can have several suppliers: each line keeps its own. When you save, you choose who the purchase is paid to.' },
     { Column: 'Total', 'How to fill it': 'Price Each × Quantity, worked out for you. If the receipt only shows the line total, type it here and leave Price Each empty.' },
-    { Column: 'Line Tax', 'How to fill it': 'Worked out for you: this line\'s share of the receipt tax, by cost. Line Total ÷ all the receipt\'s Totals × Receipt Tax (e.g. 50 ÷ (50 + 30 + 20) × 3 = 1.50).' },
-    { Column: 'Receipt Tax', 'How to fill it': 'The tax printed on the receipt, in money, typed once on the receipt\'s first row.' },
+    { Column: 'Tax %', 'How to fill it': 'This line\'s own tax rate (e.g. 8.25). 0 = no tax on this line. Leave it empty when you use Receipt Tax instead.' },
+    { Column: 'Line Tax', 'How to fill it': 'Worked out for you: Total × Tax %, or, without Tax %, the line\'s share of the Receipt Tax by cost (Line Total ÷ all the receipt\'s Totals × Receipt Tax).' },
+    { Column: 'Receipt Tax', 'How to fill it': 'Only when the receipt prints one tax for everything: that amount, typed once on the receipt\'s first row. Leave Tax % empty on its rows.' },
     { Column: 'Notes', 'How to fill it': 'Anything to remember. "CHECK [Field]: reason" marks the line ⚠ Check.' },
   ];
+  // Line Tax: the line's own rate, else its share of the receipt's tax (receipt = same Receipt no.; no number: same Date and Supplier)
+  const share = (crit) => 'ROUND({Total}/SUMIFS({@Total},' + crit + ')*SUMIFS({@Receipt Tax},' + crit + '),2)';
   xlsxDownload('Purchase-template.xlsx', { Purchases: rows, 'How to fill': how }, { _blank: 50, Purchases: {
     Total: 'IF(OR({Price Each}="",{Quantity}=""),"",ROUND({Price Each}*{Quantity},2))',
-    'Line Tax': 'IF({Total}="","",IFERROR(ROUND({Total}/SUMIFS({@Total},{@Date},{Date}&"",{@Seller},{Seller}&"",{@Receipt},{Receipt}&"")*SUMIFS({@Receipt Tax},{@Date},{Date}&"",{@Seller},{Seller}&"",{@Receipt},{Receipt}&""),2),0))',
+    'Line Tax': 'IF({Total}="","",IF({Tax %}<>"",ROUND({Total}*{Tax %}/100,2),IFERROR(IF({Receipt}<>"",' + share('{@Receipt},{Receipt}&""') + ',' + share('{@Date},{Date}&"",{@Supplier},{Supplier}&"",{@Receipt},""') + '),0)))',
   } });
 };
-
 /* ================= 2 · SHIP ================= */
 VIEWS.ship = {
   render() {
@@ -1129,11 +1160,14 @@ function puPreview(d, go) {
   const m = (v) => money(v, cur); const loc = (v) => foreign && fx ? '<span class="pv-loc">' + F(v * fx) + '</span>' : '';
   const wt = lines.reduce((a, l) => a + num(l.weightEach) * num(l.boughtQty), 0); const st = isStore();
   const kv = (k, v) => v ? '<div class="pv-kv"><span>' + k + '</span><b>' + v + '</b></div>' : '';
+  const lv = (l) => String(l.vendor || h.vendor || '').trim().toLowerCase(), ld = (l) => l.purchaseDate || h.purchaseDate;
+  const perLine = new Set(lines.map(lv)).size > 1 || new Set(lines.map(ld)).size > 1; // the lines have their own suppliers or dates: shown on each
   const qf = K.sheets.find((x) => x._queued && x._step); // saving a file receipt by receipt: say which one this is
   const body = '<div class="pv">' + (qf ? '<div class="pu-step">' + puqStepHTML(qf._step) + '</div>' : '') +
-    '<div class="pv-head">' + (st ? '' : kv('Bought', h.where === 'local' ? flagOf(KC.homeCountry(S())) + ' ' + esc(countryName(KC.homeCountry(S())) || 'Here') : flagOf(h.buyCountry) + ' ' + esc(countryName(h.buyCountry) || 'Abroad'))) + kv(st ? 'Supplier' : 'Seller', esc(h.vendor) + (h.sourceType && !st ? ' <span class="hint">' + esc(h.sourceType) + '</span>' : '')) + kv('Phone', esc(h.vendorPhone || '')) + kv('Date', fmtDate(h.purchaseDate)) + kv('Receipt no.', esc(h.poNumber || '')) + kv('Currency', foreign ? esc(curSym(cur)) + (fx ? ' · 1 ' + esc(curSym(cur)) + ' = ' + fmt(fx) + ' ' + esc(baseSym()) : ' · <span class="hint">rate not set</span>') : esc(baseSym())) + kv('Collected', h.puCollected === 'no' ? 'No — pick up later' : 'Yes') + '</div>' +
-    '<div class="pv-tw"><table class="pv-t"><thead><tr><th class="w-it">Item</th><th class="r">Qty</th>' + (st ? '' : '<th class="r">Weight</th>') + '<th class="r">Each</th><th class="r">Total</th><th class="r">Tax</th><th class="r">Total with tax</th></tr></thead><tbody>' +
-      lines.map((l) => { const pk = num(l.pack) || 1; const bq = num(l.boughtQty); const each = num(l.unitCost) * pk, tx = num(l.unitTax) * pk; return '<tr><td><span class="pv-n">' + esc(l.name) + '</span><span class="pv-s">' + esc([l.srcLabel, l.category, l.condition !== 'New' ? l.condition : '', pk > 1 ? (l.packName ? l.packName + ' of ' + pk + ' = ' + fmt(bq * pk) + ' ' + plural3(l.unitName || 'piece', bq * pk) : 'pack of ' + pk) : ''].filter(Boolean).join(' · ')) + '</span></td>' +
+    '<div class="pv-head">' + (st ? '' : kv('Bought', h.where === 'local' ? flagOf(KC.homeCountry(S())) + ' ' + esc(countryName(KC.homeCountry(S())) || 'Here') : flagOf(h.buyCountry) + ' ' + esc(countryName(h.buyCountry) || 'Abroad'))) + kv(perLine ? tr('Paid to') : st ? 'Supplier' : 'Seller', esc(h.vendor) + (h.sourceType && !st ? ' <span class="hint">' + esc(h.sourceType) + '</span>' : '')) + kv('Phone', esc(h.vendorPhone || '')) + kv('Date', fmtDate(h.purchaseDate)) + kv('Receipt no.', esc(h.poNumber || '')) + kv('Currency', foreign ? esc(curSym(cur)) + (fx ? ' · 1 ' + esc(curSym(cur)) + ' = ' + fmt(fx) + ' ' + esc(baseSym()) : ' · <span class="hint">rate not set</span>') : esc(baseSym())) + kv('Collected', h.puCollected === 'no' ? 'No — pick up later' : 'Yes') + '</div>' +
+    (perLine ? kv(tr('Suppliers'), esc(supNames(lines.map((l) => ({ vendor: l.vendor || h.vendor })))) + ' · ' + esc(dateSpan(lines.map((l) => ({ purchaseDate: ld(l) }))))) : '') +
+    '<div class="pv-tw"><table class="pv-t' + (perLine ? ' pv-wide' : '') + '"><thead><tr><th class="w-it">Item</th>' + (perLine ? '<th class="pv-sup">' + tr('Supplier') + '</th><th class="pv-dt">' + tr('Date') + '</th>' : '') + '<th class="r">Qty</th>' + (st ? '' : '<th class="r">Weight</th>') + '<th class="r">Each</th><th class="r">Total</th><th class="r">Tax</th><th class="r">Total with tax</th></tr></thead><tbody>' +
+      lines.map((l) => { const pk = num(l.pack) || 1; const bq = num(l.boughtQty); const each = num(l.unitCost) * pk, tx = num(l.unitTax) * pk; return '<tr><td><span class="pv-n">' + esc(l.name) + '</span><span class="pv-s">' + esc([perLine ? (l.poNumber && l.poNumber !== h.poNumber ? tr('receipt') + ' ' + l.poNumber : '') : l.srcLabel, l.category, l.condition !== 'New' ? l.condition : '', pk > 1 ? (l.packName ? l.packName + ' of ' + pk + ' = ' + fmt(bq * pk) + ' ' + plural3(l.unitName || 'piece', bq * pk) : 'pack of ' + pk) : ''].filter(Boolean).join(' · ')) + '</span></td>' + (perLine ? '<td data-l="' + tr('Supplier') + '">' + esc(l.vendor || h.vendor || '') + '</td><td class="nowrap" data-l="' + tr('Date') + '">' + fmtDate(ld(l)) + '</td>' : '') +
         '<td class="r" data-l="Qty">' + fmt(bq) + (l.packName && pk > 1 ? ' <span class="pv-s">' + plural3(l.packName, bq) + '</span>' : '') + '</td>' + (st ? '' : '<td class="r" data-l="Weight">' + (num(l.weightEach) ? fmtKg(num(l.weightEach) * bq) : '<span class="faint">—</span>') + '</td>') +
         '<td class="r" data-l="Each">' + m(each) + loc(each) + '</td><td class="r" data-l="Total">' + m(each * bq) + loc(each * bq) + '</td><td class="r" data-l="Tax">' + m(tx * bq) + loc(tx * bq) + '</td><td class="r b" data-l="Total with tax">' + m((each + tx) * bq) + loc((each + tx) * bq) + '</td></tr>'; }).join('') +
     '</tbody></table></div>' +

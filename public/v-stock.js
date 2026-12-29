@@ -398,7 +398,7 @@ A.buyBy = (el) => { K.ui.buyBy = el.dataset.v; try { localStorage.setItem('aahss
 try { if (!K.ui.buyBy) K.ui.buyBy = localStorage.getItem('aahsso-buyby') || ''; } catch (e) { }
 function buyList(groups) { const b = buyBy(); return b === 'rcpt' ? receiptTable(groups) : b === 'items' ? itemsTable(groups) : purchaseTable(groups); }
 /** a line's own receipt inside its purchase: its seller, date and receipt no. */
-const rcptKey = (l) => /Added up from \d+ lines on \d+ receipts/.test(l.notes || '') ? '~multi' : [String(l.vendor || '').toLowerCase().trim(), l.purchaseDate || '', String(l.poNumber || '').trim()].join('|');
+const rcptKey = (l) => /Added up from \d+ lines on \d+ receipts/.test(l.notes || '') ? '~multi' : String(l.poNumber || '').trim() ? '#' + String(l.poNumber).trim().toLowerCase() : [String(l.vendor || '').toLowerCase().trim(), l.purchaseDate || ''].join('|'); // a receipt no.: one receipt, whatever its suppliers and dates
 const lotSum = (ls) => ({ sub: ls.reduce((a, l) => a + num(l.unitCost) * num(l.qty), 0), tax: ls.reduce((a, l) => a + num(l.unitTax) * num(l.qty), 0), units: ls.reduce((a, l) => a + num(l.qty), 0) });
 const itemsTxt = (lots) => { const m = new Map(); lots.forEach((l) => { const n = (byId('products', l.productId) || {}).name || '?'; m.set(n, (m.get(n) || 0) + num(l.qty)); }); return [...m].map(([n, q]) => n + ' ×' + q).join(', '); };
 function receiptTable(groups) {
@@ -406,7 +406,7 @@ function receiptTable(groups) {
   groups.forEach((g) => {
     const m = new Map(); g.lots.forEach((l) => { const k = rcptKey(l); if (!m.has(k)) m.set(k, []); m.get(k).push(l); });
     const n = m.size; let i = 0;
-    for (const [rk, ls] of m) { i++; const t = lotSum(ls); const multi = rk === '~multi'; rows.push(Object.assign({ g, rk, lots: ls, date: multi ? g.date : ls[0].purchaseDate || g.date, vendor: multi ? 'Several receipts (items added up)' : ls[0].vendor || g.vendor, po: ls[0].poNumber || '', part: n > 1 ? i + ' of ' + n : '', total: t.sub + t.tax, totalX: ls.reduce((a, l) => a + K.C.lotX[l.id].paidX * num(l.qty), 0) }, t)); }
+    for (const [rk, ls] of m) { i++; const t = lotSum(ls); const multi = rk === '~multi'; rows.push(Object.assign({ g, rk, lots: ls, date: multi ? g.date : ls.map((l) => l.purchaseDate || '').sort().pop() || g.date, vendor: multi ? 'Several receipts (items added up)' : supNames(ls) || g.vendor, po: ls[0].poNumber || '', part: n > 1 ? i + ' of ' + n : '', total: t.sub + t.tax, totalX: ls.reduce((a, l) => a + K.C.lotX[l.id].paidX * num(l.qty), 0) }, t)); }
   });
   rows.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   const oneCur = new Set(rows.map((r) => r.g.cur)).size === 1 ? (rows[0] || {}).g && rows[0].g.cur : null;
@@ -543,7 +543,7 @@ A.openPurchase = (el) => {
   };
   sh._refresh(); pmWire(sh);
 };
-const receiptOfLots = (ls) => rcptKey(ls[0]) === '~multi' ? 'several receipts (items added up)' : [ls[0].vendor || 'Seller not given', ls[0].purchaseDate ? fmtDate(ls[0].purchaseDate) : '', ls[0].poNumber ? 'receipt ' + ls[0].poNumber : ''].filter(Boolean).join(' · ');
+const receiptOfLots = (ls) => rcptKey(ls[0]) === '~multi' ? 'several receipts (items added up)' : receiptLabel(ls);
 A.purchAllLines = (el) => { const sh = el.closest('.scrim'); sh._rk = ''; sh._sel = new Set(); sh._refresh(); };
 A.purchByRcpt = (el) => { while (K.sheets.length) closeSheet(); K.ui.buyBy = 'rcpt'; try { localStorage.setItem('aahsso-buyby', 'rcpt'); } catch (e) { } if (K.route !== 'buy') location.hash = 'buy'; render(true); };
 /* ---------- repeated lines: the same item on several lines of one purchase → one line ----------
