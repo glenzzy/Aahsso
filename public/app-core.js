@@ -2,7 +2,7 @@
 const { num } = KC;
 const K = {
   store: null, info: { role: 'admin' }, me: { id: 'local', name: '' }, member: { role: 'owner' }, perms: {}, route: 'home', pending: false, sheets: [],
-  raw: { funders: [], loans: [], capital: [], audits: [], settings: {}, products: [], lots: [], shipments: [], customers: [], sales: [], adjustments: [], expenses: [], members: [], requests: [], locations: [], transfers: [], handovers: [], suppliers: [], bills: [], reminders: [], assets: [], staff: [], attendance: [], rota: [], leaves: [], payroll: [], tills: [], losses: [], claims: [], menu: [], areas: [], tables: [], tabs: [], rorders: [], reservations: [], accounts: [], moves: [] },
+  raw: { packs: [], funders: [], loans: [], capital: [], audits: [], settings: {}, products: [], lots: [], shipments: [], customers: [], sales: [], adjustments: [], expenses: [], members: [], requests: [], locations: [], transfers: [], handovers: [], suppliers: [], bills: [], reminders: [], assets: [], staff: [], attendance: [], rota: [], leaves: [], payroll: [], tills: [], losses: [], claims: [], menu: [], areas: [], tables: [], tabs: [], rorders: [], reservations: [], accounts: [], moves: [] },
   outbox: [], failed: [], loc: 'main',
   loaded: {}, C: null, sync: 'loading',
   ui: { stockFilter: 'all', stockCat: '', stockQ: '', salesRange: 'today', salesStatus: 'all', salesQ: '', posQ: '', posCat: '', buyQ: '', custQ: '', repTab: 'daily', repDate: '', repMonth: '', expanded: {} },
@@ -570,6 +570,7 @@ const NAV = [
   ['audit', 'Stock count', 'check', () => can('audit') || can('stockEdit')],
   ['losses', 'Losses', 'alert', () => can('lossReport') || can('stockEdit') || can('reports'), () => can('stockEdit') ? (K.raw.losses || []).filter((l) => l.status === 'pending').length : 0],
   ['promos', 'Promotions', 'tag', () => can('stockView') || can('stockEdit')],
+  ['packs', 'Packs', 'tag', () => !!K.info && K.info.edition === 'import' && (can('stockView') || can('stockEdit'))],
   ['activity', 'Activity log', 'clock', () => true],
   ['staff', 'Attendance', 'clock', () => true],
   ['leave', 'Leave', 'clock', () => true, () => can('hr') ? (K.raw.leaves || []).filter((l) => l.status === 'requested').length : 0],
@@ -596,7 +597,7 @@ const SECTIONS = [
   ['receive', 'Receive', 'check', ['receive']],
   ['pos', 'POS', 'card', ['pos']],
   ['sell', 'Sell', 'sell', ['sales', 'orders']],
-  ['stock', 'Stock', 'stock', ['stock', 'promos', 'audit', 'losses', 'transfers']],
+  ['stock', 'Stock', 'stock', ['stock', 'promos', 'packs', 'audit', 'losses', 'transfers']],
   ['customers', 'Customers', 'users', ['customers', 'reminders']],
   ['finance', 'Financials', 'chart', ['finance']],
   ['money', 'Money', 'wallet', ['expenses', 'cash', 'suppliers', 'claims', 'reports', 'assets']],

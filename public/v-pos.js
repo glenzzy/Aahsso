@@ -28,10 +28,11 @@ function posCats() {
   return (posPopular().length ? [['★', 'Popular']] : []).concat([['', 'All']], cats.map((c) => [c, c]));
 }
 function posTiles() {
-  const ps = posItems().slice(0, 240);
-  if (!ps.length) return '<div class="pos-empty">' + (K.ui.posQ ? 'Nothing in stock matches “' + esc(K.ui.posQ) + '”.' : 'Nothing in stock here yet.' + (can('purchases') ? ' <a href="#buy">Buy stock</a>' : '')) + '</div>';
-  return ps.map((p) => {
-    const px = K.C.prodX[p.id] || {}; const q = cartQty(p.id); const left = availFor(p.id) - q; const src = imgSrc(p.image);
+  const ps = posItems().slice(0, 240); const pks = typeof posPacks === 'function' ? posPacks() : [];
+  if (!ps.length && !pks.length) return '<div class="pos-empty">' + (K.ui.posQ ? 'Nothing in stock matches “' + esc(K.ui.posQ) + '”.' : 'Nothing in stock here yet.' + (can('purchases') ? ' <a href="#buy">Buy stock</a>' : '')) + '</div>';
+  return pks.map(({ pk, inCart, room }) => '<button type="button" class="pos-t pos-pk-t' + (inCart ? ' in' : '') + (room <= 0 ? ' out' : '') + '" data-a="addPack" data-id="' + esc(pk.id) + '"' + (room <= 0 ? ' aria-disabled="true"' : '') + '>' + (inCart ? '<span class="pos-q">' + fmtQ(inCart) + '</span>' : '') +
+    '<span class="pos-img ph pos-pk-i">' + ic('tag') + '</span><span class="pos-n">' + esc(pk.name) + '</span><span class="pos-p money">' + fmt(KC.packPrices(pk, K.C, K.raw.products).normal) + '</span><span class="pos-s">' + (room <= 0 ? 'Sold out' : fmtQ(room) + ' ' + tr('can be made')) + '</span></button>').join('') + ps.map((p) => {
+    const px = K.C.prodX[p.id] || {}; const q = ownQty(p.id); const left = availFor(p.id) - cartQty(p.id); const src = imgSrc(p.image);
     const price = px.promo ? px.promo.price : px.priceMax;
     return '<button type="button" class="pos-t' + (q ? ' in' : '') + (left <= 0 ? ' out' : '') + '" data-a="posAdd" data-id="' + p.id + '"' + (left <= 0 ? ' aria-disabled="true"' : '') + '>' +
       (q ? '<span class="pos-q">' + fmtQ(q) + '</span>' : '') +
@@ -44,6 +45,9 @@ function posCartLines() {
   const c = K.cart;
   if (!c.lines.length) return '<div class="pos-cempty">' + ic('sell') + '<div>Tap an item or scan a barcode</div></div>';
   return c.lines.map((l, i) => {
+    if (l.bundleId) return '<div class="pos-l"><div class="pos-ln"><b>' + esc(l.name) + ' <span class="badge info">' + tr('Pack') + '</span></b><span class="money">' + fmt(num(l.qty) * num(l.unitPrice)) + '</span></div>' +
+      '<div class="pos-lr"><div class="pos-step"><button type="button" data-a="cartStep" data-i2="' + i + '" data-d="-1" aria-label="One less">' + ic('minus') + '</button><span>' + fmtQ(l.qty) + '</span><button type="button" data-a="cartStep" data-i2="' + i + '" data-d="1" aria-label="One more">' + ic('plus') + '</button></div>' +
+      '<span class="tiny muted">@ ' + fmt(l.unitPrice) + '</span><button type="button" class="pos-del" data-a="cartDel" data-i2="' + i + '" aria-label="Remove">' + ic('trash', 'sm') + '</button></div></div>';
     const p = byId('products', l.productId) || { name: l.name }; const st = lineStep(l); const pks = KC.sellUnitsOf(p, S());
     return '<div class="pos-l"><div class="pos-ln"><b>' + esc(p.name) + '</b><span class="money">' + fmt(num(l.qty) * num(l.unitPrice)) + '</span></div>' +
       '<div class="pos-lr"><div class="pos-step"><button type="button" data-a="cartStep" data-i2="' + i + '" data-d="-1" aria-label="One less">' + ic('minus') + '</button><span>' + fmtQ(num(l.qty) / st) + ' ' + esc(KC.uomPlural(l.pack ? l.pack.name : uName(p), num(l.qty) / st)) + '</span><button type="button" data-a="cartStep" data-i2="' + i + '" data-d="1" aria-label="One more">' + ic('plus') + '</button></div>' +

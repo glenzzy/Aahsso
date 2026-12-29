@@ -22,13 +22,21 @@ function creditInfo(cu, extraDue) {
   if (!cu) return null; const lim = KC.creditLimitOf(S(), cu); const owed = KC.customerBalance(K.raw, K.C, cu.id);
   return { lim, owed, avail: lim === null ? null : lim - owed - (extraDue || 0) };
 }
-const cartQty = (pid) => { const l = K.cart.lines.find((x) => x.productId === pid); return l ? num(l.qty) : 0; };
+/** units of an item in the cart: its own line plus what the packs in the cart take */
+const cartQty = (pid) => K.cart.lines.reduce((a, l) => a + (l.bundleId ? num(l.qty) * ((cartPack(l) || { items: [] }).items.find((it) => it.productId === pid) || { qty: 0 }).qty : l.productId === pid ? num(l.qty) : 0), 0);
+/** the item's own line in the cart (packs not counted): what its −/+ shows */
+const ownQty = (pid) => K.cart.lines.filter((l) => l.productId === pid).reduce((a, l) => a + num(l.qty), 0);
+const cartPack = (l) => l && l.bundleId ? byId('packs', l.bundleId) : null;
+/** how many of this pack the cart can hold: the line itself not counted */
+const packRoom = (pk, l) => KC.packAvail(pk, (pid) => availFor(pid) - cartQty(pid) + (l ? num(l.qty) * ((pk.items.find((it) => it.productId === pid) || { qty: 0 }).qty) : 0));
+/** the room for an item line, other lines (and packs) counted */
+const lineRoom = (l) => availFor(l.productId) - cartQty(l.productId) + num(l.qty);
 const cartCust = () => K.cart.customerId && byId('customers', K.cart.customerId);
-function reprice(l) { if (l.pack && l.pack.price) { l.unitPrice = l.pack.price / l.pack.size; return; } if (l.manual) return; const base = KC.autoPrice(K.C, l.productId, l.qty, cartCust()); l.unitPrice = l.pack && l.pack.uom ? KC.uomAutoPrice(base, l.pack.size, S()) / l.pack.size : base; } // by the cup: the kg price × the cup's size, rounded
+function reprice(l) { if (l.bundleId) { const pk = cartPack(l); if (pk && !l.manual) l.unitPrice = KC.packPrices(pk, K.C, K.raw.products).normal; return; } if (l.pack && l.pack.price) { l.unitPrice = l.pack.price / l.pack.size; return; } if (l.manual) return; const base = KC.autoPrice(K.C, l.productId, l.qty, cartCust()); l.unitPrice = l.pack && l.pack.uom ? KC.uomAutoPrice(base, l.pack.size, S()) / l.pack.size : base; } // by the cup: the kg price × the cup's size, rounded
 const lineStep = (l) => (l.pack && num(l.pack.size) > 0 ? num(l.pack.size) : 1); // a carton line moves by whole cartons, a cup line by cups
 const r6 = (v) => Math.round(num(v) * 1e6) / 1e6;
 /** part units can be typed (2.5 kg, 1.5 cups) when the item is weighed / measured or sold by another unit */
-const lineDec = (l) => { const p = byId('products', l.productId); return !!(l.pack && l.pack.uom) || (!l.pack && KC.uomDecimal(uName(p), S())); };
+const lineDec = (l) => { if (l.bundleId) return false; const p = byId('products', l.productId); return !!(l.pack && l.pack.uom) || (!l.pack && KC.uomDecimal(uName(p), S())); };
 const isWsLine = (l) => { const px = K.C.prodX[l.productId]; return px && num(l.unitPrice) === px.priceWholesale && px.priceWholesale < px.priceMax; };
 const cartTotal = () => K.cart.lines.reduce((a, l) => a + num(l.qty) * num(l.unitPrice), 0);
 const cartCount = () => K.cart.lines.reduce((a, l) => a + (lineDec(l) ? 1 : num(l.qty)), 0); // a weighed line (1.2 kg, 4 cups) is one item
@@ -44,7 +52,7 @@ function gridHTML() {
   const ps = posProducts();
   if (!ps.length) return '<div class="card empty" style="grid-column:1/-1"><div class="big">📦</div>' + (K.raw.products.length ? (allLocs().length > 1 ? 'Nothing in stock at ' + esc(locName(K.loc)) + ' matches. Check another location or make a transfer.' : 'No items in stock match your search.') : 'No stock yet. Add purchases, then mark the container as received.') + (can('purchases') ? '<div class="mt"><a class="btn pri" href="#buy">' + ic('plus') + 'Add purchases</a></div>' : '') + '</div>';
   return ps.map((p) => {
-    const px = K.C.prodX[p.id], q = cartQty(p.id), av = availFor(p.id);
+    const px = K.C.prodX[p.id], q = ownQty(p.id), av = availFor(p.id) - cartQty(p.id) + q;
     const src = imgSrc(p.image);
     return '<div class="pt' + (q ? ' incart' : '') + (av - q <= 0 ? ' out' : '') + '" data-a="addCart" data-id="' + p.id + '">' + (q ? '<div class="q" style="z-index:2">' + q + '</div>' : '') +
       (src ? '<div class="pimg"><img src="' + esc(src) + '" alt="" loading="lazy"></div>' : '<div class="pimg ph">' + esc(initials(p.name)) + '</div>') +
@@ -55,6 +63,7 @@ function gridHTML() {
 function cartHTML(inSheet, noGo) {
   const c = K.cart; const cu = c.customerId && byId('customers', c.customerId);
   const lines = c.lines.map((l, i) => {
+    if (l.bundleId) return packCartLine(l, i);
     const px = K.C.prodX[l.productId] || {}; const p = byId('products', l.productId) || { name: l.name };
     const price = num(l.unitPrice); let warn = '';
     if (seeCost() && px.avgCost && price < px.avgCost) warn = '<div class="tiny" style="color:var(--bad)">Below cost (' + fmt(px.avgCost) + ')</div>';
@@ -76,12 +85,46 @@ function cartHTML(inSheet, noGo) {
     (c.lines.length ? lines : '<div class="empty small">Tap items to add them here.</div>') +
     (c.lines.length && !noGo ? '<hr class="sep"><div class="row between"><span class="muted">' + cartCount() + ' item(s)</span><span class="b money" style="font-size:17.5px" data-ct>' + F(cartTotal()) + '</span></div><button class="btn pri lg block mt" data-a="checkout">Continue to payment ' + ic('chev') + '</button>' : '') + '</div>';
 }
+/* ---------- packs in the cart (Brocan): one line, n packs at the pack price ---------- */
+const packOf = (l) => (l.items || []).map((it) => fmtQ(num(it.qty) / (num(l.qty) || 1)) + ' ' + it.name).join(' + ');
+const packItemsLine = (pk) => (pk.items || []).map((it) => fmtQ(it.qty) + ' ' + ((byId('products', it.productId) || {}).name || '?')).join(' + ');
+function packCartLine(l, i) {
+  const pk = cartPack(l) || { name: l.name, items: [] }; const pp = KC.packPrices(pk, K.C, K.raw.products); const price = num(l.unitPrice); const f = KC.packFlag(pp, price);
+  const note = '<div class="tiny cl-pk">' + esc(packItemsLine(pk)) + '</div>' + (f ? '<div class="tiny" style="color:var(--warn)">' + (f === 'low' ? 'Under the lowest price ' + fmt(pp.low) : 'Over the highest price ' + fmt(pp.high)) + ' · flagged</div>' : price !== pp.normal ? '<div class="tiny faint">Pack price ' + fmt(pp.normal) + '</div>' : '');
+  return '<div class="cl cl2"><div class="cl-top"><span class="pk-ic">' + ic('tag', 'sm') + '</span><div class="cl-nm"><div class="b ellipsis">' + esc(pk.name) + '</div>' + note + '</div><b class="money cl-lt" data-lt="' + i + '">' + F(num(l.qty) * price) + '</b><button class="icon-btn cl-x" data-a="cartDel" data-i2="' + i + '" aria-label="Remove ' + esc(pk.name) + '">' + ic('trash', 'sm') + '</button></div>' +
+    '<div class="cl-ctl"><div class="stepper"><button data-a="cartStep" data-i2="' + i + '" data-d="-1" aria-label="Less">−</button><input inputmode="numeric" value="' + fmtQ(l.qty) + '" data-i="cartQty" data-i2="' + i + '" aria-label="Quantity"><button data-a="cartStep" data-i2="' + i + '" data-d="1" aria-label="More">+</button></div>' +
+    '<label class="cl-px"><span class="faint">@</span><input class="inp price-in" inputmode="numeric" value="' + Math.round(price) + '" data-i="cartPrice" data-i2="' + i + '" aria-label="Price per pack"><span class="faint">/' + tr('pack') + '</span></label></div></div>';
+}
+/** packs that match the search and can be made here (or are in the cart) */
+function posPacks() {
+  if (!(K.info && K.info.edition === 'import')) return [];
+  const q = (K.ui.posQ || '').toLowerCase();
+  return (K.raw.packs || []).filter((pk) => !pk.archived && (pk.items || []).length && (!q || (pk.name + ' ' + packItemsLine(pk)).toLowerCase().includes(q)))
+    .map((pk) => ({ pk, inCart: K.cart.lines.filter((l) => l.bundleId === pk.id).reduce((a, l) => a + num(l.qty), 0), room: packRoom(pk) }))
+    .filter((x) => x.room > 0 || x.inCart > 0).sort((a, b) => a.pk.name.localeCompare(b.pk.name));
+}
+function addPack(id) {
+  const pk = byId('packs', id); if (!pk) return;
+  const l = K.cart.lines.find((x) => x.bundleId === id);
+  if (packRoom(pk) < 1) return toast('Not enough stock to make ' + pk.name, true);
+  if (l) l.qty = num(l.qty) + 1; else { const nl = { bundleId: id, name: pk.name, qty: 1, unitPrice: 0 }; reprice(nl); K.cart.lines.push(nl); }
+  if (navigator.vibrate) try { navigator.vibrate(15); } catch (e) { }
+  refreshPOS();
+}
+A.addPack = (el) => { if (el.getAttribute('aria-disabled') === 'true') return toast('Not enough stock', true); addPack(el.dataset.id); };
+A.nsPackStep = (el) => { const i = K.cart.lines.findIndex((l) => l.bundleId === el.dataset.id); if (i >= 0) A.cartStep({ dataset: { i2: i, d: el.dataset.d } }); };
+function nsPacksHTML() {
+  return posPacks().map(({ pk, inCart, room }) => { const pp = KC.packPrices(pk, K.C, K.raw.products);
+    return '<div class="ns-it' + (inCart ? ' in' : '') + (room <= 0 ? ' out' : '') + '"><button type="button" class="ns-main" data-a="addPack" data-id="' + esc(pk.id) + '"' + (room <= 0 ? ' aria-disabled="true"' : '') + '><span class="pk-ic lg">' + ic('tag', 'sm') + '</span>' +
+      '<span class="ns-tx"><span class="ns-n">' + esc(pk.name) + ' <span class="badge info">' + tr('Pack') + '</span></span><span class="ns-s">' + esc(packItemsLine(pk)) + ' · ' + fmtQ(room) + ' ' + tr('can be made') + '</span></span><span class="ns-p money">' + (pp.saving > 0 ? '<s class="faint">' + fmt(pp.separate) + '</s> ' : '') + fmt(pp.normal) + '</span>' +
+      (inCart ? '</button><span class="ns-stp"><button type="button" data-a="nsPackStep" data-id="' + esc(pk.id) + '" data-d="-1" aria-label="One less">−</button><b>' + fmtQ(inCart) + '</b><button type="button" data-a="nsPackStep" data-id="' + esc(pk.id) + '" data-d="1" aria-label="One more">+</button></span></div>' : '<span class="ns-add">' + ic('plus', 'sm') + '</span></button></div>'); }).join('');
+}
 /* ---------- New sale: a modal (search & tap items, cart, then payment) ---------- */
 function nsListHTML() {
-  const all = posProducts(); const ps = all.slice(0, 80);
-  if (!ps.length) return '<div class="empty small">' + (K.raw.products.length ? (K.ui.posQ ? 'Nothing in stock matches “' + esc(K.ui.posQ) + '”.' : 'Nothing in stock' + (allLocs().length > 1 ? ' at ' + esc(locName(K.loc)) : '') + '.') : 'No stock yet. Record a purchase in Buy, then receive it.') + '</div>';
-  return ps.map((p) => {
-    const px = K.C.prodX[p.id], q = cartQty(p.id), av = availFor(p.id);
+  const all = posProducts(); const ps = all.slice(0, 80); const pks = nsPacksHTML();
+  if (!ps.length && !pks) return '<div class="empty small">' + (K.raw.products.length ? (K.ui.posQ ? 'Nothing in stock matches “' + esc(K.ui.posQ) + '”.' : 'Nothing in stock' + (allLocs().length > 1 ? ' at ' + esc(locName(K.loc)) : '') + '.') : 'No stock yet. Record a purchase in Buy, then receive it.') + '</div>';
+  return pks + ps.map((p) => {
+    const px = K.C.prodX[p.id], q = ownQty(p.id), av = availFor(p.id) - cartQty(p.id) + q; // av: what is free for this line (packs in the cart take their part)
     const sub = [p.condition && p.condition !== 'New' ? p.condition : '', heldForCart(p.id) ? 'client order' : '', qtyTxt(av - q, ' in stock')].filter(Boolean).join(' · ');
     return '<div class="ns-it' + (q ? ' in' : '') + (av - q <= 0 ? ' out' : '') + '"><button type="button" class="ns-main" data-a="addCart" data-id="' + p.id + '"' + (av - q <= 0 ? ' aria-disabled="true"' : '') + '>' + thumb(p, 34, 8) +
       '<span class="ns-tx"><span class="ns-n">' + esc(p.name) + (px.promo ? ' <span class="badge promo">' + esc(px.promo.type === 'pct' ? '−' + px.promo.value + '%' : 'Promo') + '</span>' : '') + '</span><span class="ns-s">' + esc(sub) + '</span></span><span class="ns-p money">' + (px.promo ? '<s class="faint">' + fmt(px.priceMax) + '</s> <span class="promo-p">' + fmt(px.promo.price) + '</span>' : fmt(px.priceMax)) + '</span>' +
@@ -139,7 +182,7 @@ A.addCart = (el) => addToCart(el.dataset.id);
 A.nsStep = (el) => { const i = K.cart.lines.map((l) => l.productId).lastIndexOf(el.dataset.id); if (i < 0) return; A.cartStep({ dataset: { i2: i, d: el.dataset.d } }); };
 /** phones: Items and Cart are two tabs, each with the whole screen */
 A.nsTab = (el) => { const sh = el.closest('.ns-sheet') || posSheet(); if (!sh) return; const cart = el.dataset.v === 'cart'; sh.classList.toggle('ns-v-cart', cart); $$('.ns-tabs button', sh).forEach((b) => b.classList.toggle('on', b.dataset.v === el.dataset.v)); const sc = $(cart ? '.ns-cart' : '.ns-list', sh); if (sc) sc.scrollTop = 0; };
-A.cartStep = (el) => { const l = K.cart.lines[+el.dataset.i2]; const n = r6(num(l.qty) + num(el.dataset.d) * lineStep(l)); if (n > availFor(l.productId) + 1e-9) return toast(stockCapped() ? 'Not enough in stock' : 'Only ' + fmtQ(availFor(l.productId)) + ' in stock', true); if (n <= 1e-9) K.cart.lines.splice(+el.dataset.i2, 1); else { l.qty = n; reprice(l); } refreshPOS(); };
+A.cartStep = (el) => { const l = K.cart.lines[+el.dataset.i2]; const n = r6(num(l.qty) + num(el.dataset.d) * lineStep(l)); if (l.bundleId) { const pk = cartPack(l); if (pk && num(el.dataset.d) > 0 && n > packRoom(pk, l)) return toast('Only ' + fmtQ(packRoom(pk, l)) + ' ' + pk.name + ' can be made here', true); } else if (num(el.dataset.d) > 0 && n > lineRoom(l) + 1e-9) return toast(stockCapped() ? 'Not enough in stock' : 'Only ' + fmtQ(lineRoom(l)) + ' in stock', true); if (n <= 1e-9) K.cart.lines.splice(+el.dataset.i2, 1); else { l.qty = n; reprice(l); } refreshPOS(); };
 A.cartUnit = (el) => {
   const l = K.cart.lines[+el.dataset.i2]; const p = byId('products', l.productId); const j = +el.dataset.v; const pk = j >= 0 ? KC.sellUnitsOf(p, S())[j] : null;
   if (pk) {
@@ -156,7 +199,7 @@ function liveCartTotals(el, i) {
   const lt = $('[data-lt="' + i + '"]', root); if (lt) lt.textContent = F(num(l.qty) * num(l.unitPrice));
   $$('[data-ct]').forEach((x) => (x.textContent = F(cartTotal()))); saveCart();
 }
-I.cartQty = (el) => { const i = +el.dataset.i2, l = K.cart.lines[i]; const st = lineStep(l); const dec = lineDec(l); const w = dec ? Math.round(Math.max(0, num(el.value)) * 1000) / 1000 : Math.max(0, Math.floor(num(el.value))); let n = r6(w * st); const av = availFor(l.productId); const nm = l.pack ? l.pack.name : uName(byId('products', l.productId));
+I.cartQty = (el) => { const i = +el.dataset.i2, l = K.cart.lines[i]; const st = lineStep(l); const dec = lineDec(l); const w = dec ? Math.round(Math.max(0, num(el.value)) * 1000) / 1000 : Math.max(0, Math.floor(num(el.value))); let n = r6(w * st); const pk = cartPack(l); const av = pk ? packRoom(pk, l) : lineRoom(l); const nm = pk ? pk.name : l.pack ? l.pack.name : uName(byId('products', l.productId));
   if (n > av + 1e-9) { const mx = dec ? Math.floor(av / st * 1000) / 1000 : Math.floor(av / st + 1e-9); el.value = mx; n = r6(mx * st); toast('Only ' + fmtQ(mx) + ' ' + nm + ' in stock', true); }
   l.qty = n; const before = l.unitPrice; reprice(l); if (before !== l.unitPrice) { const pi = $('[data-i="cartPrice"][data-i2="' + i + '"]', el.closest('.sheet') || document); if (pi) pi.value = Math.round(l.unitPrice * st * 100) / 100; } liveCartTotals(el, i); };
 I.cartPrice = (el) => { const i = +el.dataset.i2; const l = K.cart.lines[i]; if (l.pack) l.pack = Object.assign({}, l.pack, { price: null }); K.cart.lines[i].unitPrice = Math.max(0, num(el.value)) / lineStep(l); K.cart.lines[i].manual = true; liveCartTotals(el, i); };
@@ -204,7 +247,7 @@ const itemNote = (l) => (lineCond(l) === 'New' && lineWork(l) === 'Working') ? '
 function cartConditionFields(bare) {
   if (!K.cart.lines.length) return '';
   const opt = (list, v) => list.map((o) => '<option' + (o === v ? ' selected' : '') + '>' + esc(o) + '</option>').join('');
-  return (bare ? '' : '<h3 class="mt">Items — condition</h3>') + '<div class="' + (bare ? '' : 'card pad ') + 'col" style="gap:8px">' + K.cart.lines.map((l, i) =>
+  return (bare ? '' : '<h3 class="mt">Items — condition</h3>') + '<div class="' + (bare ? '' : 'card pad ') + 'col" style="gap:8px">' + K.cart.lines.map((l, i) => l.bundleId ? '' :
     '<div><div class="b small ellipsis">' + esc(l.name) + ' <span class="muted">× ' + fmtQ(l.qty) + '</span></div><div class="grid2" style="margin-top:4px">' +
     '<select class="inp" data-lc="' + i + '" data-k="condition" aria-label="Condition of ' + esc(l.name) + '">' + opt(KC.CONDITIONS, lineCond(l)) + '</select>' +
     '<select class="inp" data-lc="' + i + '" data-k="working" aria-label="Is ' + esc(l.name) + ' working?">' + opt(KC.WORKING, lineWork(l)) + '</select></div></div>').join('') + '</div>';
@@ -495,7 +538,7 @@ function coSummaries(root) {
   const d = cartDelivery();
   if (d.mode === 'pickup') { const v = ($('[name=delivered]', root) || {}).value; set('delivery', 'Pickup at the shop · ' + (v === 'no' ? 'to pick up later' : 'collected now')); }
   else set('delivery', KC.deliveryModeLabel(d.mode).replace(/ \(.*\)/, '') + (d.destination ? ' → ' + d.destination : '') + (num(d.fee) ? ' · fee ' + F(d.fee) : ''));
-  const odd = K.cart.lines.filter((l) => itemNote(l));
+  const odd = K.cart.lines.filter((l) => !l.bundleId && itemNote(l));
   set('cond', !odd.length ? 'All new and working' : odd.length + ' item' + (odd.length === 1 ? '' : 's') + ': ' + odd.map((l) => itemNote(l)).filter((v, i, a) => a.indexOf(v) === i).join(', '));
   const sd = ($('[name=saleDate]', root) || {}).value; const note = (($('[name=notes]', root) || {}).value || '').trim();
   set('more', (sd && sd !== todayStr() ? fmtDate(sd) : 'Today') + (note ? ' · note added' : ''));
@@ -546,9 +589,21 @@ async function completeSale(v) {
     if (bad) { toast('Price for ' + bad.name + ' is below the minimum. Ask a manager.', true); return false; }
     K.cart.discount = 0;
   }
-  const lines = [];
+  const lines = []; const ex2 = Object.assign({}, extra); const took = (al) => al.forEach((x) => (ex2[x.lotId] = num(ex2[x.lotId]) - num(x.qty))); // one lot is not taken twice (an item alone and in a pack)
   for (const l of K.cart.lines) {
-    const alloc = KC.allocate(K.C, K.raw.lots, l.productId, num(l.qty), extra, K.cart.customerId, K.loc);
+    if (l.bundleId) { // a pack: each item inside leaves stock, the pack price shared between them
+      const pk = cartPack(l); if (!pk) { toast('The pack ' + l.name + ' no longer exists', true); return false; }
+      const n = num(l.qty), price = num(l.unitPrice), pp = KC.packPrices(pk, K.C, K.raw.products), key = uid('b');
+      const bundle = { id: pk.id, key, name: pk.name, n, price, items: pk.items.map((it) => ({ productId: it.productId, qty: num(it.qty) })), range: [pp.low, pp.normal, pp.high] };
+      for (const sp of KC.packSplit(pk, K.C, price)) {
+        const q = r6(sp.qty * n); const nm = (byId('products', sp.productId) || {}).name || '?';
+        const alloc = KC.allocate(K.C, K.raw.lots, sp.productId, q, ex2, K.cart.customerId, K.loc);
+        if (!alloc) { toast('Not enough ' + nm + ' for ' + fmtQ(n) + ' ' + pk.name, true); return false; } took(alloc);
+        lines.push({ productId: sp.productId, name: nm, qty: q, unitPrice: sp.unitPrice, condition: 'New', working: 'Working', alloc, returns: [], bundle });
+      }
+      continue;
+    }
+    const alloc = KC.allocate(K.C, K.raw.lots, l.productId, num(l.qty), ex2, K.cart.customerId, K.loc); if (alloc) took(alloc);
     if (alloc && heldOthers(l.productId) && num(l.qty) > availFor(l.productId) + 1e-9) { toast(l.name + ': ' + fmtQ(heldOthers(l.productId)) + ' reserved for online orders not paid yet · only ' + fmtQ(availFor(l.productId)) + ' free to sell', true); return false; }
     if (!alloc) { toast('Not enough stock for ' + l.name + (stockCapped() ? '' : ' (' + availFor(l.productId) + ' left)'), true); return false; }
     const pm = (K.C.prodX[l.productId] || {}).promo;
@@ -617,7 +672,7 @@ function receiptText(s) {
   const L = ['*' + st.businessName + '*'];
   if (st.phone) L.push('Tel: ' + st.phone);
   L.push('', 'Receipt: ' + s.no, 'Date: ' + fmtDate(saleDate(s))); if (receiptName(s)) L.push('Customer: ' + receiptName(s)); L.push('');
-  (s.lines || []).forEach((l) => L.push('• ' + l.name + (itemNote(l) ? ' (' + itemNote(l) + ')' : '') + '\n   ' + KC.lineQtyText(l, fmt) + ' = ' + F(l.qty * l.unitPrice)));
+  KC.shownLines(s).forEach((l) => L.push('• ' + l.name + (l.isPack ? ' (' + packOf(l) + ')' : itemNote(l) ? ' (' + itemNote(l) + ')' : '') + '\n   ' + (l.isPack ? fmtQ(l.qty) + ' × ' + fmt(l.unitPrice) : KC.lineQtyText(l, fmt)) + ' = ' + F(l.qty * l.unitPrice)));
   L.push('');
   if (t.discount) L.push('Subtotal: ' + F(t.subtotal), 'Discount: −' + F(t.discount));
   if (t.returned) L.push('Returned: −' + F(t.returned));
@@ -641,7 +696,7 @@ function receiptHTML(s) {
   return '<div class="receipt" id="rcpt"><div class="rh"><div class="rlogo">' + (st.logo ? '<img src="' + esc(st.logo) + '">' : esc(initials(st.businessName).slice(0, 2))) + '</div><div class="b" style="font-size:14.5px">' + esc(st.businessName) + '</div>' +
     (st.tagline ? '<div class="tiny muted">' + esc(st.tagline) + '</div>' : '') + '<div class="tiny muted">' + esc([st.address, st.phone].filter(Boolean).join(' · ')) + '</div></div>' +
     '<div class="row between small"><span class="muted">Receipt</span><b>' + esc(s.no) + '</b></div><div class="row between small"><span class="muted">Date</span><span>' + fmtDate(saleDate(s)) + '</span></div>' + (receiptName(s) ? '<div class="row between small mb"><span class="muted">Customer</span><span class="b">' + esc(receiptName(s)) + '</span></div>' : '<div class="mb"></div>') +
-    '<table data-multi>' + (s.lines || []).map((l) => { const rq = (l.returns || []).reduce((a, r) => a + num(r.qty), 0); return '<tr><td><div class="b">' + esc(l.name) + '</div><div class="rc-q">' + KC.lineQtyText(l, fmt) + (l.promoName ? ' · ' + esc(l.promoName) : '') + (itemNote(l) ? ' · ' + esc(itemNote(l)) : '') + (rq ? ' · ' + rq + ' returned' : '') + '</div></td><td class="right money nowrap">' + fmt(l.qty * l.unitPrice) + '</td></tr>'; }).join('') +
+    '<table data-multi>' + KC.shownLines(s).map((l) => { const rq = l.isPack ? l.returnedItems : (l.returns || []).reduce((a, r) => a + num(r.qty), 0); return '<tr><td><div class="b">' + esc(l.name) + '</div><div class="rc-q">' + (l.isPack ? fmtQ(l.qty) + ' × ' + fmt(l.unitPrice) + ' · ' + esc(packOf(l)) : KC.lineQtyText(l, fmt)) + (l.promoName ? ' · ' + esc(l.promoName) : '') + (itemNote(l) ? ' · ' + esc(itemNote(l)) : '') + (rq ? ' · ' + rq + ' returned' : '') + '</div></td><td class="right money nowrap">' + fmt(l.qty * l.unitPrice) + '</td></tr>'; }).join('') +
     (t.discount ? '<tr><td class="muted">Discount</td><td class="right money">−' + fmt(t.discount) + '</td></tr>' : '') + (t.returned ? '<tr><td class="muted">Returns</td><td class="right money">−' + fmt(t.returned) + '</td></tr>' : '') +
     '<tr class="tot"><td>TOTAL</td><td class="right money">' + F(t.net) + '</td></tr>' + (t.deliveryFee > 0 ? '<tr><td class="muted">Delivery fee</td><td class="right money">' + F(t.deliveryFee) + '</td></tr>' : '') + (t.tip > 0 ? '<tr><td class="muted">Tip</td><td class="right money">' + F(t.tip) + '</td></tr>' : '') + (t.deliveryFee > 0 || t.tip > 0 ? '<tr class="tot"><td>TOTAL TO PAY</td><td class="right money">' + F(t.due) + '</td></tr>' : '') + '<tr><td class="muted">Paid</td><td class="right money">' + F(t.paid) + '</td></tr>' +
     (t.balance > 0 ? '<tr><td class="b" style="color:var(--bad)">Balance due</td><td class="right money b" style="color:var(--bad)">' + F(t.balance) + '</td></tr>' : '') + '</table>' +
@@ -690,7 +745,7 @@ A.rcPdf = (el) => receiptPDF(byId('sales', el.dataset.id));
 function receiptPDF(s) {
   if (!window.jspdf) return toast('PDF library still loading — try again', true);
   const st = S(), t = K.C.saleX[s.id];
-  const lines = s.lines || [];
+  const lines = KC.shownLines(s);
   const h = 95 + lines.length * 9 + (s.payments || []).length * 5 + (KC.isDelivery(s) ? 30 : 0);
   const doc = new window.jspdf.jsPDF({ unit: 'mm', format: [80, Math.max(140, h)] });
   let y = 8; const c = 40;
@@ -704,7 +759,7 @@ function receiptPDF(s) {
   lines.forEach((l) => {
     doc.setFont('helvetica', 'bold'); doc.text(doc.splitTextToSize(l.name, 50)[0], 5, y);
     doc.text(fmt(l.qty * l.unitPrice), 75, y, { align: 'right' }); y += 4;
-    doc.setFont('helvetica', 'normal'); doc.text(KC.lineQtyText(l, fmt).replace(/×/g, 'x') + (itemNote(l) ? '  ' + itemNote(l) : ''), 5, y); y += 5;
+    doc.setFont('helvetica', 'normal'); doc.text(doc.splitTextToSize(l.isPack ? fmtQ(l.qty) + ' x ' + fmt(l.unitPrice) + '  ' + packOf(l) : KC.lineQtyText(l, fmt).replace(/×/g, 'x') + (itemNote(l) ? '  ' + itemNote(l) : ''), 70)[0], 5, y); y += 5;
   });
   doc.line(5, y, 75, y); y += 5;
   const row = (a, b, bold) => { doc.setFont('helvetica', bold ? 'bold' : 'normal'); doc.text(a, 5, y); doc.text(b, 75, y, { align: 'right' }); y += 5; };
@@ -776,7 +831,7 @@ function salesRows(list) {
       { k: 'txn', label: 'Transaction ID', v: (s) => KC.saleTxnId(s), cls: 'mut' },
       { k: 'cust', label: 'Customer', core: true, v: (s) => s.customerName },
       { k: 'phone', label: 'Phone', v: (s) => s.customerPhone || '', cls: 'mut' },
-      { k: 'items', label: 'Items', wrap: true, v: (s) => (s.lines || []).map((l) => l.name + ' ×' + l.qty + (itemNote(l) ? ' (' + itemNote(l) + ')' : '')).join(', ') },
+      { k: 'items', label: 'Items', wrap: true, v: (s) => KC.shownLines(s).map((l) => l.name + ' ×' + l.qty + (!l.isPack && itemNote(l) ? ' (' + itemNote(l) + ')' : '')).join(', ') },
       { k: 'qty', label: 'Qty', num: true, v: qty, total: sumLive(qty) },
       { k: 'mode', label: 'Payment mode', v: (s) => [...new Set(pays(s).map((p) => p.method || 'Cash'))].join(', ') },
       { k: 'ref', label: 'Payment txn ID', v: (s) => pays(s).map((p) => p.ref).filter(Boolean).join(', '), cls: 'mut' },
@@ -814,7 +869,7 @@ function openSale(id) {
     $('.sh h2', el).textContent = 'Sale ' + s.no;
     setSheetBody(el, '<div class="row between mb"><div><div class="b" style="font-size:14.5px">' + esc(s.customerName) + '</div><div class="tiny muted">' + fmtDate(saleDate(s)) + ' · by ' + esc(s.createdBy || '—') + (s.customerPhone ? ' · ' + esc(s.customerPhone) : '') + (allLocs().length > 1 ? ' · ' + esc(locName(s.locationId)) : '') + (x.txnId ? ' · txn ' + esc(x.txnId) : '') + (x.balance > 0 && !cancelled ? ' · <b>pay by ' + fmtDate(KC.dueDateOf(s, S())) + '</b>' : '') + '</div></div><div class="col gap4" style="align-items:flex-end">' + statusBadge(x.status) + (!cancelled ? (s.delivered ? '<span class="badge">Collected' + (s.pickedUpAt ? ' ' + esc(dayMon(s.pickedUpAt.slice(0, 10))) : '') + '</span>' : '<span class="badge info">Not collected — at shop</span>') : '') + '</div></div>' +
       '<div class="card"><table class="t"><thead><tr><th>Item</th><th class="r">Qty</th><th class="r">Price</th><th class="r">Total</th></tr></thead><tbody>' +
-      (s.lines || []).map((l) => { const rq = (l.returns || []).reduce((a, r) => a + num(r.qty), 0); return '<tr><td>' + esc(l.name) + '<div class="tiny muted">' + esc(lineCond(l) + ' · ' + lineWork(l)) + '</div>' + (rq ? '<div class="tiny" style="color:var(--warn)">' + rq + ' returned</div>' : '') + '</td><td class="r">' + l.qty + '</td><td class="r money">' + fmt(l.unitPrice) + '</td><td class="r money">' + fmt(l.qty * l.unitPrice) + '</td></tr>'; }).join('') +
+      KC.shownLines(s).map((l) => { const rq = l.isPack ? l.returnedItems : (l.returns || []).reduce((a, r) => a + num(r.qty), 0); return '<tr><td>' + esc(l.name) + '<div class="tiny muted">' + esc(l.isPack ? tr('Pack') + ': ' + packOf(l) : lineCond(l) + ' · ' + lineWork(l)) + '</div>' + (l.priceFlag ? '<div class="tiny" style="color:var(--warn)">' + (l.priceFlag === 'low' ? 'Under the lowest price' : 'Over the highest price') + '</div>' : '') + (rq ? '<div class="tiny" style="color:var(--warn)">' + rq + ' returned</div>' : '') + '</td><td class="r">' + l.qty + '</td><td class="r money">' + fmt(l.unitPrice) + '</td><td class="r money">' + fmt(l.qty * l.unitPrice) + '</td></tr>'; }).join('') +
       '</tbody></table><div class="pad"><div class="row between small"><span class="muted">Subtotal</span><span class="money">' + F(x.subtotal) + '</span></div>' + (x.discount ? '<div class="row between small"><span class="muted">Discount</span><span class="money">−' + F(x.discount) + '</span></div>' : '') + (x.returned ? '<div class="row between small"><span class="muted">Returns</span><span class="money">−' + F(x.returned) + '</span></div>' : '') +
       '<div class="row between b mt"><span>Total</span><span class="money" style="font-size:15.5px">' + F(x.net) + '</span></div>' + (x.tip > 0 ? '<div class="row between small"><span class="muted">Tip' + (s.tipForName ? ' · for ' + esc(s.tipForName) : '') + '</span><span class="money">' + F(x.tip) + '</span></div>' : '') + (x.deliveryFee > 0 ? '<div class="row between small"><span class="muted">Delivery fee</span><span class="money">' + F(x.deliveryFee) + '</span></div>' : '') + (x.deliveryFee > 0 || x.tip > 0 ? '<div class="row between b"><span>Total to pay</span><span class="money">' + F(x.due) + '</span></div>' : '') + '<div class="row between small"><span class="muted">Paid</span><span class="money">' + F(x.paid) + '</span></div>' + (x.fees > 0 ? '<div class="row between small"><span class="muted">MoMo charges</span><span class="money">' + F(x.fees) + '</span></div>' : '') + (x.balance > 0 && !cancelled ? '<div class="row between b" style="color:var(--bad)"><span>Balance due</span><span class="money">' + F(x.balance) + '</span></div>' : '') +
       (seeCost() && !cancelled ? '<div class="row between small mt"><span class="muted">Cost of goods · profit</span><span class="money">' + F(x.cogs) + ' · <b style="color:var(--ok)">' + F(x.profit) + '</b></span></div>' : '') + '</div></div>' +
@@ -836,7 +891,7 @@ A.markPicked = async (el) => { const s = byId('sales', el.dataset.id); await sav
 A.editSale = (el) => {
   const s = byId('sales', el.dataset.id);
   if (K.cart.lines.length && K.cart.editingId !== s.id) { toast('Finish or clear the current cart first', true); return; }
-  K.cart = { editingId: s.id, customerId: s.customerId, discount: num(s.discount), delivery: s.delivery ? JSON.parse(JSON.stringify(s.delivery)) : null, lines: s.lines.map((l) => ({ productId: l.productId, name: l.name, qty: l.qty, unitPrice: l.unitPrice, pack: l.pack || null, condition: l.condition, working: l.working, manual: true })) };
+  K.cart = { editingId: s.id, customerId: s.customerId, discount: num(s.discount), delivery: s.delivery ? JSON.parse(JSON.stringify(s.delivery)) : null, lines: KC.shownLines(s).map((l) => l.isPack ? { bundleId: l.packId, name: l.name, qty: l.qty, unitPrice: l.unitPrice, manual: true } : { productId: l.productId, name: l.name, qty: l.qty, unitPrice: l.unitPrice, pack: l.pack || null, condition: l.condition, working: l.working, manual: true }) };
   if ((s.locationId || 'main') !== K.loc) { if (!myLocs().find((x) => x.id === (s.locationId || 'main'))) { toast('This sale belongs to another location', true); K.cart = { lines: [], customerId: null, editingId: null, discount: 0 }; return; } K.loc = s.locationId || 'main'; fixLoc(); }
   saveCart(); while (K.sheets.length) closeSheet(); A.newSale();
 };

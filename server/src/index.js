@@ -34,7 +34,7 @@ const PORT = process.env.PORT || 8080;
 const SECRET = process.env.JWT_SECRET;
 if (!SECRET || SECRET.length < 16) { console.error('Set JWT_SECRET (16+ chars) in .env'); process.exit(1); }
 
-const COLLECTIONS = ['settings', 'products', 'lots', 'shipments', 'customers', 'sales', 'adjustments', 'expenses', 'locations', 'transfers', 'handovers', 'suppliers', 'bills', 'reminders', 'audits', 'assets', 'funders', 'loans', 'capital', 'orders', 'promos', 'staff', 'attendance', 'rota', 'leaves', 'payroll', 'tills', 'losses', 'claims', 'menu', 'areas', 'tables', 'tabs', 'rorders', 'reservations', 'accounts', 'moves', 'closings'];
+const COLLECTIONS = ['settings', 'packs', 'products', 'lots', 'shipments', 'customers', 'sales', 'adjustments', 'expenses', 'locations', 'transfers', 'handovers', 'suppliers', 'bills', 'reminders', 'audits', 'assets', 'funders', 'loans', 'capital', 'orders', 'promos', 'staff', 'attendance', 'rota', 'leaves', 'payroll', 'tills', 'losses', 'claims', 'menu', 'areas', 'tables', 'tabs', 'rorders', 'reservations', 'accounts', 'moves', 'closings'];
 // Which permissions allow writing each collection (any one of them). Permission model lives in compute.js.
 const WRITE_PERMS = {
   settings: ['settings'], products: ['stockEdit', 'purchases'], lots: ['purchases', 'containers'], shipments: ['containers'],
@@ -44,6 +44,7 @@ const WRITE_PERMS = {
   funders: ['capital'], loans: ['capital'], capital: ['capital'], // owners, lenders, loans, starting capital
   orders: ['sell', 'payments'], // online-shop orders: staff confirm / reject them
   promos: ['stockEdit'], // promotions: whoever sets prices
+  packs: ['stockEdit'], // packs put together from stock (Brocan): whoever sets prices
   staff: ['hr', 'payroll'], rota: ['hr'], payroll: ['payroll'], tills: ['payments', 'handover'],
   losses: ['lossReport', 'stockEdit'], // staff report losses; a manager approves them (checked below)
   claims: ['suppliers', 'purchases', 'containers', 'stockEdit'], // returns to suppliers and claims: money owed back
@@ -54,7 +55,7 @@ const WRITE_PERMS = {
   accounts: ['settings', 'capital'], moves: ['capital', 'handover'],
   closings: ['payments', 'handover', 'capital'], // closing the day (counted, locked); only the owner reopens one
 };
-const DELETE_PERMS = { accounts: ['settings', 'capital'], moves: ['capital', 'handover'], rota: ['hr'], menu: ['menu'], areas: ['tables'], tables: ['tables'], reservations: ['reservations'], products: ['stockEdit'], lots: ['purchases'], shipments: ['containers'], adjustments: ['stockEdit'], expenses: ['expenses'], customers: ['customers'], bills: ['suppliers'], suppliers: ['suppliers'], assets: ['assets'], funders: ['capital'], loans: ['capital'], capital: ['capital'], orders: ['cancel'], promos: ['stockEdit'], staff: ['hr'], attendance: ['hr'], leaves: ['hr'], payroll: ['payroll'] };
+const DELETE_PERMS = { packs: ['stockEdit'], accounts: ['settings', 'capital'], moves: ['capital', 'handover'], rota: ['hr'], menu: ['menu'], areas: ['tables'], tables: ['tables'], reservations: ['reservations'], products: ['stockEdit'], lots: ['purchases'], shipments: ['containers'], adjustments: ['stockEdit'], expenses: ['expenses'], customers: ['customers'], bills: ['suppliers'], suppliers: ['suppliers'], assets: ['assets'], funders: ['capital'], loans: ['capital'], capital: ['capital'], orders: ['cancel'], promos: ['stockEdit'], staff: ['hr'], attendance: ['hr'], leaves: ['hr'], payroll: ['payroll'] };
 const grp = (n) => String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ','); // 25,000
 const perms = (u) => {
   const f = u.features || {};
@@ -980,6 +981,14 @@ app.put('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, res) 
       const problems = KC.validateTransfer(raw, Object.assign({}, body, { id }));
       if (problems.length) return { status: 409, error: 'Not enough stock', details: problems };
     }
+    // a pack already sold keeps its contents (past sales and stock would change): make a new pack instead
+    if (col === 'packs') {
+      const its = (b) => JSON.stringify(((b && b.items) || []).map((x) => [String(x.productId), Number(x.qty)]));
+      body.items = (body.items || []).filter((x) => x && x.productId && Number(x.qty) > 0).slice(0, 12).map((x) => ({ productId: String(x.productId), qty: Math.round(Number(x.qty) * 1000) / 1000 }));
+      if (!String(body.name || '').trim()) return { status: 400, error: 'Name the pack' };
+      if (!body.items.length) return { status: 400, error: 'Choose the items in the pack' };
+      if (prev && its(prev.data) !== its(body)) { const sold = (await c.query("SELECT 1 FROM documents WHERE tenant_id=$1 AND collection='sales' AND data @> $2::jsonb LIMIT 1", [u.tenant_id, JSON.stringify({ lines: [{ bundle: { id } }] })])).rows[0]; if (sold) return { status: 409, error: 'This pack was already sold, so its contents cannot change. Make a new pack instead.' }; }
+    }
     // branches and head office: only a manager confirms money received or accepts an expense as deducted
     if (col === 'moves' || col === 'expenses') {
       const mgr = P.approve || P.allLocations; const o = prev ? prev.data : {};
@@ -1047,7 +1056,7 @@ app.put('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, res) 
         if (more && pct) { const sub = (body.lines || []).reduce((t, l) => t + Number(l.unitPrice) * Number(l.qty), 0); if (sub > 0 && Number(body.discount) / sub * 100 > pct + 0.01) need('discount', 'A discount above ' + pct + '% needs a manager\'s approval'); }
         for (const l of body.lines || []) {
           const before = old && (old.lines || []).find((o) => o.productId === l.productId);
-          if ((before && Number(before.unitPrice) === Number(l.unitPrice)) || !C0.prodX[l.productId]) continue;
+          if (l.bundle || (before && Number(before.unitPrice) === Number(l.unitPrice)) || !C0.prodX[l.productId]) continue; // a pack's own reduction is set by who made the pack
           if (!P.discount && u.edition !== 'import' && Number(l.unitPrice) < KC.priceFloor(C0, l.productId, l.qty, cust) - 0.5) need('discount', 'Price for ' + (l.name || 'an item') + ' is below the minimum'); // Brocan: allowed, flagged below
           const full = Number(C0.prodX[l.productId].priceMax) || 0;
           if (pct && full > 0 && (full - Number(l.unitPrice)) / full * 100 > pct + 0.01) need('discount', (l.name || 'An item') + ' is more than ' + pct + '% below its price — a manager must approve');
@@ -1055,7 +1064,15 @@ app.put('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, res) 
       }
       // a price outside the item's range is kept on the line (Brocan lets it through, flagged), with the range of that day
       if (u.edition === 'import') { const C1 = KC.computeAll(raw); const cu = (raw.customers || []).find((x) => x.id === body.customerId) || null;
-        for (const l of body.lines || []) { const pr = (raw.products || []).find((x) => x.id === l.productId); const was = old && (old.lines || []).find((o) => o.productId === l.productId && Number(o.unitPrice) === Number(l.unitPrice));
+        const packFlags = {}; // a pack is flagged as one: its price against the pack's range
+        for (const l of body.lines || []) { if (!l.bundle || typeof l.bundle !== 'object' || packFlags[l.bundle.key]) continue; const b = l.bundle;
+          const wasB = old && (old.lines || []).find((o) => o.bundle && o.bundle.id === b.id && Number(o.bundle.price) === Number(b.price));
+          if (wasB) { packFlags[b.key] = { f: wasB.priceFlag || '', r: wasB.priceRange }; continue; }
+          const pk = (await c.query("SELECT data FROM documents WHERE tenant_id=$1 AND collection='packs' AND id=$2", [u.tenant_id, String(b.id || '')])).rows[0];
+          if (!pk) return { status: 400, error: 'The pack ' + String(b.name || '') + ' no longer exists' };
+          const pp = KC.packPrices(pk.data, C1, raw.products || []); const f = KC.packFlag(pp, b.price); packFlags[b.key] = { f, r: [pp.low, pp.normal, pp.high] }; }
+        for (const l of body.lines || []) { if (l.bundle && typeof l.bundle === 'object') { const pf = packFlags[l.bundle.key] || {}; if (pf.f) { l.priceFlag = pf.f; l.priceRange = pf.r; } else { delete l.priceFlag; delete l.priceRange; } continue; }
+          const pr = (raw.products || []).find((x) => x.id === l.productId); const was = old && (old.lines || []).find((o) => o.productId === l.productId && Number(o.unitPrice) === Number(l.unitPrice));
           if (was) { if (was.priceFlag) { l.priceFlag = was.priceFlag; l.priceRange = was.priceRange; } else { delete l.priceFlag; delete l.priceRange; } continue; }
           const f = pr ? KC.priceFlag(C1, pr, l.unitPrice, l.qty, cu) : ''; const px = C1.prodX[l.productId] || {};
           if (f) { l.priceFlag = f; l.priceRange = [Math.round(KC.priceFloor(C1, l.productId, l.qty, cu)), Math.round(Number(px.priceMax) || 0), Math.round(Number(pr.priceHigh) || 0)]; } else { delete l.priceFlag; delete l.priceRange; } } }
@@ -1113,6 +1130,10 @@ app.delete('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, re
       const cur0 = (await c.query('SELECT data FROM documents WHERE tenant_id=$1 AND collection=$2 AND id=$3', [u.tenant_id, col, id])).rows[0];
       if (cur0 && col === 'moves' && cur0.data.hoConfirmed && cur0.data.hoConfirmed.at) return { status: 409, error: 'This payment was confirmed by head office and cannot be deleted' };
       if (cur0 && col === 'transfers' && cur0.data.status === 'received') return { status: 409, error: 'A received transfer cannot be deleted' };
+    }
+    if (col === 'packs') {
+      const sold = (await c.query("SELECT 1 FROM documents WHERE tenant_id=$1 AND collection='sales' AND data @> $2::jsonb LIMIT 1", [u.tenant_id, JSON.stringify({ lines: [{ bundle: { id } }] })])).rows[0];
+      if (sold) return { status: 409, error: 'This pack was already sold. Hide it instead of deleting it.' };
     }
     if (col === 'lots' || col === 'products') {
       const raw = await loadAll(c, u.tenant_id);

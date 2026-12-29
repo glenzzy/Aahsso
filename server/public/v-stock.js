@@ -1496,3 +1496,60 @@ function confirmLocalAdd(sx, pick) {
     $('#lwYes', el).onclick = () => { el._onClose = null; closeSheet(); res(true); };
   });
 }
+
+/* ================= PACKS YOU PUT TOGETHER (Brocan) =================
+ * Several items sold together at one price. Each item leaves stock when a pack is sold. Prices follow the items
+ * (compute.js packPrices); a pack already sold keeps its contents: make a new pack instead. */
+const packsAll = () => (K.raw.packs || []).slice().sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+const packSold = (id) => K.raw.sales.filter((s) => K.C.saleX[s.id] && K.C.saleX[s.id].status !== 'cancelled').reduce((a, s) => { const seen = {}; (s.lines || []).forEach((l) => { if (l.bundle && l.bundle.id === id && !seen[l.bundle.key]) { seen[l.bundle.key] = 1; a += num(l.bundle.n); } }); return a; }, 0);
+const packFree = (pk) => KC.packAvail(pk, (pid) => (typeof availFor === 'function' ? availFor(pid) - (typeof cartQty === 'function' ? cartQty(pid) : 0) : (K.C.prodX[pid] || {}).available || 0));
+const packPP = (pk) => KC.packPrices(pk, K.C, K.raw.products);
+const packItemsText = (pk) => (pk.items || []).map((it) => fmtQ(it.qty) + ' × ' + ((byId('products', it.productId) || {}).name || '?')).join(', ');
+VIEWS.packs = {
+  render() {
+    const list = packsAll(); const ed = can('stockEdit');
+    return '<div class="row between wrap mb gap6"><p class="muted small" style="margin:0">' + tr('Several items sold together at one price. Each item leaves stock when a pack is sold.') + '</p>' + (ed ? '<button class="btn pri" data-a="packEdit">' + ic('plus', 'sm') + 'New pack</button>' : '') + '</div>' +
+      (list.length ? '<div class="tw"><table class="t pkl-t"><thead><tr><th>Pack</th><th>Items</th><th class="r">Price</th><th class="r">Separately</th><th class="r">Can make here</th><th class="r">Sold</th></tr></thead><tbody>' +
+        list.map((pk) => { const pp = packPP(pk); return '<tr class="click' + (pk.archived ? ' cx' : '') + '" data-a="packEdit" data-id="' + esc(pk.id) + '"><td><b>' + esc(pk.name) + '</b>' + (pk.archived ? ' <span class="badge">Hidden</span>' : '') + '</td><td class="small">' + esc(packItemsText(pk)) + '</td><td class="r"><b>' + F(pp.normal) + '</b>' + (pp.low < pp.normal || pp.high > pp.normal ? '<div class="tiny muted">' + fmt(pp.low) + ' – ' + fmt(pp.high) + '</div>' : '') + '</td><td class="r">' + fmt(pp.separate) + (pp.saving > 0 ? '<div class="tiny muted">−' + fmt(pp.saving) + '</div>' : '') + '</td><td class="r">' + fmtQ(packFree(pk)) + '</td><td class="r">' + fmtQ(packSold(pk.id)) + '</td></tr>'; }).join('') + '</tbody></table></div>'
+      : '<div class="card pad2 center"><p class="muted">' + tr('No pack yet. A pack is a few items sold together at one price, for example a gift box.') + '</p></div>');
+  },
+};
+A.packEdit = (el) => {
+  if (!can('stockEdit')) return el.dataset.id ? null : toast('You cannot change packs', true);
+  const id = el.dataset.id; const pk0 = id ? byId('packs', id) : null; const sold = id ? packSold(id) > 0 : false;
+  const st = { name: pk0 ? pk0.name : '', items: pk0 ? JSON.parse(JSON.stringify(pk0.items || [])) : [{ productId: '', qty: 1 }], off: pk0 && num(pk0.off) ? pk0.off : '', price: pk0 && num(pk0.price) ? pk0.price : '' };
+  const prods = K.raw.products.filter((p) => !p.archived).sort((a, b) => a.name.localeCompare(b.name));
+  const opts = (v) => '<option value="">' + tr('Choose an item…') + '</option>' + prods.map((p) => '<option value="' + esc(p.id) + '"' + (p.id === v ? ' selected' : '') + '>' + esc(p.name) + '</option>').join('');
+  const sh = openSheet({ title: pk0 ? pk0.name : 'New pack', body: '', foot: (pk0 ? (sold ? '<button class="btn" id="pkHide">' + (pk0.archived ? 'Show again' : 'Hide') + '</button>' : '<button class="btn danger" id="pkDel">Delete</button>') : '') + '<button class="btn grow" data-a="sheetClose">Cancel</button><button class="btn pri grow" id="pkSave">Save</button>' });
+  const preview = () => { const pk = { items: st.items.filter((x) => x.productId && num(x.qty) > 0), off: st.off, price: st.price }; const box = $('#pkPrev', sh); if (!box) return;
+    if (!pk.items.length) { box.innerHTML = '<span class="muted small">' + tr('Choose the items to see the prices.') + '</span>'; return; }
+    const pp = KC.packPrices(pk, K.C, K.raw.products); const can = packFree(pk);
+    box.innerHTML = '<div><span>Separately</span><b>' + F(pp.separate) + '</b></div><div><span>Lowest</span><b>' + F(pp.low) + '</b></div><div class="on"><span>Pack price</span><b>' + F(pp.normal) + '</b></div><div><span>Highest</span><b>' + F(pp.high) + '</b></div>' +
+      '<p class="tiny muted">' + (pp.saving > 0 ? tr('The customer saves') + ' ' + F(pp.saving) + ' (' + Math.round(pp.saving / pp.separate * 100) + '%) · ' : '') + fmtQ(can) + ' ' + tr('can be made at') + ' ' + esc(locName(K.loc)) + '</p>'; };
+  const draw = () => {
+    setSheetBody(sh, field('Pack name', inp('pkName', st.name, 'placeholder="e.g. Breakfast box" maxlength="60" id="pkName"')) +
+      '<h3 class="mt mb">Items in the pack</h3>' + (sold ? '<p class="small muted mb">' + tr('This pack was already sold, so its items cannot change. Make a new pack instead.') + '</p>' : '') +
+      st.items.map((it, i) => '<div class="pk-row"><select class="inp" data-pkp="' + i + '"' + (sold ? ' disabled' : '') + '>' + opts(it.productId) + '</select><input class="inp r" inputmode="decimal" data-pkq="' + i + '" value="' + esc(it.qty) + '" aria-label="Quantity"' + (sold ? ' disabled' : '') + '>' + (sold ? '' : '<button type="button" class="icon-btn" data-pkrm="' + i + '" aria-label="Remove">' + ic('trash', 'sm') + '</button>') + '</div>').join('') +
+      (sold ? '' : '<button type="button" class="btn sm mt" id="pkAdd">' + ic('plus', 'sm') + 'Add an item</button>') +
+      '<div class="grid2 mt">' + field('Reduction %', inp('pkOff', st.off, 'inputmode="decimal" placeholder="e.g. 10" id="pkOff"')) + field('Or your own pack price', inp('pkPrice', st.price, 'inputmode="decimal" placeholder="Optional" id="pkPrice"')) + '</div>' +
+      '<div class="pk-prev" id="pkPrev"></div>');
+    preview();
+  };
+  draw();
+  sh.addEventListener('input', (e) => { const t = e.target;
+    if (t.id === 'pkName') st.name = t.value; else if (t.id === 'pkOff') { st.off = t.value; if (t.value) { st.price = ''; $('#pkPrice', sh).value = ''; } } else if (t.id === 'pkPrice') { st.price = t.value; if (t.value) { st.off = ''; $('#pkOff', sh).value = ''; } }
+    else if (t.dataset.pkq !== undefined) st.items[+t.dataset.pkq].qty = t.value; preview(); });
+  sh.addEventListener('change', (e) => { const t = e.target; if (t.dataset.pkp !== undefined) { st.items[+t.dataset.pkp].productId = t.value; preview(); } });
+  sh.addEventListener('click', (e) => { const r = e.target.closest('[data-pkrm]'); if (r) { st.items.splice(+r.dataset.pkrm, 1); if (!st.items.length) st.items.push({ productId: '', qty: 1 }); draw(); return; } if (e.target.closest('#pkAdd')) { st.items.push({ productId: '', qty: 1 }); draw(); } });
+  $('#pkSave', sh).onclick = async (e) => {
+    const items = []; for (const it of st.items) { if (!it.productId) continue; if (!(num(it.qty) > 0)) return toast('Type the quantity of each item', true); const ex = items.find((x) => x.productId === it.productId); if (ex) ex.qty = num(ex.qty) + num(it.qty); else items.push({ productId: it.productId, qty: num(it.qty) }); }
+    if (!st.name.trim()) return toast('Name the pack', true); if (!items.length) return toast('Choose the items in the pack', true);
+    if (items.length === 1 && num(items[0].qty) === 1) return toast('A pack needs more than one item', true);
+    if (num(st.off) < 0 || num(st.off) >= 100) return toast('The reduction must be between 0 and 99%', true);
+    const dup = (K.raw.packs || []).find((x) => x.id !== id && (x.name || '').trim().toLowerCase() === st.name.trim().toLowerCase()); if (dup) return toast('Another pack already has this name', true);
+    const doc = Object.assign({}, pk0 || { createdAt: new Date().toISOString() }, { id: id || uid('pk_'), name: st.name.trim(), items: sold ? pk0.items : items, off: num(st.price) > 0 ? 0 : num(st.off), price: num(st.price) > 0 ? num(st.price) : null });
+    e.target.disabled = true; if (await save('packs', doc)) { closeSheet(); scheduleRender(); toast('Pack saved · ' + F(packPP(doc).normal)); } else e.target.disabled = false;
+  };
+  if ($('#pkDel', sh)) $('#pkDel', sh).onclick = async () => { if (!(await confirmBox('Delete this pack?', 'Delete', true))) return; if (await remove('packs', id)) { closeSheet(); scheduleRender(); } };
+  if ($('#pkHide', sh)) $('#pkHide', sh).onclick = async () => { if (await save('packs', Object.assign({}, pk0, { archived: !pk0.archived }))) { closeSheet(); scheduleRender(); } };
+};

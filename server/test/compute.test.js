@@ -1039,3 +1039,34 @@ test('branch account with head office: selling-price or cost basis, accepted exp
   const pA = Object.assign({}, raw.products[0], { priceMin: 4500, priceHigh: 5500 }); raw.products[0] = pA; C = KC.computeAll(raw);
   assert.deepEqual([KC.priceFlag(C, pA, 4400, 1), KC.priceFlag(C, pA, 4500, 1), KC.priceFlag(C, pA, 5500, 1), KC.priceFlag(C, pA, 5600, 1)], ['low', '', '', 'high']);
 });
+
+test('packs you put together (workbook steps 4–5): one price, each item leaves stock, the reduction is kept', () => {
+  const raw = { settings: { currency: 'XAF' }, products: [{ id: 'A', name: 'A', priceMax: 5000, priceMin: 4500, priceHigh: 5500 }, { id: 'B', name: 'B', priceMax: 4000, priceMin: 3600 }], shipments: [], adjustments: [], locations: [{ id: 'yde', name: 'Yaoundé' }],
+    lots: [{ id: 'la', productId: 'A', qty: 40, unitCost: 3000, currency: 'XAF', inWarehouse: true, sourceType: 'Local (Cameroon)' }, { id: 'lb', productId: 'B', qty: 20, unitCost: 2500, currency: 'XAF', inWarehouse: true, sourceType: 'Local (Cameroon)' }],
+    transfers: [{ id: 't', gaps: true, status: 'received', from: 'main', to: 'yde', date: '2026-12-24', lines: [{ productId: 'A', qty: 40, receivedQty: 40, alloc: [{ lotId: 'la', qty: 40 }] }, { productId: 'B', qty: 20, receivedQty: 20, alloc: [{ lotId: 'lb', qty: 20 }] }] }],
+    sales: [] };
+  let C = KC.computeAll(raw);
+  const pack = { id: 'pk', name: 'Gift box', items: [{ productId: 'A', qty: 1 }, { productId: 'B', qty: 2 }], off: 10 };
+  // 13,000 separately · 10% off → 11,700 · lowest 10,530 · highest 12,150
+  const pp = KC.packPrices(pack, C, raw.products);
+  assert.deepEqual([pp.separate, pp.normal, pp.low, pp.high, pp.saving], [13000, 11700, 10530, 12150, 1300]);
+  assert.deepEqual([KC.packFlag(pp, 10500), KC.packFlag(pp, 11700), KC.packFlag(pp, 12200)], ['low', '', 'high']);
+  assert.equal(KC.packPrices(Object.assign({}, pack, { price: 12000, off: 0 }), C, raw.products).normal, 12000); // or the pack's own price
+  assert.equal(KC.packAvail(pack, (pid) => C.prodX[pid].byLoc.yde), 10); // 20 B ÷ 2
+  // the pack price is shared by each item's normal price, exact to the franc
+  const sp = KC.packSplit(pack, C, 11700);
+  assert.ok(Math.abs(sp.reduce((a, x) => a + x.qty * x.unitPrice, 0) - 11700) < 1e-6);
+  assert.equal(sp[0].unitPrice, 4500); assert.equal(sp[1].unitPrice, 3600);
+  // step 5: 3 packs + 1 A alone at Yaoundé → 40,100; Yaoundé keeps 36 A and 14 B
+  const bundle = { id: 'pk', key: 'b1', name: 'Gift box', n: 3, price: 11700 };
+  raw.sales.push({ id: 's', date: '2026-12-28', locationId: 'yde', payments: [], lines: [
+    { productId: 'A', qty: 3, unitPrice: sp[0].unitPrice, alloc: [{ lotId: 'la', qty: 3 }], bundle }, { productId: 'B', qty: 6, unitPrice: sp[1].unitPrice, alloc: [{ lotId: 'lb', qty: 6 }], bundle },
+    { productId: 'A', qty: 1, unitPrice: 5000, alloc: [{ lotId: 'la', qty: 1 }] }] });
+  C = KC.computeAll(raw);
+  assert.equal(Math.round(C.saleX.s.net), 40100);
+  assert.deepEqual([C.prodX.A.byLoc.yde, C.prodX.B.byLoc.yde], [36, 14]);
+  const sep = 3 * 13000 + 5000; assert.equal(sep - Math.round(C.saleX.s.net), 3900); // the reduction given
+  // shown as one pack line plus the item alone
+  const sh = KC.shownLines(raw.sales[0]);
+  assert.equal(sh.length, 2); assert.deepEqual([sh[0].isPack, sh[0].name, sh[0].qty, sh[0].unitPrice, sh[0].items.length], [true, 'Gift box', 3, 11700, 2]);
+});

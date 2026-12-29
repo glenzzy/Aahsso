@@ -57,7 +57,7 @@ const Printer = (() => {
     if (d.showCustomer && receiptName(s)) two('Customer', receiptName(s), meta);
     rule();
     // one item: the name, and under it the quantity × price with the amount on the right
-    (s.lines || []).forEach((l) => { const q = KC.lineQtyText(l, fmt), amt = fmt(num(l.qty) * num(l.unitPrice)), sp = W - 2 - q.length - amt.length;
+    KC.shownLines(s).forEach((l) => { const q = l.isPack ? KC.num(l.qty) + ' x ' + fmt(l.unitPrice) : KC.lineQtyText(l, fmt), amt = fmt(num(l.qty) * num(l.unitPrice)), sp = W - 2 - q.length - amt.length;
       L({ item: true, name: l.name, sub: q, amt, t: l.name + '\n' + (sp >= 1 ? '  ' + q + ' '.repeat(sp) + amt : '  ' + q + '\n' + ' '.repeat(Math.max(0, W - amt.length)) + amt) }); });
     if (pb && pb.returned && pb.returned.length) { // handed back: listed, not charged
       L({ t: 'Returned · not charged', small: true, b: true, retH: true });
