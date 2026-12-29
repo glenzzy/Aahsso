@@ -1198,7 +1198,9 @@ const trGapsOn = () => !!K.info && K.info.edition === 'import';
 const trManager = () => can('approve') || can('allLocations');
 const TR_STATE = { way: ['On the way', 'info'], ok: ['Confirmed', 'ok'], short: ['Short', 'bad'], extra: ['Extra', 'warn'], fixed: ['Corrected', 'ok'], settled: ['Settled', ''] };
 const trLineBadge = (l) => { const L = KC.trLine(l); const [t, c] = TR_STATE[L.state]; return '<span class="badge ' + c + '">' + t + (L.open ? ' ' + fmtQ(Math.abs(L.gap)) : '') + '</span>'; };
-const trBadge = (t) => t.gaps ? ({ cancelled: '<span class="badge">Cancelled</span>', way: '<span class="badge info">On the way</span>', gap: '<span class="badge warn">Gap to settle</span>', done: '<span class="badge ok">Received</span>' })[KC.trState(t)] : t.status === 'cancelled' ? '<span class="badge">Cancelled</span>' : t.status === 'in_transit' ? '<span class="badge info">On the way</span>' : (t.lines || []).some((l) => l.receivedQty !== undefined && num(l.receivedQty) < num(l.qty)) ? '<span class="badge bad">Received short</span>' : '<span class="badge ok">Received</span>';
+/** a received transfer whose gaps were closed: what was lost (or found extra) is said in its status */
+const trClosedGap = (t) => (t.lines || []).reduce((a, l) => { const L = KC.trLine(l); return a + (L.state === 'settled' ? L.gap : 0); }, 0);
+const trBadge = (t) => t.gaps ? (KC.trState(t) === 'done' && trClosedGap(t) ? '<span class="badge ' + (trClosedGap(t) < 0 ? 'bad' : 'warn') + '">' + tr('Received') + ' · ' + fmtQ(Math.abs(trClosedGap(t))) + ' ' + tr(trClosedGap(t) < 0 ? 'missing' : 'extra') + '</span>' : ({ cancelled: '<span class="badge">Cancelled</span>', way: '<span class="badge info">On the way</span>', gap: '<span class="badge warn">Gap to settle</span>', done: '<span class="badge ok">Received</span>' })[KC.trState(t)]) : t.status === 'cancelled' ? '<span class="badge">Cancelled</span>' : t.status === 'in_transit' ? '<span class="badge info">On the way</span>' : (t.lines || []).some((l) => l.receivedQty !== undefined && num(l.receivedQty) < num(l.qty)) ? '<span class="badge bad">Received short</span>' : '<span class="badge ok">Received</span>';
 VIEWS.transfers = {
   render() {
     const L = allLocs();
@@ -1374,6 +1376,7 @@ function shipTable(ships, tid) {
 }
 function trTable(list, id) {
   const units = (t) => (t.lines || []).reduce((a, l) => a + (t.gaps ? KC.trLine(l).sent : num(l.qty)), 0);
+  const live = (t) => t.status !== 'cancelled'; // a cancelled transfer moved nothing
   const got = (t) => t.status === 'received' ? (t.lines || []).reduce((a, l) => a + (t.gaps ? KC.trLine(l).got || 0 : num(l.receivedQty ?? l.qty)), 0) : '';
   return dataTable({
     id, rows: list, noun: 'transfer', empty: 'No transfers yet.',
@@ -1382,10 +1385,10 @@ function trTable(list, id) {
       { k: 'date', label: 'Date', core: true, v: (t) => t.date, html: (t) => dtDate(t.date) },
       { k: 'from', label: 'From', core: true, v: (t) => locName(t.from), html: (t) => '<b>' + esc(locName(t.from)) + '</b>' },
       { k: 'to', label: 'To', core: true, v: (t) => locName(t.to), html: (t) => '<b>' + esc(locName(t.to)) + '</b>' },
-      { k: 'items', label: 'Items', wrap: true, v: (t) => (t.lines || []).map((l) => ((byId('products', l.productId) || {}).name || l.name || '?') + ' ×' + l.qty).join(', ') },
-      { k: 'units', label: 'Units', core: true, num: true, v: units, total: (rows) => fmt(dtSum(rows, units)) },
-      { k: 'got', label: 'Received', num: true, v: got },
-      { k: 'short', label: 'Gap', num: true, v: (t) => got(t) === '' ? '' : (got(t) - units(t)) || '', html: (t) => got(t) !== '' && got(t) !== units(t) ? '<span class="badge ' + (got(t) < units(t) ? 'bad' : 'warn') + '">' + (got(t) > units(t) ? '+' : '') + fmtQ(got(t) - units(t)) + '</span>' : dtNil },
+      { k: 'items', label: 'Items', wrap: true, v: (t) => (t.lines || []).map((l) => ((byId('products', l.productId) || {}).name || l.name || '?') + ' ×' + fmtQ(t.gaps ? KC.trLine(l).sent : l.qty)).join(', ') },
+      { k: 'units', label: 'Sent', core: true, num: true, v: units, total: (rows) => fmt(dtSum(rows.filter(live), units)) },
+      { k: 'got', label: 'Received', core: true, num: true, v: got, total: (rows) => fmt(dtSum(rows.filter((t) => live(t) && got(t) !== ''), got)) },
+      { k: 'short', label: 'Gap', core: true, num: true, total: (rows) => { const g = dtSum(rows.filter((t) => live(t) && got(t) !== ''), (t) => got(t) - units(t)); return g ? (g > 0 ? '+' : '') + fmtQ(g) : '—'; }, v: (t) => got(t) === '' ? '' : (got(t) - units(t)) || '', html: (t) => got(t) !== '' && got(t) !== units(t) ? '<span class="badge ' + (got(t) < units(t) ? 'bad' : 'warn') + '">' + (got(t) > units(t) ? '+' : '') + fmtQ(got(t) - units(t)) + '</span>' : dtNil },
       { k: 'reason', label: 'Reason', core: true, v: (t) => t.reason || '' },
       { k: 'status', label: 'Status', core: true, v: (t) => t.status || '', html: (t) => trBadge(t) },
       { k: 'by', label: 'Sent by', core: true, v: (t) => t.by || '', cls: 'mut' },

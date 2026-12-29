@@ -38,6 +38,12 @@ const r6 = (v) => Math.round(num(v) * 1e6) / 1e6;
 /** part units can be typed (2.5 kg, 1.5 cups) when the item is weighed / measured or sold by another unit */
 const lineDec = (l) => { if (l.bundleId) return false; const p = byId('products', l.productId); return !!(l.pack && l.pack.uom) || (!l.pack && KC.uomDecimal(uName(p), S())); };
 const isWsLine = (l) => { const px = K.C.prodX[l.productId]; return px && num(l.unitPrice) === px.priceWholesale && px.priceWholesale < px.priceMax; };
+/** Brocan: cart lines priced outside their range (allowed, flagged on the sale) */
+function cartFlagged() {
+  if (!(K.info && K.info.edition === 'import')) return [];
+  return K.cart.lines.map((l) => { if (l.bundleId) { const pk = cartPack(l); if (!pk) return null; const pp = KC.packPrices(pk, K.C, K.raw.products); const f = KC.packFlag(pp, l.unitPrice); return f ? { name: pk.name, f, price: num(l.unitPrice), lim: f === 'low' ? pp.low : pp.high } : null; }
+    const p = byId('products', l.productId); const f = p ? KC.priceFlag(K.C, p, l.unitPrice, l.qty, cartCust()) : ''; return f ? { name: p.name, f, price: num(l.unitPrice), lim: f === 'low' ? KC.priceFloor(K.C, l.productId, l.qty, cartCust()) : num(p.priceHigh) } : null; }).filter(Boolean);
+}
 const cartTotal = () => K.cart.lines.reduce((a, l) => a + num(l.qty) * num(l.unitPrice), 0);
 const cartCount = () => K.cart.lines.reduce((a, l) => a + (lineDec(l) ? 1 : num(l.qty)), 0); // a weighed line (1.2 kg, 4 cups) is one item
 
@@ -60,19 +66,24 @@ function gridHTML() {
       '<div class="pr money">' + F(px.priceMax) + '</div><div class="st">' + qtyTxt(av - q, ' in stock') + (!stockCapped() && KC.packText(p, av - q) ? '<span class="pk-t">' + esc(KC.packText(p, av - q)) + '</span>' : '') + '</div></div>';
   }).join('');
 }
+/** what is said under a cart line: below cost, a price outside the item's range (flagged), wholesale, promo */
+function cartLineNote(l) {
+  const px = K.C.prodX[l.productId] || {}; const p = byId('products', l.productId) || { name: l.name }; const price = num(l.unitPrice); let warn = '';
+  if (seeCost() && px.avgCost && price < px.avgCost) warn = '<div class="tiny" style="color:var(--bad)">Below cost (' + fmt(px.avgCost) + ')</div>';
+  else if (K.info && K.info.edition === 'import' && KC.priceFlag(K.C, p, price, l.qty, cartCust())) warn = KC.priceFlag(K.C, p, price, l.qty, cartCust()) === 'low' ? '<div class="tiny" style="color:var(--warn)">Under the lowest price ' + fmt(KC.priceFloor(K.C, l.productId, l.qty, cartCust())) + ' · flagged</div>' : '<div class="tiny" style="color:var(--warn)">Over the highest price ' + fmt(p.priceHigh) + ' · flagged</div>';
+  else if (price < KC.priceFloor(K.C, l.productId, l.qty, cartCust())) warn = '<div class="tiny" style="color:' + (can('discount') ? 'var(--warn)' : 'var(--bad)') + '">Below minimum ' + fmt(KC.priceFloor(K.C, l.productId, l.qty, cartCust())) + (can('discount') ? '' : ' — not allowed') + '</div>';
+  if (isWsLine(l)) warn += '<div class="tiny" style="color:var(--info)">Wholesale price' + (KC.isWholesale(cartCust()) ? '' : ' (bulk ' + px.bulkQty + '+)') + '</div>';
+  return warn + (px.promo && price === px.promo.price ? '<div class="tiny promo-t">' + esc(px.promo.name) + ' · usual ' + fmt(px.priceMax) + '</div>' : price !== num(px.priceMax) ? '<div class="tiny faint">Usual price ' + fmt(px.priceMax) + '</div>' : '');
+}
 function cartHTML(inSheet, noGo) {
   const c = K.cart; const cu = c.customerId && byId('customers', c.customerId);
   const lines = c.lines.map((l, i) => {
     if (l.bundleId) return packCartLine(l, i);
     const px = K.C.prodX[l.productId] || {}; const p = byId('products', l.productId) || { name: l.name };
-    const price = num(l.unitPrice); let warn = '';
-    if (seeCost() && px.avgCost && price < px.avgCost) warn = '<div class="tiny" style="color:var(--bad)">Below cost (' + fmt(px.avgCost) + ')</div>';
-    else if (K.info && K.info.edition === 'import' && KC.priceFlag(K.C, p, price, l.qty, cartCust())) warn = KC.priceFlag(K.C, p, price, l.qty, cartCust()) === 'low' ? '<div class="tiny" style="color:var(--warn)">Under the lowest price ' + fmt(KC.priceFloor(K.C, l.productId, l.qty, cartCust())) + ' · flagged</div>' : '<div class="tiny" style="color:var(--warn)">Over the highest price ' + fmt(p.priceHigh) + ' · flagged</div>';
-    else if (price < KC.priceFloor(K.C, l.productId, l.qty, cartCust())) warn = '<div class="tiny" style="color:' + (can('discount') ? 'var(--warn)' : 'var(--bad)') + '">Below minimum ' + fmt(KC.priceFloor(K.C, l.productId, l.qty, cartCust())) + (can('discount') ? '' : ' — not allowed') + '</div>';
-    if (isWsLine(l)) warn += '<div class="tiny" style="color:var(--info)">Wholesale price' + (KC.isWholesale(cartCust()) ? '' : ' (bulk ' + px.bulkQty + '+)') + '</div>';
+    const price = num(l.unitPrice);
     const pks = KC.sellUnitsOf(p, S()); const st = lineStep(l);
     const unit = esc(l.pack ? l.pack.name : uName(p));
-    const note = warn + (px.promo && price === px.promo.price ? '<div class="tiny promo-t">' + esc(px.promo.name) + ' · usual ' + fmt(px.priceMax) + '</div>' : price !== num(px.priceMax) ? '<div class="tiny faint">Usual price ' + fmt(px.priceMax) + '</div>' : '');
+    const note = '<div data-lw="' + i + '">' + cartLineNote(l) + '</div>';
     return '<div class="cl cl2"><div class="cl-top">' + thumb(p, 32, 8) + '<div class="cl-nm"><div class="b ellipsis">' + esc(p.name) + '</div>' + note + '</div><b class="money cl-lt" data-lt="' + i + '">' + F(num(l.qty) * price) + '</b><button class="icon-btn cl-x" data-a="cartDel" data-i2="' + i + '" aria-label="Remove ' + esc(p.name) + '">' + ic('trash', 'sm') + '</button></div>' +
       (pks.length ? '<div class="seg pk-seg" role="group" aria-label="Sell by"><button type="button" class="' + (l.pack ? '' : 'on') + '" data-a="cartUnit" data-i2="' + i + '" data-v="-1">' + esc(uName(p)) + '</button>' + pks.map((k, j) => '<button type="button" class="' + (l.pack && l.pack.name === k.name && Math.abs(num(l.pack.size) - k.size) < 1e-9 ? 'on' : '') + '" data-a="cartUnit" data-i2="' + i + '" data-v="' + j + '">' + esc(k.name) + (k.uom ? '' : ' ×' + k.size) + '</button>').join('') + '</div>' : '') +
       '<div class="cl-ctl"><div class="stepper"><button data-a="cartStep" data-i2="' + i + '" data-d="-1" aria-label="Less">−</button><input inputmode="' + (lineDec(l) ? 'decimal' : 'numeric') + '" value="' + r6(Math.round(num(l.qty) / st * 1000) / 1000) + '" data-i="cartQty" data-i2="' + i + '" aria-label="Quantity"><button data-a="cartStep" data-i2="' + i + '" data-d="1" aria-label="More">+</button></div>' +
@@ -89,11 +100,16 @@ function cartHTML(inSheet, noGo) {
 const packOf = (l) => (l.items || []).map((it) => fmtQ(num(it.qty) / (num(l.qty) || 1)) + ' ' + it.name).join(' + ');
 const packItemsLine = (pk) => (pk.items || []).map((it) => fmtQ(it.qty) + ' ' + ((byId('products', it.productId) || {}).name || '?')).join(' + ');
 function packCartLine(l, i) {
-  const pk = cartPack(l) || { name: l.name, items: [] }; const pp = KC.packPrices(pk, K.C, K.raw.products); const price = num(l.unitPrice); const f = KC.packFlag(pp, price);
-  const note = '<div class="tiny cl-pk">' + esc(packItemsLine(pk)) + '</div>' + (f ? '<div class="tiny" style="color:var(--warn)">' + (f === 'low' ? 'Under the lowest price ' + fmt(pp.low) : 'Over the highest price ' + fmt(pp.high)) + ' · flagged</div>' : price !== pp.normal ? '<div class="tiny faint">Pack price ' + fmt(pp.normal) + '</div>' : '');
+  const pk = cartPack(l) || { name: l.name, items: [] }; const price = num(l.unitPrice);
+  const note = '<div data-lw="' + i + '">' + packNote(l) + '</div>';
   return '<div class="cl cl2"><div class="cl-top"><span class="pk-ic">' + ic('tag', 'sm') + '</span><div class="cl-nm"><div class="b ellipsis">' + esc(pk.name) + '</div>' + note + '</div><b class="money cl-lt" data-lt="' + i + '">' + F(num(l.qty) * price) + '</b><button class="icon-btn cl-x" data-a="cartDel" data-i2="' + i + '" aria-label="Remove ' + esc(pk.name) + '">' + ic('trash', 'sm') + '</button></div>' +
     '<div class="cl-ctl"><div class="stepper"><button data-a="cartStep" data-i2="' + i + '" data-d="-1" aria-label="Less">−</button><input inputmode="numeric" value="' + fmtQ(l.qty) + '" data-i="cartQty" data-i2="' + i + '" aria-label="Quantity"><button data-a="cartStep" data-i2="' + i + '" data-d="1" aria-label="More">+</button></div>' +
     '<label class="cl-px"><span class="faint">@</span><input class="inp price-in" inputmode="numeric" value="' + Math.round(price) + '" data-i="cartPrice" data-i2="' + i + '" aria-label="Price per pack"><span class="faint">/' + tr('pack') + '</span></label></div></div>';
+}
+/** under a pack line: its items, and a price outside the pack's range (flagged) */
+function packNote(l) {
+  const pk = cartPack(l) || { name: l.name, items: [] }; const pp = KC.packPrices(pk, K.C, K.raw.products); const price = num(l.unitPrice); const f = KC.packFlag(pp, price);
+  return '<div class="tiny cl-pk">' + esc(packItemsLine(pk)) + '</div>' + (f ? '<div class="tiny" style="color:var(--warn)">' + (f === 'low' ? 'Under the lowest price ' + fmt(pp.low) : 'Over the highest price ' + fmt(pp.high)) + ' · flagged</div>' : price !== pp.normal ? '<div class="tiny faint">Pack price ' + fmt(pp.normal) + '</div>' : '');
 }
 /** packs that match the search and can be made here (or are in the cart) */
 function posPacks() {
@@ -197,6 +213,7 @@ A.cartClear = () => { K.cart = { lines: [], customerId: null, editingId: null, d
 function liveCartTotals(el, i) {
   const root = el.closest('.sheet') || document; const l = K.cart.lines[i];
   const lt = $('[data-lt="' + i + '"]', root); if (lt) lt.textContent = F(num(l.qty) * num(l.unitPrice));
+  const lw = $('[data-lw="' + i + '"]', root); if (lw) lw.innerHTML = l.bundleId ? packNote(l) : cartLineNote(l); // the warning follows the price as it is typed
   $$('[data-ct]').forEach((x) => (x.textContent = F(cartTotal()))); saveCart();
 }
 I.cartQty = (el) => { const i = +el.dataset.i2, l = K.cart.lines[i]; const st = lineStep(l); const dec = lineDec(l); const w = dec ? Math.round(Math.max(0, num(el.value)) * 1000) / 1000 : Math.max(0, Math.floor(num(el.value))); let n = r6(w * st); const pk = cartPack(l); const av = pk ? packRoom(pk, l) : lineRoom(l); const nm = pk ? pk.name : l.pack ? l.pack.name : uName(byId('products', l.productId));
@@ -560,6 +577,7 @@ A.checkout = () => {
     const due = total + dFee + (editing ? num(editing.tip) : 0) - el._paid;
     setSheetBody(el, '<div class="col">' +
       '<div class="cust-pill" data-a="pickCustomer">' + (cu ? '<div class="av">' + esc(initials(cu.name)) + '</div><div class="grow"><div class="b">' + esc(cu.name) + '</div><div class="tiny muted">' + esc(cu.phone || '') + creditTag(cu) + '</div></div>' : '<div class="av">' + ic('users', 'sm') + '</div><div class="grow b">Walk-in customer — tap to select</div>') + ic('chev', 'sm') + '</div>' +
+      (cartFlagged().length ? '<div class="alert warn">' + ic('alert', 'sm') + '<div><b>' + tr('Price outside the allowed range') + '</b> · ' + tr('the sale is allowed and flagged for the manager') + '<div class="tiny">' + cartFlagged().map((x) => esc(x.name) + ': ' + fmt(x.price) + ' (' + tr(x.f === 'low' ? 'lowest' : 'highest') + ' ' + fmt(x.lim) + ')').join(' · ') + '</div></div></div>' : '') +
       '<div class="card pad"><div class="row between"><span class="muted">Subtotal (' + cartCount() + ' items)</span><span class="money b">' + F(sub) + '</span></div>' +
       (canOrAsk('discount') ? '<div class="row between mt"><span class="muted">Discount (' + baseSym() + ')' + (can('discount') ? '' : ' <span class="tiny">· manager approves</span>') + '</span><input class="inp price-in" inputmode="numeric" id="discIn" value="' + (disc || '') + '" placeholder="0"></div>' : '') +
       '<hr class="sep"><div class="row between"><span class="b">Total</span><span class="money b" style="font-size:19px" id="totOut">' + F(total) + '</span></div>' +
@@ -813,6 +831,8 @@ function saleCards(list) {
 }
 /** '2026-11-10' → '10 Nov' (year shown separately to keep table columns narrow). */
 const dayMon = (d) => fmtDate(d).split(' ').slice(0, 2).join(' ');
+/** a sale with a price outside the range (Brocan): what to say, '' if none */
+const saleFlag = (s) => KC.shownLines(s).filter((l) => l.priceFlag).map((l) => l.name + ': ' + fmt(l.unitPrice) + ' · ' + (l.priceFlag === 'low' ? tr('under the lowest price') : tr('over the highest price'))).join(', ');
 /** Sales as a table: one row per sale, every important figure in its own column. */
 function salesRows(list) {
   const multi = allLocs().length > 1, cost = seeCost(), today = todayStr();
@@ -841,7 +861,7 @@ function salesRows(list) {
       { k: 'bal', label: 'Balance', core: true, st: false, money: true, v: (s) => owes(s) ? X(s).balance : '', html: (s) => owes(s) ? '<span style="color:var(--bad);font-weight:600">' + fmt(X(s).balance) + '</span>' : dtNil, total: sumLive((s) => Math.max(0, X(s).balance)) },
       { k: 'due', label: 'Pay by', v: (s) => owes(s) ? KC.dueDateOf(s, S()) : '', html: (s) => { if (!owes(s)) return dtNil; const d = KC.dueDateOf(s, S()); return d < today ? '<span class="badge bad">Overdue · ' + esc(dayMon(d)) + '</span>' : dtDate(d); } },
       cost ? { k: 'profit', label: 'Profit', money: true, v: (s) => live(s) ? X(s).profit : '', total: sumLive((s) => X(s).profit) } : null,
-      { k: 'status', label: 'Status', core: true, v: (s) => X(s).status, html: (s) => statusBadge(X(s).status) },
+      { k: 'status', label: 'Status', core: true, v: (s) => X(s).status, html: (s) => statusBadge(X(s).status) + (saleFlag(s) ? ' <span class="badge warn" title="' + esc(saleFlag(s)) + '">' + tr('Price flagged') + '</span>' : '') },
       { k: 'coll', label: 'Collected / delivery', v: (s) => !live(s) ? '' : KC.isDelivery(s) ? s.delivery.status || 'to_send' : (s.delivered ? 'Yes' : 'No'), html: (s) => !live(s) ? dtNil : KC.isDelivery(s) ? dlStatusBadge(s.delivery.status, s.delivery) : s.delivered ? '<span class="badge">Yes</span>' : '<span class="badge info">No · at shop</span>' },
       { k: 'dmode', label: 'Delivery', v: (s) => KC.isDelivery(s) ? KC.deliveryModeLabel(s.delivery.mode).replace(/ \(.*\)/, '') : '' },
       { k: 'agency', label: 'Agency', v: (s) => KC.isDelivery(s) ? s.delivery.agency || '' : '' },
@@ -868,8 +888,8 @@ function openSale(id) {
     const hasReturns = (s.lines || []).some((l) => (l.returns || []).length);
     $('.sh h2', el).textContent = 'Sale ' + s.no;
     setSheetBody(el, '<div class="row between mb"><div><div class="b" style="font-size:14.5px">' + esc(s.customerName) + '</div><div class="tiny muted">' + fmtDate(saleDate(s)) + ' · by ' + esc(s.createdBy || '—') + (s.customerPhone ? ' · ' + esc(s.customerPhone) : '') + (allLocs().length > 1 ? ' · ' + esc(locName(s.locationId)) : '') + (x.txnId ? ' · txn ' + esc(x.txnId) : '') + (x.balance > 0 && !cancelled ? ' · <b>pay by ' + fmtDate(KC.dueDateOf(s, S())) + '</b>' : '') + '</div></div><div class="col gap4" style="align-items:flex-end">' + statusBadge(x.status) + (!cancelled ? (s.delivered ? '<span class="badge">Collected' + (s.pickedUpAt ? ' ' + esc(dayMon(s.pickedUpAt.slice(0, 10))) : '') + '</span>' : '<span class="badge info">Not collected — at shop</span>') : '') + '</div></div>' +
-      '<div class="card"><table class="t"><thead><tr><th>Item</th><th class="r">Qty</th><th class="r">Price</th><th class="r">Total</th></tr></thead><tbody>' +
-      KC.shownLines(s).map((l) => { const rq = l.isPack ? l.returnedItems : (l.returns || []).reduce((a, r) => a + num(r.qty), 0); return '<tr><td>' + esc(l.name) + '<div class="tiny muted">' + esc(l.isPack ? tr('Pack') + ': ' + packOf(l) : lineCond(l) + ' · ' + lineWork(l)) + '</div>' + (l.priceFlag ? '<div class="tiny" style="color:var(--warn)">' + (l.priceFlag === 'low' ? 'Under the lowest price' : 'Over the highest price') + '</div>' : '') + (rq ? '<div class="tiny" style="color:var(--warn)">' + rq + ' returned</div>' : '') + '</td><td class="r">' + l.qty + '</td><td class="r money">' + fmt(l.unitPrice) + '</td><td class="r money">' + fmt(l.qty * l.unitPrice) + '</td></tr>'; }).join('') +
+      '<div class="card"><table class="t" data-multi><thead><tr><th>Item</th><th class="r">Qty</th><th class="r">Price</th><th class="r">Total</th></tr></thead><tbody>' +
+      KC.shownLines(s).map((l) => { const rq = l.isPack ? l.returnedItems : (l.returns || []).reduce((a, r) => a + num(r.qty), 0); return '<tr><td>' + esc(l.name) + '<div class="tiny muted">' + esc(l.isPack ? tr('Pack') + ': ' + packOf(l) : lineCond(l) + ' · ' + lineWork(l)) + '</div>' + (l.priceFlag ? '<div class="tiny" style="color:var(--warn)">' + (l.priceFlag === 'low' ? 'Under the lowest price' : 'Over the highest price') + (l.priceRange && num(l.priceRange[l.priceFlag === 'low' ? 0 : 2]) ? ' ' + fmt(l.priceRange[l.priceFlag === 'low' ? 0 : 2]) : '') + ' · ' + tr('flagged') + '</div>' : '') + (rq ? '<div class="tiny" style="color:var(--warn)">' + rq + ' returned</div>' : '') + '</td><td class="r">' + l.qty + '</td><td class="r money">' + fmt(l.unitPrice) + '</td><td class="r money">' + fmt(l.qty * l.unitPrice) + '</td></tr>'; }).join('') +
       '</tbody></table><div class="pad"><div class="row between small"><span class="muted">Subtotal</span><span class="money">' + F(x.subtotal) + '</span></div>' + (x.discount ? '<div class="row between small"><span class="muted">Discount</span><span class="money">−' + F(x.discount) + '</span></div>' : '') + (x.returned ? '<div class="row between small"><span class="muted">Returns</span><span class="money">−' + F(x.returned) + '</span></div>' : '') +
       '<div class="row between b mt"><span>Total</span><span class="money" style="font-size:15.5px">' + F(x.net) + '</span></div>' + (x.tip > 0 ? '<div class="row between small"><span class="muted">Tip' + (s.tipForName ? ' · for ' + esc(s.tipForName) : '') + '</span><span class="money">' + F(x.tip) + '</span></div>' : '') + (x.deliveryFee > 0 ? '<div class="row between small"><span class="muted">Delivery fee</span><span class="money">' + F(x.deliveryFee) + '</span></div>' : '') + (x.deliveryFee > 0 || x.tip > 0 ? '<div class="row between b"><span>Total to pay</span><span class="money">' + F(x.due) + '</span></div>' : '') + '<div class="row between small"><span class="muted">Paid</span><span class="money">' + F(x.paid) + '</span></div>' + (x.fees > 0 ? '<div class="row between small"><span class="muted">MoMo charges</span><span class="money">' + F(x.fees) + '</span></div>' : '') + (x.balance > 0 && !cancelled ? '<div class="row between b" style="color:var(--bad)"><span>Balance due</span><span class="money">' + F(x.balance) + '</span></div>' : '') +
       (seeCost() && !cancelled ? '<div class="row between small mt"><span class="muted">Cost of goods · profit</span><span class="money">' + F(x.cogs) + ' · <b style="color:var(--ok)">' + F(x.profit) + '</b></span></div>' : '') + '</div></div>' +
