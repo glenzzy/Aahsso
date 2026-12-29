@@ -496,10 +496,27 @@ function itemsTable(groups) {
       { k: 'np', label: 'Purchases', core: true, num: true, v: (r) => r.purch.size },
       { k: 'sellers', label: st ? 'Suppliers' : 'Sellers', v: (r) => r.sellers.join(', '), cls: 'mut' },
       { k: 'last', label: 'Last bought', v: (r) => r.last, html: (r) => dtDate(r.last) },
-      st ? null : { k: 'where', label: 'Where', core: true, v: (r) => whereTxt(r.lots), html: (r) => whereHtml(r.lots) },
+      st ? null : { k: 'where', label: 'Where', core: true, v: (r) => whereTxt(r.lots), html: (r) => whereHtml(r.lots) + (can('containers') && r.lots.some(lotMovable) ? '<button class="btn sm pm-one" data-a="buyItemMove" data-k="' + esc(r.pid + '|' + r.cur) + '">' + ic('chev', 'sm') + 'Move</button>' : '') },
     ],
   });
 }
+/** Buy → All items: move an item along (waiting → shipment → stock). One line: the Move window at once; several: pick which lines. */
+A.buyItemMove = (el) => {
+  const [pid, cur] = el.dataset.k.split('|'); const p = byId('products', pid) || {};
+  const lotsOf = () => K.raw.lots.filter((l) => l.productId === pid && (l.currency || 'USD') === cur && lotMovable(l)).sort((a, b) => (a.purchaseDate || '').localeCompare(b.purchaseDate || ''));
+  const ls = lotsOf(); if (!ls.length) return toast('Nothing to move', true);
+  if (ls.length === 1) return pmMove([ls[0].id], true);
+  const sh = openSheet({ title: 'Move ' + (p.name || 'item'), wide: true, body: '' });
+  sh._refresh = () => {
+    const lots = lotsOf(); if (!lots.length) return closeSheet();
+    sh._mv = lots.map((l) => l.id); sh._sel = new Set([...(sh._sel || [])].filter((id) => sh._mv.includes(id)));
+    setSheetBody(sh, '<div class="small muted mb">' + tr('Bought on several lines. Move one line, or tick some and move them together.') + '</div>' + pmBar(sh, { lots }) +
+      '<div class="card tw mb"><table class="t"><thead><tr><th class="pm-tk"><input type="checkbox" id="pmAll" aria-label="Select all lines"' + (sh._mv.every((id) => sh._sel.has(id)) ? ' checked' : '') + '></th><th>Date</th><th>Bought from</th><th>Receipt</th><th class="r">Qty</th><th>Where</th></tr></thead><tbody>' +
+      lots.map((l) => '<tr><td class="pm-tk"><input type="checkbox" data-pm="' + l.id + '" aria-label="Select line"' + (sh._sel.has(l.id) ? ' checked' : '') + '></td><td class="nowrap">' + fmtDate(l.purchaseDate) + '</td><td>' + esc(l.vendor || '—') + '</td><td>' + esc(l.poNumber || '—') + '</td><td class="r b">' + fmt(l.qty) + '</td><td class="st">' + whereHtml([l]) + '<button class="btn sm pm-one" data-a="pmMove1" data-id="' + l.id + '">' + ic('chev', 'sm') + 'Move</button></td></tr>').join('') +
+      '</tbody></table></div>');
+  };
+  sh._refresh(); pmWire(sh);
+};
 function purchaseTable(groups) {
   const today = todayStr(); const st = isStore();
   const pays = (g) => g.bill ? (g.bill.payments || []).filter((p) => num(p.amount) > 0) : [];

@@ -4030,3 +4030,5 @@ table.dt-grp tr.dt-gl td.w{min-width:170px}
 .pm-now{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .pm-now .lbl{font-size:12px;color:var(--ink3);margin-right:2px}
 select.pm-to{font-weight:600;border-color:var(--brand)}
+/* Buy → All items: Move next to where it is */
+.where-b + .pm-one{display:inline-flex;margin:4px 0 0 6px;min-height:28px;padding:2px 8px;font-size:12px;vertical-align:middle}

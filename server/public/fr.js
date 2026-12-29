@@ -9461,4 +9461,5 @@ i18nStart({"% / year":"% / an",
 "Move to waiting to ship":"Remettre en attente d'expédition",
 "Move to":"Déplacer vers",
 "Where it is":"Où il se trouve",
+"Bought on several lines. Move one line, or tick some and move them together.":"Acheté sur plusieurs lignes. Déplacez une ligne, ou cochez-en plusieurs et déplacez-les ensemble.",
 });
