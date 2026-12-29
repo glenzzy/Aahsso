@@ -1083,7 +1083,8 @@ async function galRefs(sh) {
   }
   return out;
 }
-A.photoView = (el) => { const p = byId('products', el.dataset.id); if (p) photoViewer(KC.imagesOf(p), +el.dataset.i || 0, p.name); };
+A.photoView = (el) => { const p = byId('products', el.dataset.id); if (p && imgSrc(p.image)) photoViewer(KC.imagesOf(p), +el.dataset.i || 0, p.name, { id: p.id }); else if (el.tagName === 'IMG') photoViewer([el.getAttribute('src')], 0); }; // an item's photos (or that picture alone)
+A.photoChange = (el) => { const id = el.dataset.id; closeSheet(); A.quickPhoto({ dataset: { id }, classList: { contains: () => false }, isConnected: false }); }; // a new main photo (the others stay)
 A.pickPhoto = async (el) => {
   const f = await photoPicker(); if (!f) return;
   const sh = el.closest('.scrim'); sh._photo = f;

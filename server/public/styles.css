@@ -3970,3 +3970,20 @@ table.pu-t2 td.pu-from .inp,table.pu-t2 td.pu-rc .inp{padding-left:6px;padding-r
   table.pu-t2 tr[data-r] td.pu-rc{width:auto}
   .ed-store table.pu-t2 tr[data-r] td.pu-rc{grid-column:span 1}
 }
+/* product photos: always whole (never cut), on white; tap one to see it full size */
+img.thumb{object-fit:contain;background:#fff}
+.ph-btn.has{cursor:zoom-in}
+.pt .pimg{background:#fff;position:relative;border-bottom:1px solid var(--line)}
+.pt .pimg img{object-fit:contain}
+.gal-t{background:#fff}.gal-im img,.gal-strip img,.pv-th img,.pv-th button,.gal-strip button{object-fit:contain;background:#fff}
+.photo-slot img,.pu-phb img{object-fit:contain;background:#fff}
+.mn-ph{cursor:zoom-in}
+.pos-img{position:relative}
+.pt-zoom{position:absolute;top:6px;right:6px;width:28px;height:28px;border-radius:50%;border:0;padding:0;background:rgba(255,255,255,.94);box-shadow:0 1px 4px rgba(0,0,0,.18);color:var(--ink2);display:grid;place-items:center;cursor:zoom-in;z-index:1;opacity:.9}
+.pt-zoom svg.i{width:14px;height:14px;margin:0}
+.pt-zoom:hover{opacity:1;color:var(--brand)}
+.pos-img .pt-zoom{width:24px;height:24px;top:4px;right:4px}
+.pv-big{background:#fff}
+img.thumb.zoomable{cursor:zoom-in}
+.pos-img img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.pt .pimg img{position:absolute;inset:0;width:100%;height:100%}

@@ -231,10 +231,15 @@ try { K.loc = localStorage.getItem('aahsso-loc') || 'main'; } catch (e) { }
 const imgSrc = (ref) => !ref ? '' : /^(data:|https:\/\/)/.test(String(ref)) ? ref : (K.store && K.store.imageUrl ? K.store.imageUrl(ref) : '');
 const CAT_COLORS = ['#0d5c63', '#b7791f', '#2f6fb3', '#7a4bb3', '#c2412d', '#1f8a4c', '#8a5a12', '#4a5868'];
 const catColor = (c) => { let h = 0; String(c || '').split('').forEach((ch) => (h = (h * 31 + ch.charCodeAt(0)) >>> 0)); return CAT_COLORS[h % CAT_COLORS.length]; };
-const thumb = (p, size = 40, radius = 10) => { const src = imgSrc(p && p.image); return src ? '<img class="thumb" src="' + esc(src) + '" alt="" loading="lazy" style="width:' + size + 'px;height:' + size + 'px;border-radius:' + radius + 'px">' : '<div class="thumb ph" style="width:' + size + 'px;height:' + size + 'px;border-radius:' + radius + 'px;background:' + catColor(p && p.category) + '">' + esc(initials(p && p.name)) + '</div>'; };
+// an item's small photo, whole; tapping it shows it full size (wherever it is: lists, sale, transfers, counts…)
+const thumb = (p, size = 40, radius = 10) => { const src = imgSrc(p && p.image); const z = src && p.id ? ' data-a="photoView" data-id="' + esc(p.id) + '" title="' + esc(tr('See the full photo')) + '"' : ''; return src ? '<img class="thumb' + (z ? ' zoomable' : '') + '"' + z + ' src="' + esc(src) + '" alt="" loading="lazy" style="width:' + size + 'px;height:' + size + 'px;border-radius:' + radius + 'px">' : '<div class="thumb ph" style="width:' + size + 'px;height:' + size + 'px;border-radius:' + radius + 'px;background:' + catColor(p && p.category) + '">' + esc(initials(p && p.name)) + '</div>'; };
 /** the item's photo as a button: tap to add or change it, at any stage (bought, waiting, shipping, in stock). Read-only thumbnail for people who can't edit. */
 const canPhoto = () => has('photos') && (can('stockEdit') || can('purchases'));
-const photoBtn = (p, size = 36, radius = 9) => { if (!p || !p.id || !canPhoto()) return thumb(p, size, radius); const on = !!imgSrc(p.image); return '<button type="button" class="ph-btn' + (on ? ' has' : '') + '" data-a="quickPhoto" data-id="' + esc(p.id) + '" title="' + (on ? 'Change the photo' : 'Add a photo') + '" aria-label="' + (on ? 'Change the photo of ' : 'Add a photo of ') + esc(p.name || '') + '" style="width:' + size + 'px;height:' + size + 'px;border-radius:' + radius + 'px">' + (on ? thumb(p, size, radius) : ic('cam', 'sm')) + '</button>'; };
+// an item's photo: tap to see it whole (and change it from there); no photo yet: tap to add one
+const photoBtn = (p, size = 36, radius = 9) => {
+  if (!p || !p.id) return thumb(p, size, radius); const on = !!imgSrc(p.image); if (!on && !canPhoto()) return thumb(p, size, radius);
+  return '<button type="button" class="ph-btn' + (on ? ' has' : '') + '" data-a="' + (on ? 'photoView' : 'quickPhoto') + '" data-id="' + esc(p.id) + '" title="' + (on ? 'See the full photo' : 'Add a photo') + '" aria-label="' + (on ? 'See the photo of ' : 'Add a photo of ') + esc(p.name || '') + '" style="width:' + size + 'px;height:' + size + 'px;border-radius:' + radius + 'px">' + (on ? thumb(p, size, radius) : ic('cam', 'sm')) + '</button>';
+};
 const byId = (col, id) => K.raw[col].find((x) => x.id === id);
 const phoneWA = (p) => { let d = String(p || '').replace(/\D/g, ''); if (d.length === 9 && d[0] === '6') d = '237' + d; return d; };
 const saleDate = (s) => (s.date || s.createdAt || '').slice(0, 10);
@@ -870,9 +875,10 @@ async function storePhoto(file) {
 }
 function photoPicker(opt) { if (!has('photos')) { toast('Photos are not included in your plan', true); return Promise.resolve(null); } return snapPhoto(opt); }
 /** look at an item's photos: one big, the others below (arrows / swipe / keys to move) */
-function photoViewer(refs, at, title) {
+function photoViewer(refs, at, title, opt) {
   const L = (refs || []).map(imgSrc).filter(Boolean); if (!L.length) return; let i = Math.max(0, Math.min(L.length - 1, at || 0));
-  const sh = openSheet({ title: title || 'Photos', wide: true, body: '<div class="pv-gal"><div class="pv-big"></div><div class="pv-th"></div></div>' });
+  const id = opt && opt.id && canPhoto() ? opt.id : ''; // an item's photos: change them from here
+  const sh = openSheet({ title: title || 'Photos', wide: true, body: '<div class="pv-gal"><div class="pv-big"></div><div class="pv-th"></div></div>', foot: id ? '<button type="button" class="btn" data-a="sheetClose">Close</button><button type="button" class="btn pri" data-a="photoChange" data-id="' + esc(id) + '">' + ic('cam', 'sm') + 'Change the photo</button>' : '' });
   const draw = () => {
     $('.pv-big', sh).innerHTML = '<img src="' + esc(L[i]) + '" alt="">' + (L.length > 1 ? '<button type="button" class="pv-nav l" data-pv="-1" aria-label="Previous photo">‹</button><button type="button" class="pv-nav r" data-pv="1" aria-label="Next photo">›</button><span class="pv-n">' + (i + 1) + ' / ' + L.length + '</span>' : '');
     $('.pv-th', sh).innerHTML = L.length > 1 ? L.map((u, k) => '<button type="button" class="' + (k === i ? 'on' : '') + '" data-pvi="' + k + '" aria-label="Photo ' + (k + 1) + '"><img src="' + esc(u) + '" alt="" loading="lazy"></button>').join('') : '';
@@ -884,6 +890,7 @@ function photoViewer(refs, at, title) {
   draw();
 }
 
+A.refPhoto = (el) => photoViewer([el.dataset.ref], 0, el.dataset.n); // any photo, whole (a dish on the menu…)
 document.addEventListener('error', (e) => { const t = e.target; if (t && t.tagName === 'IMG' && (t.classList.contains('thumb') || t.closest('.pimg'))) t.style.visibility = 'hidden'; }, true);
 
 A.pickLoc = () => {

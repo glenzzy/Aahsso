@@ -36,7 +36,7 @@ function posTiles() {
     const price = px.promo ? px.promo.price : px.priceMax;
     return '<button type="button" class="pos-t' + (q ? ' in' : '') + (left <= 0 ? ' out' : '') + '" data-a="posAdd" data-id="' + p.id + '"' + (left <= 0 ? ' aria-disabled="true"' : '') + '>' +
       (q ? '<span class="pos-q">' + fmtQ(q) + '</span>' : '') +
-      (src ? '<span class="pos-img"><img src="' + esc(src) + '" alt="" loading="lazy"></span>' : '<span class="pos-img ph" style="background:' + catColor(p.category) + '">' + esc(initials(p.name)) + '</span>') +
+      (src ? '<span class="pos-img"><img src="' + esc(src) + '" alt="" loading="lazy"><span class="pt-zoom" role="button" tabindex="-1" data-a="photoView" data-id="' + p.id + '" title="See the full photo" aria-label="See the photo of ' + esc(p.name) + '">' + ic('search', 'sm') + '</span></span>' : '<span class="pos-img ph" style="background:' + catColor(p.category) + '">' + esc(initials(p.name)) + '</span>') +
       '<span class="pos-n">' + esc(p.name) + '</span><span class="pos-p money">' + fmt(price) + (KC.uomDecimal(uName(p), S()) ? '<small>/' + esc(uName(p)) + '</small>' : '') + (px.promo ? ' <s>' + fmt(px.priceMax) + '</s>' : '') + '</span>' +
       '<span class="pos-s">' + (left <= 0 ? 'Sold out' : qtyTxt(left, ' left')) + '</span></button>';
   }).join('');

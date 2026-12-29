@@ -63,6 +63,7 @@
   .m-item{display:flex;gap:12px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px;min-width:0}
   .m-item.off{opacity:.5}
   .m-item.in{border-color:var(--brand);box-shadow:0 0 0 1px var(--brand) inset}
+  .m-phb{flex:none;padding:0;border:0;background:none;border-radius:10px;cursor:zoom-in;line-height:0}
   .m-ph{width:68px;height:68px;border-radius:10px;object-fit:cover;flex:none;background:var(--line2);display:grid;place-items:center;font-weight:600;color:var(--ink3)}
   .m-info{flex:1;min-width:0}
   .m-n{font-weight:600;font-size:14.5px;line-height:1.25}
@@ -135,6 +136,7 @@
 </head>
 <body>
 <div id="app"><div class="ld" role="status" aria-label="Loading"><span class="ld-c"></span></div></div>
+<script src="/zoom.js"></script>
 <script src="/menu.js"></script>
 </body>
 </html>

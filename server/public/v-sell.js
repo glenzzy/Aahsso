@@ -61,7 +61,7 @@ function gridHTML() {
     const px = K.C.prodX[p.id], q = ownQty(p.id), av = availFor(p.id) - cartQty(p.id) + q;
     const src = imgSrc(p.image);
     return '<div class="pt' + (q ? ' incart' : '') + (av - q <= 0 ? ' out' : '') + '" data-a="addCart" data-id="' + p.id + '">' + (q ? '<div class="q" style="z-index:2">' + q + '</div>' : '') +
-      (src ? '<div class="pimg"><img src="' + esc(src) + '" alt="" loading="lazy"></div>' : '<div class="pimg ph">' + esc(initials(p.name)) + '</div>') +
+      (src ? '<div class="pimg"><img src="' + esc(src) + '" alt="" loading="lazy"><button type="button" class="pt-zoom" data-a="photoView" data-id="' + p.id + '" title="See the full photo" aria-label="See the photo of ' + esc(p.name) + '">' + ic('search', 'sm') + '</button></div>' : '<div class="pimg ph">' + esc(initials(p.name)) + '</div>') +
       '<div class="nm">' + esc(p.name) + '</div>' + (KC.sizeLabel(p) ? '<div class="tiny muted">' + esc(KC.sizeLabel(p)) + '</div>' : '') + '<div class="row gap6 wrap">' + (p.condition && p.condition !== 'New' ? '<span class="badge acc">' + esc(p.condition) + '</span>' : '') + (heldForCart(p.id) ? '<span class="badge info">Client order</span>' : '') + (px.nextExpiry && daysUntil(px.nextExpiry) <= (num(S().expiryWarnDays) || 60) ? expiryBadge(px.nextExpiry) : '') + '</div>' +
       '<div class="pr money">' + F(px.priceMax) + '</div><div class="st">' + qtyTxt(av - q, ' in stock') + (!stockCapped() && KC.packText(p, av - q) ? '<span class="pk-t">' + esc(KC.packText(p, av - q)) + '</span>' : '') + '</div></div>';
   }).join('');

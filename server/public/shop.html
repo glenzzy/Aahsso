@@ -97,11 +97,11 @@ textarea.sf-in{min-height:70px;resize:vertical}
 .sf-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:16px}
 .sf-card{position:relative;display:flex;flex-direction:column;background:#fff;border:1px solid var(--line);border-radius:16px;overflow:hidden;cursor:pointer;transition:box-shadow .2s,transform .2s,border-color .2s}
 .sf-card:hover{box-shadow:0 10px 28px rgba(20,32,46,.10);border-color:#d6d3ca;transform:translateY(-2px)}
-.sf-img{position:relative;aspect-ratio:1/1;background:#f1f0ec;display:grid;place-items:center;overflow:hidden}
-.sf-img img{width:100%;height:100%;object-fit:cover;transition:transform .35s}
+.sf-img{position:relative;aspect-ratio:1/1;background:#fff;border-bottom:1px solid var(--line);display:grid;place-items:center;overflow:hidden}
+.sf-img img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;transition:transform .35s}
 .sf-card:hover .sf-img img{transform:scale(1.04)}
 .sf-ini{font:800 34px 'Plus Jakarta Sans',var(--font);color:#b6b2a6}
-.sf-img .sf-alt{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .3s}
+.sf-img .sf-alt{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#fff;opacity:0;transition:opacity .3s}
 .sf-card:hover .sf-img .sf-alt{opacity:1}
 .sf-pc{position:absolute;right:10px;bottom:10px;display:inline-flex;align-items:center;gap:4px;padding:3px 7px;border-radius:7px;background:rgba(255,255,255,.92);color:var(--ink2);font:600 11.5px var(--font)}
 .sf-pc svg{width:13px;height:13px}
@@ -115,7 +115,7 @@ textarea.sf-in{min-height:70px;resize:vertical}
 .sf-pd-th{display:flex;gap:8px;padding:10px 12px 12px;overflow-x:auto;scrollbar-width:thin}
 .sf-pd-th button{flex:none;width:64px;height:64px;border-radius:10px;border:2px solid transparent;padding:0;overflow:hidden;background:#fff;cursor:pointer;opacity:.75}
 .sf-pd-th button.on{border-color:var(--brand);opacity:1}
-.sf-pd-th img{width:100%;height:100%;object-fit:cover}
+.sf-pd-th img{width:100%;height:100%;object-fit:contain}
 .sf-tags{position:absolute;top:10px;left:10px;display:flex;flex-direction:column;gap:6px;align-items:flex-start}
 .sf-tag{display:inline-block;padding:3px 8px;border-radius:7px;font:700 11.5px var(--font);background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.08)}
 .sf-tag.sale{background:var(--bad);color:#fff}
@@ -159,7 +159,10 @@ textarea.sf-in{min-height:70px;resize:vertical}
 .sf-x{position:absolute;top:12px;right:12px;z-index:2;background:rgba(255,255,255,.95)}
 .sf-pd{display:grid;grid-template-columns:1.05fr 1fr;gap:0}
 .sf-pd-img{background:#f1f0ec;display:grid;place-items:center;aspect-ratio:1/1;position:relative}
-.sf-pd-img img{width:100%;height:100%;object-fit:contain}
+.sf-pd-img img{width:100%;height:100%;object-fit:contain;cursor:zoom-in}
+.sf-zoom{position:absolute;right:12px;bottom:12px;width:40px;height:40px;border-radius:50%;border:0;background:rgba(255,255,255,.92);box-shadow:0 2px 8px rgba(0,0,0,.15);display:grid;place-items:center;cursor:pointer;color:var(--ink)}
+.sf-zoom svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.sf-zoom:hover{background:#fff}
 .sf-pd-img .sf-ini{font-size:64px}
 .sf-pd-info{padding:30px 30px 26px;display:flex;flex-direction:column;gap:12px}
 .sf-pd-info h2{margin:0;font:700 24px/1.25 'Plus Jakarta Sans',var(--font);letter-spacing:-.01em}
@@ -196,7 +199,7 @@ textarea.sf-in{min-height:70px;resize:vertical}
 .sf-steps b{color:var(--brand)}
 .sf-line{display:grid;grid-template-columns:64px 1fr auto;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line2)}
 .sf-line .sf-th{width:64px;height:64px;border-radius:12px;background:#f1f0ec;overflow:hidden;display:grid;place-items:center;font-weight:800;color:#b6b2a6}
-.sf-line .sf-th img{width:100%;height:100%;object-fit:cover}
+.sf-line .sf-th img{width:100%;height:100%;object-fit:contain;background:#fff}
 .sf-line .sf-ln{font-weight:600;font-size:14px;line-height:1.3}
 .sf-line .sf-lp{font-size:12.5px;color:var(--ink3)}
 .sf-line .sf-lr{display:flex;flex-direction:column;align-items:flex-end;gap:6px}
@@ -278,6 +281,7 @@ textarea.sf-in{min-height:70px;resize:vertical}
 </head>
 <body>
 <div id="app" aria-live="polite"><div class="ld" role="status" aria-label="Loading"><span class="ld-c"></span></div></div>
+<script src="/zoom.js"></script>
 <script src="/shop.js"></script>
 </body>
 </html>

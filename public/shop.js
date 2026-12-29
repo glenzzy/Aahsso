@@ -254,13 +254,15 @@
   function bigPhoto(it) {
     const L = pics(it); if (gi >= L.length) gi = 0;
     if (!L.length) return '<span class="sf-ini">' + esc(initials(it.name)) + '</span>';
-    return '<img alt="' + esc(it.name) + '" src="' + esc(img(L[gi])) + '">' + (L.length > 1 ? '<button type="button" class="sf-gnav l" data-gnav="-1" aria-label="Previous photo">' + ico('back') + '</button><button type="button" class="sf-gnav r" data-gnav="1" aria-label="Next photo">' + ico('back') + '</button><span class="sf-gn">' + (gi + 1) + ' / ' + L.length + '</span>' : '');
+    return '<img alt="' + esc(it.name) + '" src="' + esc(img(L[gi])) + '" data-zoom title="See the full photo"><button type="button" class="sf-zoom" data-zoom aria-label="See the full photo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button>' + (L.length > 1 ? '<button type="button" class="sf-gnav l" data-gnav="-1" aria-label="Previous photo">' + ico('back') + '</button><button type="button" class="sf-gnav r" data-gnav="1" aria-label="Next photo">' + ico('back') + '</button><span class="sf-gn">' + (gi + 1) + ' / ' + L.length + '</span>' : '');
   }
   function showPhoto(k) {
     const it = byId(openId); if (!it || !prodL) return; const L = pics(it); if (L.length < 2) return; gi = (k + L.length) % L.length;
     const big = $('#sfBig', prodL.ov); if (big) { const tags = big.querySelector('.sf-tags'); big.innerHTML = bigPhoto(it); if (tags) big.appendChild(tags); }
     $$('.sf-pd-th [data-gi]', prodL.ov).forEach((b) => { const on = +b.dataset.gi === gi; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); if (on && b.scrollIntoView) b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });
   }
+  // the item's photo, whole and full screen
+  document.addEventListener('click', (e) => { const z = e.target.closest && e.target.closest('[data-zoom]'); if (!z || !window.zoomPhotos) return; const it = byId(openId); if (!it) return; e.preventDefault(); zoomPhotos(pics(it).map(img), gi, it.name); });
   let sx = null; // swipe between photos on a phone
   document.addEventListener('touchstart', (e) => { sx = e.target.closest && e.target.closest('#sfBig') ? e.touches[0].clientX : null; }, { passive: true });
   document.addEventListener('touchend', (e) => { if (sx === null) return; const d = e.changedTouches[0].clientX - sx; sx = null; if (Math.abs(d) > 40) showPhoto(gi + (d < 0 ? 1 : -1)); });

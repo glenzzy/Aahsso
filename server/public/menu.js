@@ -98,7 +98,7 @@
   function row(i) {
     const q = S.cart[i.id] || 0; const can = canAdd() && !i.soldOut;
     return '<div class="m-item' + (i.soldOut ? ' off' : '') + (q ? ' in' : '') + '">' +
-      (i.photo ? '<img class="m-ph" src="' + esc(img(i.photo)) + '" alt="" loading="lazy">' : '<div class="m-ph">' + esc(initials(i.name)) + '</div>') +
+      (i.photo ? '<button type="button" class="m-phb" data-zoom="' + esc(img(i.photo)) + '" data-zn="' + esc(i.name) + '" aria-label="See the photo of ' + esc(i.name) + '"><img class="m-ph" src="' + esc(img(i.photo)) + '" alt="" loading="lazy"></button>' : '<div class="m-ph">' + esc(initials(i.name)) + '</div>') +
       '<div class="m-info"><div class="m-n">' + esc(i.name) + '</div>' + (i.desc ? '<div class="m-d">' + esc(i.desc) + '</div>' : '') +
         '<div class="m-p">' + (i.priceNow < i.price ? '<s>' + fmt(i.price) + '</s>' : '') + money(i.priceNow) + (i.soldOut ? ' <em>· sold out</em>' : '') + '</div></div>' +
       (can ? (q ? stepper(i.id, q) : '<button class="m-add" data-q="+" data-id="' + esc(i.id) + '">Add</button>') : '') + '</div>';
@@ -274,3 +274,6 @@
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheets(); });
   load();
 })();
+
+// a dish's photo, whole and full screen
+document.addEventListener('click', (e) => { const z = e.target.closest && e.target.closest('[data-zoom]'); if (!z || !window.zoomPhotos) return; e.preventDefault(); zoomPhotos([z.dataset.zoom], 0, z.dataset.zn); });

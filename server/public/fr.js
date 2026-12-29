@@ -9440,4 +9440,6 @@ i18nStart({"% / year":"% / an",
 "Choose who you paid":"Choisissez qui vous avez payé",
 "Someone else (an agent…)":"Quelqu'un d'autre (un agent…)",
 "Name, e.g. the agent":"Nom, ex. l'agent",
+"See the full photo":"Voir la photo entière",
+"See the photo of ":"Voir la photo de ",
 });
