@@ -3104,7 +3104,7 @@ body.lp-lock{overflow:hidden}
 table.pu-t2 th{font-size:9.5px;padding:7px 6px}
 table.pu-t2 td{padding:5px 6px}
 table.pu-t2 .inp{min-height:36px;padding:6px 9px}
-.pu-tw.tx0 th:nth-last-child(2),.pu-tw.tx0 td.pu-ltax{display:none}
+.pu-tw.tx0 th.pu-thtax,.pu-tw.tx0 td.pu-ltax{display:none}
 table.pu-t2 tr.pu-cost{display:none}
 table.pu-t2 tr.pu-cost.show{display:table-row}
 /* the item cell stays a table cell (level with qty / price / total); inside it one line: photo, name, crates/bottles,
@@ -3219,7 +3219,7 @@ table.pu-t2 td .in-unit{min-width:0}
   .pv-t td{padding:0;border:0;overflow:visible}
   .pv-t td:first-child{grid-column:1/-1}
   .pv-t .pv-n{white-space:normal}
-  .pv-t td[data-l="Weight"],.pv-t td[data-l="Total"],.pv-t td[data-l="Tax"]{display:none}
+  .pv-t td[data-l="Weight"],.pv-t td[data-l="Before tax"]{display:none}
   .pv-t td[data-l="Qty"]{text-align:left}
   .pv-t td[data-l]::before{content:attr(data-l);display:block;font-size:9.5px;font-weight:500;color:var(--ink3);text-transform:uppercase;letter-spacing:.04em;margin-bottom:1px;text-align:inherit}
   html[lang=fr] .pv-t td[data-lt]::before{content:attr(data-lt)}
