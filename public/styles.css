@@ -3950,9 +3950,9 @@ table.pu-t2:has(.pu-txw) th.pu-thtax{text-align:left}
 .pu-dots button:hover,.pu-dots button:focus-visible{outline:2px solid var(--ok,#1a9a5b);outline-offset:1px}
 .pu-step-n .linkbtn,.alert.puq .linkbtn{background:none;border:0;padding:0;font:inherit;color:var(--brand);text-decoration:underline;cursor:pointer}
 @media (max-width:699px){table.pu-t2 tr[data-r] td.pu-dt select.inp{font-size:11.5px;padding:6px 0 6px 4px;letter-spacing:-.01em}}
-/* New purchase: no seller at the top — each line has its own supplier */
-.pu-seller.pu-nosel{grid-template-columns:repeat(3,minmax(0,1fr))}
-.pu-seller.pu-nosel.pu-st{grid-template-columns:repeat(2,minmax(0,1fr))}
+/* New purchase: no seller or date at the top — each line has its own */
+.pu-seller.pu-nosel{grid-template-columns:repeat(2,minmax(0,1fr))}
+.pu-seller.pu-nosel.pu-st{grid-template-columns:minmax(0,1fr);max-width:360px}
 .pu-t2 select.pu-nosup{color:var(--ink3)}
 .pv-paidto select,.pv-paidto input{margin-top:3px;min-width:200px;padding:5px 8px;font-size:13px;height:auto}
 .pv-paidto input{margin-left:6px}
