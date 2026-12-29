@@ -271,7 +271,7 @@ function purchaseForm(pre) {
     const fx = cur() === baseCode() ? 1 : KC.rateOf(S(), cur());
     $('#puLocal', sh).textContent = cur() !== baseCode() && s.total && fx && puRateSet(cur()) ? '≈ ' + F(s.total * fx) : '';
     const lt = lineTax(); $('#puTax', sh).classList.toggle('hide', lt); $('#puTaxMode', sh).classList.toggle('hide', lt);
-    $('#puTaxHint', sh).textContent = lt ? 'Tax set on each line (from the file), in money · the % is under each amount' : s.tax && s.sub ? (sh._taxMode === 'pct' ? '' : (Math.round(rate * 100) / 100) + '% · ') + 'shared over the items by value' : '';
+    $('#puTaxHint', sh).textContent = lt ? 'Tax set on each line (from the file), in money · the % is beside each amount' : s.tax && s.sub ? (sh._taxMode === 'pct' ? '' : (Math.round(rate * 100) / 100) + '% · ') + 'shared over the items by value' : '';
     $('#puPriceH', sh).textContent = 'Price each (' + curSym(cur()) + ')'; $$('#puRows td.pu-p', sh).forEach((td) => (td.dataset.l = td.dataset.l.replace(/ \([^()]*\)$/, '') + ' (' + curSym(cur()) + ')')); $('#puTaxCur', sh).textContent = curSym(cur()); // the phone label follows the money too
     $$('#puRows [data-unit]', sh).forEach((u) => (u.textContent = u.dataset.per || '')); // a crate / bottle row: "/crate"; the money is in the column title only
     $('#puSpread', sh).classList.toggle('hide', !(sh._rows.length > 1 && sh._rows.some((r) => r.name && r.unitCost === '')));
@@ -304,7 +304,7 @@ function purchaseForm(pre) {
     (st ? '' : '<td class="pu-w" data-l="Weight each (kg)"><input class="inp r" data-f="weight" inputmode="decimal" value="' + esc(r.weight) + '" placeholder="0" aria-label="Weight of one item in kg"></td>') +
     '<td class="pu-p" data-l="' + priceL(r) + ' (' + esc(curSym(cur())) + ')"><div class="in-unit"><input class="inp r" data-f="unitCost" inputmode="decimal" value="' + esc(r.unitCost) + '" placeholder="' + esc(r.hint || '0') + '" aria-label="' + priceL(r) + '"><span data-unit data-per="' + esc(perTag(r)) + '">' + esc(perTag(r)) + '</span></div></td>' +
     (st ? '<td class="pu-sp" data-l="Selling price (' + esc(baseSym()) + ')"><input class="inp r" data-f="sellPrice" inputmode="decimal" value="' + esc(r.sellPrice) + '" placeholder="' + esc(puSellHint(r)) + '" aria-label="Selling price each" title="What you sell one unit for. Leave empty to use your markup."></td>' : '') +
-    '<td class="r pu-ltax" data-l="Tax">' + (lineTax() ? '<input class="inp r pu-txa" data-f="taxAmt" inputmode="decimal" value="' + esc(String(Math.round(rowTax(r) * 100) / 100)) + '" placeholder="0.00" aria-label="Tax">' : '') + '<span class="money" data-out="tax">—</span></td>' +
+    '<td class="r pu-ltax" data-l="Tax">' + (lineTax() ? '<div class="pu-txw"><input class="inp r pu-txa" data-f="taxAmt" inputmode="decimal" value="' + esc(String(Math.round(rowTax(r) * 100) / 100)) + '" placeholder="0.00" aria-label="Tax"><span class="money" data-out="tax"></span></div>' : '<span class="money" data-out="tax">—</span>') + '</td>' +
     '<td class="r pu-ltot" data-l="Total"><b class="money" data-out="total">—</b></td>' +
     '<td class="nowrap r"><button type="button" class="icon-btn' + (r.open ? ' on' : '') + '" data-a="puMore" data-i="' + i + '" title="Category, condition, expiry, barcode, photo…" aria-label="Item details">' + ic('more', 'sm') + '</button><button type="button" class="icon-btn" data-a="puRm" data-i="' + i + '" aria-label="Remove item">' + ic('x', 'sm') + '</button></td></tr>' +
     '<tr class="pu-cost' + (r.open ? ' show' : '') + '" data-c="' + i + '"><td colspan="' + nCols() + '"><div class="pu-cb" data-out="cost"></div></td></tr>' +
@@ -548,7 +548,7 @@ A.puSpread = (el) => {
 };
 /* Import an Excel list (store receipt, B-Stock manifest…) into the open purchase */
 function parsePurchaseRows(rows) {
-  const lines = rows.map((r) => ({
+  const lines = rows.map((r0) => { const r = 'Line Tax' in r0 && 'Line Total' in r0 ? Object.fromEntries(Object.entries(r0).filter(([k]) => k !== 'Line Total')) : r0; return { // the template's Line Total = Total + Line Tax: never read as the Total
     purchaseDate: xlDate(pickCol(r, ['Date', 'Purchase Date'])), sourceType: String(pickCol(r, ['Source', 'Bought From'])), vendor: String(pickCol(r, ['Supplier', 'Seller', 'Store', 'Vendor'])).trim(), poNumber: String(pickCol(r, ['Order No', 'Receipt', 'PO', 'Order'])),
     name: String(pickCol(r, ['Description', 'Item Description', 'Product Name', 'Title', 'Item', 'Name'])).trim(), brand: String(pickCol(r, ['Brand', 'Make', 'Manufacturer'])).trim(), model: String(pickCol(r, ['Model', 'Model No', 'Model Number', 'MPN'])).trim(), category: String(pickCol(r, ['Category', 'Department'])), subcategory: String(pickCol(r, ['Subcategory', 'Sub Category', 'Class'])),
     condition: (() => { const c = String(pickCol(r, ['Condition', 'Grade'])).toLowerCase(); return !c ? 'New' : /open|box/.test(c) ? 'Open box' : /refurb/.test(c) ? 'Refurbished' : /damag|part|salvage/.test(c) ? 'Damaged / Parts' : /used|return/.test(c) ? 'Used' : 'New'; })(),
@@ -559,7 +559,7 @@ function parsePurchaseRows(rows) {
     total: pickCol(r, ['Total', 'Line Total', 'Total Price', 'Amount', 'Ext Price', 'Extended Price'], /tax|sub|grand|retail/i), // price × qty, before tax
     taxAmt: pickCol(r, ['Receipt Tax', 'Total Tax', 'Tax Total'], /^$/), // the receipt's tax in money (see below)
     lineTax: pickCol(r, ['Line Tax', 'Tax Amount', 'VAT Amount'], /^$/), // a line's own tax in money (the template's worked-out share, or a receipt that prints tax per line)
-  })).filter((l) => l.name);
+  }; }).filter((l) => l.name);
   // a row that is only the receipt's tax ("Tax", "Sales Tax", "VAT"…) is that receipt's tax, not an item to stock
   const taxRow = (l) => /^(sales\s+)?tax(es)?$|^(vat|tva|taxe?s?)$/i.test(l.name.trim()) && !l.barcode;
   if (lines.some(taxRow)) {
@@ -681,7 +681,7 @@ const TPL_COLS = [ // [key, template column, names it goes by (lower case, lette
   ['notes', 'Notes', ['notes', 'note', 'comments', 'comment', 'remarks', 'remark']],
 ];
 /** the template's own columns, in its order (what "Download in template form" writes) */
-const TPL_HEAD = ['Receipt', 'Date', 'Supplier', 'Bought From', 'Description', 'Category', 'Subcategory', 'Brand', 'Model', 'Condition', 'Shelf Price', 'Price Each', 'Selling Price', 'Quantity', 'Total', 'Tax %', 'Line Tax', 'Receipt Tax', 'Pack Of', 'Unit', 'Size', 'Size Unit', 'Expiry Date', 'Barcode', 'Weight (kg)', 'Notes'];
+const TPL_HEAD = ['Receipt', 'Date', 'Supplier', 'Bought From', 'Description', 'Category', 'Subcategory', 'Brand', 'Model', 'Condition', 'Shelf Price', 'Price Each', 'Selling Price', 'Quantity', 'Total', 'Tax %', 'Line Tax', 'Line Total', 'Receipt Tax', 'Pack Of', 'Unit', 'Size', 'Size Unit', 'Expiry Date', 'Barcode', 'Weight (kg)', 'Notes'];
 const colNorm = (h) => String(h ?? '').toLowerCase().replace(/%/g, 'pct').replace(/[^a-z0-9]/g, '');
 const colLetter = (i) => XLSX.utils.encode_col(i);
 const cellTxt = (v) => String(v ?? '').trim();
@@ -1055,7 +1055,7 @@ A.tplPurch = () => {
   const rows = ex.map((r) => {
     const mine = ex.filter((x) => x.Receipt === r.Receipt); const sub = mine.reduce((a, x) => a + tot(x), 0); const T = mine.reduce((a, x) => a + (num(x['Receipt Tax']) || 0), 0);
     const lt = r['Tax %'] !== undefined && r['Tax %'] !== '' ? r2(tot(r) * r['Tax %'] / 100) : sub ? r2(tot(r) / sub * T) : '';
-    const o = {}; TPL_HEAD.forEach((k) => { o[k] = k === 'Total' ? tot(r) : k === 'Line Tax' ? lt : r[k] ?? ''; }); return o;
+    const o = {}; TPL_HEAD.forEach((k) => { o[k] = k === 'Total' ? tot(r) : k === 'Line Tax' ? lt : k === 'Line Total' ? r2(tot(r) + (num(lt) || 0)) : r[k] ?? ''; }); return o;
   });
   const how = [
     { Column: 'One row per item', 'How to fill it': 'Type every line of the receipt on its own row. Rows with the same Receipt number are one receipt (one purchase), even when their Supplier or Date differ.' },
@@ -1065,6 +1065,7 @@ A.tplPurch = () => {
     { Column: 'Total', 'How to fill it': 'Price Each × Quantity, worked out for you. If the receipt only shows the line total, type it here and leave Price Each empty.' },
     { Column: 'Tax %', 'How to fill it': 'This line\'s own tax rate (e.g. 8.25). 0 = no tax on this line. Leave it empty when you use Receipt Tax instead.' },
     { Column: 'Line Tax', 'How to fill it': 'Worked out for you: Total × Tax %, or, without Tax %, the line\'s share of the Receipt Tax by cost (Line Total ÷ all the receipt\'s Totals × Receipt Tax).' },
+    { Column: 'Line Total', 'How to fill it': 'Worked out for you: Total + Line Tax, what this line costs with its tax. All the Line Totals of a receipt add up to what you paid.' },
     { Column: 'Receipt Tax', 'How to fill it': 'Only when the receipt prints one tax for everything: that amount, typed once on the receipt\'s first row. Leave Tax % empty on its rows.' },
     { Column: 'Notes', 'How to fill it': 'Anything to remember. "CHECK [Field]: reason" marks the line ⚠ Check.' },
   ];
@@ -1072,6 +1073,7 @@ A.tplPurch = () => {
   const share = (crit) => 'ROUND({Total}/SUMIFS({@Total},' + crit + ')*SUMIFS({@Receipt Tax},' + crit + '),2)';
   xlsxDownload('Purchase-template.xlsx', { Purchases: rows, 'How to fill': how }, { _blank: 50, Purchases: {
     Total: 'IF(OR({Price Each}="",{Quantity}=""),"",ROUND({Price Each}*{Quantity},2))',
+    'Line Total': 'IF({Total}="","",ROUND({Total}+N({Line Tax}),2))',
     'Line Tax': 'IF({Total}="","",IF({Tax %}<>"",ROUND({Total}*{Tax %}/100,2),IFERROR(IF({Receipt}<>"",' + share('{@Receipt},{Receipt}&""') + ',' + share('{@Date},{Date}&"",{@Supplier},{Supplier}&"",{@Receipt},""') + '),0)))',
   } });
 };

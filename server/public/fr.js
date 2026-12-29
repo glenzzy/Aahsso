@@ -9411,4 +9411,6 @@ i18nStart({"% / year":"% / an",
 "(recommended): each receipt is saved with its own suppliers, dates, payment and tax, one after the other.":"(recommandé) : chaque reçu est enregistré avec ses fournisseurs, ses dates, son paiement et sa taxe, l'un après l'autre.",
 ": one purchase and one payment for the whole file — each line keeps its own supplier, date and tax.":" : un seul achat et un seul paiement pour tout le fichier — chaque ligne garde son fournisseur, sa date et sa taxe.",
 "Tax set on each line (from the file), in money · the % is under each amount":"Taxe saisie sur chaque ligne (depuis le fichier), en argent · le % est sous chaque montant",
+"Tax set on each line (from the file), in money · the % is beside each amount":"Taxe saisie sur chaque ligne (depuis le fichier), en argent · le % est à côté de chaque montant",
+"Worked out for you: Total + Line Tax, what this line costs with its tax. All the Line Totals of a receipt add up to what you paid.":"Calculé pour vous : Total + Taxe de la ligne, ce que coûte cette ligne avec sa taxe. Les Totaux de ligne d'un reçu font ce que vous avez payé.",
 });
