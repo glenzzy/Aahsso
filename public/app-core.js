@@ -161,7 +161,13 @@ function qtyTxt(n, suffix) { const s = KC.stockShown(num(n), myStockCap()); retu
 const clockLocked = () => !!(K.member && KC.mustClock(S(), K.member.role) && has('attendance') && typeof meStaffId === 'function' && !KC.isClockedIn(K.raw, meStaffId(), new Date().toISOString(), S()));
 const roleLabel = () => (KC.rolesWith(S().roles)[(K.member || {}).role] || { label: 'Custom' }).label;
 /** Sales this person may see: all, or only the ones they made. */
-const visibleSales = () => can('salesAll') ? K.raw.sales : K.raw.sales.filter((s) => s.createdById && s.createdById === K.me.id);
+/** with several places, each place shows only its own records: those of the place picked at the top */
+const atPlace = (loc) => allLocs().length < 2 || (loc || 'main') === K.loc;
+/** a purchase line belongs to the place its goods are for */
+const lotAtPlace = (l) => atPlace(((K.C.lotX || {})[l.id] || {}).home || l.locationId);
+/** a shipment belongs to the place it is unloaded at; before that, to head office */
+const shipAtPlace = (s) => atPlace(s.locationId || KC.hoOf(S()));
+const visibleSales = () => (can('salesAll') ? K.raw.sales : K.raw.sales.filter((s) => s.createdById && s.createdById === K.me.id)).filter((s) => atPlace(s.locationId));
 function resolveAccessInner() {
   let m;
   if (K.info.mode === 'local' || K.info.mode === 'single') m = { role: 'owner' };

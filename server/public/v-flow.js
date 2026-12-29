@@ -5,8 +5,8 @@
 const PHASES = [
   ['buy', 'Buy', 'buy'], ['ship', 'Ship', 'ship'], ['receive', 'Receive', 'check'], ['sell', 'Sell', 'sell'],
 ];
-const shipsIn = (phase) => K.raw.shipments.filter((s) => KC.shipPhase(s.status) === phase);
-const waitingLots = () => K.raw.lots.filter((l) => (K.C.lotX[l.id] || {}).stage === 'us');
+const shipsIn = (phase) => K.raw.shipments.filter((s) => KC.shipPhase(s.status) === phase && shipAtPlace(s));
+const waitingLots = () => K.raw.lots.filter((l) => (K.C.lotX[l.id] || {}).stage === 'us' && lotAtPlace(l));
 function phaseNumbers() {
   const waitU = waitingLots().reduce((a, l) => a + num(l.qty), 0);
   const ship = shipsIn('ship'), rec = shipsIn('receive');
@@ -33,13 +33,14 @@ function phaseHead(cur, big) {
 VIEWS.buy = {
   render() {
     const q = (K.ui.buyQ || '').toLowerCase(); const f = K.ui.buyF || 'all';
-    const lots = K.raw.lots.filter((l) => f === 'all' || K.C.lotX[l.id].stage === f);
+    const here = K.raw.lots.filter(lotAtPlace); // with several places: the purchases for the place picked at the top
+    const lots = here.filter((l) => f === 'all' || K.C.lotX[l.id].stage === f);
     let groups = purchaseGroups(lots);
     if (q) groups = groups.filter((g) => (g.vendor + ' ' + g.po + ' ' + g.txnId + ' ' + g.source + ' ' + (g.first.vendorPhone || '') + ' ' + g.lots.map((l) => ((byId('products', l.productId) || {}).name || '') + ' ' + (l.lotNumber || '')).join(' ') + ' ' + (g.bill ? (g.bill.payments || []).map((p) => p.ref || '').join(' ') : '')).toLowerCase().includes(q));
     K._buyGroups = groups;
-    const m = monthStr(); const mLots = K.raw.lots.filter((l) => !l.opening && (l.purchaseDate || '').slice(0, 7) === m); // starting stock was not bought this month
+    const m = monthStr(); const mLots = here.filter((l) => !l.opening && (l.purchaseDate || '').slice(0, 7) === m); // starting stock was not bought this month
     const spent = mLots.reduce((a, l) => a + K.C.lotX[l.id].paidX * num(l.qty), 0), tax = mLots.reduce((a, l) => a + K.C.lotX[l.id].taxX * num(l.qty), 0);
-    const owed = purchaseGroups(K.raw.lots).reduce((a, g) => a + (g.bx && g.bill.status !== 'cancelled' ? Math.max(0, g.bx.balanceX) : 0), 0);
+    const owed = purchaseGroups(here).reduce((a, g) => a + (g.bx && g.bill.status !== 'cancelled' ? Math.max(0, g.bx.balanceX) : 0), 0);
     const wait = waitingLots(); const waitU = wait.reduce((a, l) => a + num(l.qty), 0);
     if (isStore()) { // Aahsso Store: what you bought, what you owe, and the list — nothing to ship
       const nMonth = purchaseGroups(mLots).length;
@@ -1048,7 +1049,7 @@ VIEWS.ship = {
     const wait = waitingLots().sort((a, b) => (a.purchaseDate || '').localeCompare(b.purchaseDate || ''));
     const waitU = wait.reduce((a, l) => a + num(l.qty), 0);
     const active = shipsIn('ship').sort((a, b) => stIdx(b.status) - stIdx(a.status) || (b.createdAt || '').localeCompare(a.createdAt || ''));
-    const later = K.raw.shipments.filter((s) => KC.shipPhase(s.status) !== 'ship').sort((a, b) => (b.receivedAt || b.arrivedAt || b.createdAt || '').localeCompare(a.receivedAt || a.arrivedAt || a.createdAt || ''));
+    const later = K.raw.shipments.filter((s) => KC.shipPhase(s.status) !== 'ship' && shipAtPlace(s)).sort((a, b) => (b.receivedAt || b.arrivedAt || b.createdAt || '').localeCompare(a.receivedAt || a.arrivedAt || a.createdAt || ''));
     const waitVal = wait.reduce((a, l) => a + K.C.lotX[l.id].paidX * num(l.qty), 0);
     return '' +
       (wait.length ? '' : '<div class="toolbar mb"><button class="btn pri" data-a="newShip">' + ic('plus') + 'Start a shipment</button></div>') +
@@ -1089,7 +1090,7 @@ function recvCard(s) {
 VIEWS.receive = {
   render() {
     const rec = shipsIn('receive').sort((a, b) => stIdx(a.status) - stIdx(b.status));
-    const coming = K.raw.shipments.filter((s) => s.status === 'in_transit');
+    const coming = K.raw.shipments.filter((s) => s.status === 'in_transit' && shipAtPlace(s));
     return '' +
       (rec.length ? '<div class="recv-list">' + rec.map(recvCard).join('') + '</div>'
         : '<div class="card pad2 center"><div class="big">' + ic('check') + '</div><h2>Nothing to receive</h2><p class="hint">Shipments appear here when they arrive in Cameroon. Then pay customs and clearing, unload, count and prepare the goods for sale.</p></div>') +
