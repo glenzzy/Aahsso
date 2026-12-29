@@ -3907,24 +3907,28 @@ tr.dc-on td{background:var(--accentSoft)}
 .st-here{display:flex;align-items:center;gap:6px;margin:0 0 10px}.st-here svg{color:var(--ink3)}
 
 /* purchase lines with their own supplier and date (one receipt, several suppliers), and the line's own tax % */
-table.pu-t2 td.pu-sup{width:150px}
-table.pu-t2 td.pu-sup .inp{display:block;width:100%;min-height:32px;padding:5px 8px}
-table.pu-t2 td.pu-sup .inp+.inp{margin-top:4px;padding-left:6px;padding-right:4px;font-size:12px}
-.pu-rc{font-size:10px;color:var(--ink3);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-table.pu-t2 td.pu-ltax{width:84px}
-.pu-txp{display:flex;align-items:center;justify-content:flex-end;gap:3px;margin-bottom:3px}
-.pu-txp span{font-size:11px;color:var(--ink3)}
-table.pu-t2 .pu-txp .inp{width:56px;min-height:30px;padding:4px 6px}
+/* a wider window for them: every field of a line on one row */
+.scrim.pu-xw .sheet.wide{width:min(1340px,100%)}
+table.pu-t2.pu-src td.pu-item{min-width:210px}
+table.pu-t2 td.pu-sup{width:140px}
+table.pu-t2 td.pu-dt{width:138px}
+table.pu-t2 td.pu-dt .inp{padding-left:6px;padding-right:4px;font-size:12px}
+table.pu-t2.pu-src td.pu-w{width:84px} table.pu-t2.pu-src td.pu-pk{width:64px}
+table.pu-t2 td.pu-ltax{width:96px}
+table.pu-t2 .pu-txa{width:100%}
+.pu-ltax .pu-txa+.money{font-size:10.5px;color:var(--ink3);margin-top:2px}
 table.pv-t.pv-wide{min-width:960px}
 .pv-t th.pv-sup{width:13%} .pv-t th.pv-dt{width:104px}
 .pv-t td.nowrap{white-space:nowrap}
 .ri-tw{max-height:44vh;overflow:auto;margin-top:4px}
 .ri-t td{vertical-align:middle}
 @media (max-width:699px){
-  table.pu-t2 tr[data-r] td.pu-sup{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:4px 8px}
-  table.pu-t2 tr[data-r] td.pu-sup::before{grid-column:1/-1}
-  table.pu-t2 tr[data-r] td.pu-sup .inp+.inp{margin-top:0}
-  table.pu-t2 tr[data-r] td.pu-sup .pu-rc{grid-column:1/-1}
+  table.pu-t2.pu-src tr[data-r] td.pu-item{min-width:0}
+  table.pu-t2 tr[data-r] td.pu-sup{grid-column:span 2;width:auto}
   table.pu-t2 tr[data-r] td.pu-ltax{display:flex;align-items:center;justify-content:flex-end;gap:8px}
-  table.pu-t2 tr[data-r] td.pu-ltax .pu-txp{margin:0}
+  table.pu-t2 tr[data-r] td.pu-ltax::before{margin-right:auto}
+  table.pu-t2 .pu-txa{width:110px}
+  table.pu-t2 tr[data-r] td.pu-dt .inp{font-size:12px;padding:6px 2px 6px 4px}
+  .pu-ltax .pu-txa+.money{margin:0}
 }
+@media (min-width:700px){.pu-tw:has(.pu-src){overflow-x:auto}}

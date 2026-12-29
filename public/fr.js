@@ -9410,4 +9410,5 @@ i18nStart({"% / year":"% / an",
 "Same as above":"Comme plus haut",
 "(recommended): each receipt is saved with its own suppliers, dates, payment and tax, one after the other.":"(recommandé) : chaque reçu est enregistré avec ses fournisseurs, ses dates, son paiement et sa taxe, l'un après l'autre.",
 ": one purchase and one payment for the whole file — each line keeps its own supplier, date and tax.":" : un seul achat et un seul paiement pour tout le fichier — chaque ligne garde son fournisseur, sa date et sa taxe.",
+"Tax set on each line (from the file), in money · the % is under each amount":"Taxe saisie sur chaque ligne (depuis le fichier), en argent · le % est sous chaque montant",
 });
