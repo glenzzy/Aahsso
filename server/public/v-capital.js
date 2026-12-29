@@ -25,10 +25,8 @@ function capitalPage(embedded) {
     const c = capS(); const tab = K.ui.capTab || 'equity'; const owners = equityFunders(); const loans = Object.values(c.loans);
     let html = embedded ? '' : '<div class="cap-head"><div><h2>Capital structure</h2><div class="hint">The owners, investors and loans that fund the business</div></div>' +
       '<div class="row"><button class="btn tour-btn" data-a="finGuide"><span class="tour-q" aria-hidden="true">?</span>How it works</button><button class="btn" data-a="capFunder">' + ic('users', 'sm') + 'Add provider</button><button class="btn pri" data-a="capNew">' + ic('plus', 'sm') + 'Record entry</button></div></div>';
-    // starting capital
-    if (!embedded) html += c.opening
-      ? '<div class="cap-start">' + ic('check', 'sm') + '<span>Starting capital set on <b>' + fmtDate(c.opening.date) + '</b>' + (c.start ? ' · ' + (c.start.earlier >= 0 ? 'profit before: ' : 'loss before: ') + F(Math.abs(c.start.earlier)) : '') + '</span><button class="btn sm ghost" data-a="capOpening">Edit</button></div>'
-      : '<div class="cap-cta"><div class="cap-cta-i">' + ic('wallet') + '</div><div class="grow"><b>Set your starting capital</b><div class="tiny muted">What the business had and owed when you started with Aahsso — takes 2 minutes.</div></div><button class="btn pri" data-a="capOpening">Set up</button></div>';
+    // starting capital: a line once it is set (it is set up from the setup steps, not from here)
+    if (!embedded && c.opening) html += '<div class="cap-start">' + ic('check', 'sm') + '<span>Starting capital set on <b>' + fmtDate(c.opening.date) + '</b>' + (c.start ? ' · ' + (c.start.earlier >= 0 ? 'profit before: ' : 'loss before: ') + F(Math.abs(c.start.earlier)) : '') + '</span><button class="btn sm ghost" data-a="capOpening">Edit</button></div>';
     const late = loans.filter((y) => y.late);
     if (late.length) html += '<div class="alert bad mb">' + ic('clock', 'sm') + '<div><b>' + late.length + ' loan payment' + (late.length === 1 ? '' : 's') + ' overdue</b>: ' + late.map((y) => esc(y.l.name || funderName(y.l.funderId)) + ' — ' + F(y.next.total) + ' since ' + fmtDate(y.next.due)).join('; ') + '</div></div>';
     html += '<div class="kpis mb">' + kpi('Total capital', F(c.total), 'equity + debt', true) + kpi('Total equity', F(c.equity), owners.length + ' provider' + (owners.length === 1 ? '' : 's') + ' · ' + pct(c.equityPct)) +
@@ -43,7 +41,7 @@ A.capTab = (el) => { K.ui.capTab = el.dataset.v; render(true); };
 
 function capEquity(c) {
   const owners = equityFunders(); const left = Math.max(0, 100 - c.stakeTotal);
-  if (!owners.length) return '<div class="card"><div class="empty">' + ic('users') + '<div class="mt">No equity provider yet.</div><button class="btn pri mt" data-a="capFunder" data-k="equity">Add the first owner</button></div></div>';
+  if (!owners.length) return '<div class="card"><div class="empty">' + ic('users') + '<div class="mt">No owner yet.</div><div class="hint mt">' + tr('Tap Add provider at the top to add one.') + '</div></div></div>';
   return '<div class="card pad mb"><div class="row between mb"><b>Ownership</b><span class="tiny" style="color:var(--' + (left > 0.001 ? 'warn' : 'ink3') + ')">' + (left > 0.001 ? Math.round(left * 100) / 100 + '% unallocated' : '100% allocated') + '</span></div>' +
     '<div class="cap-own">' + owners.map((f, i) => num(f.stakePct) > 0 ? '<span style="width:' + num(f.stakePct) + '%;background:' + capColor(i) + '"></span>' : '').join('') + '</div>' +
     '<div class="cap-leg">' + owners.map((f, i) => '<span><i style="background:' + capColor(i) + '"></i>' + esc(f.name) + ' <b>' + num(f.stakePct) + '%</b></span>').join('') + '</div></div>' +
@@ -53,7 +51,7 @@ function capEquity(c) {
 function capDebt(c) {
   const ys = Object.values(c.loans).sort((a, b) => (a.repaid - b.repaid) || ((a.next || {}).due || '').localeCompare((b.next || {}).due || ''));
   const idle = lenders().filter((f) => !ys.some((y) => y.l.funderId === f.id));
-  if (!ys.length) return '<div class="card"><div class="empty">' + ic('card') + '<div class="mt">No loan recorded.</div><button class="btn pri mt" data-a="capNew" data-t="loan">Record a loan</button></div></div>';
+  if (!ys.length) return '<div class="card"><div class="empty">' + ic('card') + '<div class="mt">No loan recorded.</div><div class="hint mt">' + tr('Add the lender with Add provider, then tap Record entry to record the loan.') + '</div></div></div>';
   return '<div class="card cap-tbl"><div class="cap-tr cap-tl cap-th"><span>Loan</span><span>Rate · term</span><span class="r">Principal</span><span class="r">Repaid</span><span class="r">Outstanding</span></div>' +
     ys.map((y) => { const l = y.l; const done = y.principal ? Math.min(100, y.paid / y.principal * 100) : 0;
       return '<div class="cap-tr cap-tl" data-a="capLoanOpen" data-id="' + l.id + '"><span class="cap-nm"><i class="cap-av ' + (y.repaid ? 'ok' : y.late ? 'bad' : 'dt') + '">' + ic(y.repaid ? 'check' : 'card', 'sm') + '</i><span><b>' + esc(l.name || 'Loan') + '</b><small>' + esc(funderName(l.funderId)) + (y.repaid ? ' · settled' : y.next ? ' · next ' + fmt(y.next.total) + ' on <em' + (y.late ? ' class="late"' : '') + '>' + fmtDate(y.next.due) + '</em>' : '') + '</small><i class="cap-prog"><i style="width:' + done + '%"></i></i></span></span>' +

@@ -9462,4 +9462,7 @@ i18nStart({"% / year":"% / an",
 "Move to":"Déplacer vers",
 "Where it is":"Où il se trouve",
 "Bought on several lines. Move one line, or tick some and move them together.":"Acheté sur plusieurs lignes. Déplacez une ligne, ou cochez-en plusieurs et déplacez-les ensemble.",
+"No owner yet.":"Aucun propriétaire pour le moment.",
+"Tap Add provider at the top to add one.":"Touchez Ajouter un apporteur en haut pour en ajouter un.",
+"Add the lender with Add provider, then tap Record entry to record the loan.":"Ajoutez le prêteur avec Ajouter un apporteur, puis touchez Enregistrer une écriture pour le prêt.",
 });
