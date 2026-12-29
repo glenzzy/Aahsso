@@ -31,7 +31,7 @@ const Insights = (() => {
     ].concat(Object.keys(pays).length ? [card('Money in by method (14 days)', Charts.donut(Object.entries(pays).map(([k, v]) => ({ label: k, value: v })), { fmt: F, centre: 'in' }), 'ins-w2')] : []) };
   };
   B.stock = () => {
-    const h = KC.inventoryHealth(K.raw, K.C, today()); const live = h.filter((x) => x.available > 0); if (!h.length) return null;
+    const h = KC.inventoryHealth(K.raw, K.C, today()).map((x) => { if (allLocs().length < 2) return x; const k = stockHereShare(x.productId || x.id); const a = stockHere(x.productId || x.id); return Object.assign({}, x, { available: a, stockValue: (x.stockValue || 0) * k, retailValue: (x.retailValue || 0) * k, status: a <= 0 && x.status !== 'incoming' ? 'out' : x.status }); }); const live = h.filter((x) => x.available > 0); if (!h.length) return null;
     const c = can('costs'); const val = (x) => (c ? x.stockValue : x.retailValue); const tot = sum(live, val);
     const low = h.filter((x) => x.available > 0 && isFinite(x.daysOfStock) && x.daysOfStock <= 7).length, out = h.filter((x) => x.status === 'out').length;
     const byCat = {}; live.forEach((x) => { byCat[x.category] = (byCat[x.category] || 0) + val(x); });

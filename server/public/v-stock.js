@@ -9,13 +9,13 @@ const shipName = (id) => { const s = id && byId('shipments', id); return s ? (s.
 function stockList() {
   const f = K.ui.stockFilter, q = K.ui.stockQ.toLowerCase(), cat = K.ui.stockCat; const low = num(S().lowStock) || 3; const w = num(S().expiryWarnDays) || 60;
   return K.raw.products.filter((p) => !p.archived || f === 'archived').filter((p) => {
-    const x = K.C.prodX[p.id];
+    const x = K.C.prodX[p.id]; const a = stockHere(p.id); // with several places: what is at the place picked at the top
     if (f === 'archived') return p.archived;
-    if (f === 'all') return x.available > 0 || x.reserved > 0;
+    if (f === 'all') return a > 0 || (allLocs().length > 1 ? false : x.reserved > 0);
     if (f === 'transit') return x.transit + x.us > 0;
-    if (f === 'low') return x.available > 0 && x.available <= low;
-    if (f === 'expiring') return x.available > 0 && x.nextExpiry && daysUntil(x.nextExpiry) <= w;
-    if (f === 'out') return x.available <= 0 && x.transit + x.us <= 0;
+    if (f === 'low') return a > 0 && a <= low;
+    if (f === 'expiring') return a > 0 && x.nextExpiry && daysUntil(x.nextExpiry) <= w;
+    if (f === 'out') return a <= 0 && x.transit + x.us <= 0;
     if (f === 'problems') return x.oversold > 0;
     if (f === 'kitchen') return KC.kitchenOnly(p);
     return true;
@@ -32,8 +32,9 @@ VIEWS.stock = {
   items() {
     const F_ = isStore() ? [['all', 'In stock'], ['low', 'Low stock'], ['out', 'Sold out'], ['every', 'All items']].concat(K.raw.products.some((p) => KC.kitchenOnly(p)) ? [['kitchen', 'Ingredients']] : []) : [['all', 'In stock'], ['transit', 'Incoming'], ['low', 'Low stock'], ['expiring', 'Expiring'], ['out', 'Sold out'], ['every', 'All items'], ['archived', 'Archived']].concat(K.raw.products.some((p) => (K.C.prodX[p.id] || {}).oversold > 0) ? [['problems', '⚠ Oversold']] : []);
     const list = stockList();
-    const tot = K.raw.products.reduce((a, p) => { const x = K.C.prodX[p.id]; a.u += x.available; a.c += x.stockValue; a.r += x.retailValue; a.t += x.transit + x.us; return a; }, { u: 0, c: 0, r: 0, t: 0 });
-    return (seeCost() && isStore() && !stockCapped() ? '<div class="kpis mb">' + kpi('Units in stock', fmt(tot.u), '', true) + kpi('Worth (at cost)', F(tot.c), 'sells for ' + fmt(tot.r)) + '</div>' : seeCost() ? '<div class="kpis mb">' + kpi('Units in stock', fmt(tot.u), fmt(tot.t) + ' incoming', true) + kpi('Stock at cost', F(tot.c)) + kpi('Stock at selling price', F(tot.r)) + kpi('Potential profit', F(tot.r - tot.c), tot.c ? pct((tot.r - tot.c) / tot.c * 100) + ' markup' : '') + '</div>' : '') +
+    const tot = K.raw.products.reduce((a, p) => { const x = K.C.prodX[p.id]; const k = stockHereShare(p.id); a.u += stockHere(p.id); a.c += x.stockValue * k; a.r += x.retailValue * k; a.t += x.transit + x.us; return a; }, { u: 0, c: 0, r: 0, t: 0 });
+    const multi = allLocs().length > 1; const elsewhere = multi ? K.raw.products.reduce((a, p) => a + Math.max(0, (K.C.prodX[p.id].available || 0) - stockHere(p.id)), 0) : 0;
+    return (multi ? '<p class="st-here small muted">' + ic('home', 'sm') + '<span>' + tr('Stock at') + ' <b>' + esc(locName(K.loc)) + '</b>' + (elsewhere > 0 ? ' · ' + fmtQ(elsewhere) + ' ' + tr('more at your other places') : '') + '</span></p>' : '') + (seeCost() && isStore() && !stockCapped() ? '<div class="kpis mb">' + kpi('Units in stock', fmt(tot.u), '', true) + kpi('Worth (at cost)', F(tot.c), 'sells for ' + fmt(tot.r)) + '</div>' : seeCost() ? '<div class="kpis mb">' + kpi('Units in stock', fmt(tot.u), fmt(tot.t) + ' incoming', true) + kpi('Stock at cost', F(tot.c)) + kpi('Stock at selling price', F(tot.r)) + kpi('Potential profit', F(tot.r - tot.c), tot.c ? pct((tot.r - tot.c) / tot.c * 100) + ' markup' : '') + '</div>' : '') +
       '<div class="row wrap mb">' + (can('stockEdit') && !barPrices() ? '<button class="btn pri" data-a="pricing">' + ic('tag') + (isStore() ? 'Set prices' : 'Set prices / markup') + '</button>' : '') + (can('stockEdit') ? '<button class="btn" data-a="labels">' + ic('barcode') + 'Barcode labels</button>' : '') + (can('export') ? '<button class="btn" data-a="exportStock">' + ic('dl') + 'Excel</button>' : '') + '</div>' +
       '<div class="chips mb">' + F_.map(([k, l]) => '<button class="chip' + (K.ui.stockFilter === k ? ' on' : '') + '" data-a="stockFilter" data-v="' + k + '">' + l + '</button>').join('') + '</div>' +
       '<div class="row mb"><div class="search grow">' + ic('search') + '<input class="inp" placeholder="Search item or barcode" value="' + esc(K.ui.stockQ) + '" data-i="stockQ"></div><select class="inp" style="width:auto;max-width:44%" data-c="stockCat"><option value="">All categories</option>' + catOpts().map((c) => '<option' + (K.ui.stockCat === c ? ' selected' : '') + '>' + esc(c) + '</option>').join('') + '</select></div>' +
@@ -45,7 +46,7 @@ function stockRows(list) {
   const low = num(S().lowStock) || 3; const w = num(S().expiryWarnDays) || 60;
   const here = (p) => multi ? (X(p).byLoc[K.loc] || 0) : X(p).available;
   // one status per item: the most important thing to know
-  const status = (p) => { const x = X(p); if (x.oversold > 0) return ['Oversold', 'bad']; if (x.available <= 0) return ['Sold out', '']; if (x.nextExpiry && daysUntil(x.nextExpiry) <= w) return ['Expiring', 'warn']; if (x.available <= low) return ['Low', 'warn']; return ['In stock', 'ok']; };
+  const status = (p) => { const x = X(p); const a = here(p); if (x.oversold > 0) return ['Oversold', 'bad']; if (a <= 0) return ['Sold out', '']; if (x.nextExpiry && daysUntil(x.nextExpiry) <= w) return ['Expiring', 'warn']; if (a <= low) return ['Low', 'warn']; return ['In stock', 'ok']; };
   return dataTable({
     id: 'stockList', rows: list, noun: 'item', limit: 400,
     empty: '<div class="big">📦</div>Nothing here.' + (can('purchases') && !K.raw.products.length ? '<div class="mt"><a class="btn pri" href="#buy">Record your first purchase</a></div>' : ''),

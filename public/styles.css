@@ -3904,3 +3904,4 @@ tr.dc-on td{background:var(--accentSoft)}
 .cl-pk{font-size:11px;color:var(--ink3)}
 .pk-ic{display:inline-grid;place-items:center;width:32px;height:32px;border-radius:8px;background:var(--brandSoft);color:var(--brand);flex:none}
 .pos-pk-i{color:var(--brand);background:var(--brandSoft)!important}.pos-pk-i svg{width:28px;height:28px}
+.st-here{display:flex;align-items:center;gap:6px;margin:0 0 10px}.st-here svg{color:var(--ink3)}

@@ -175,6 +175,10 @@ function resolveAccessInner() {
 function resolveAccess() { resolveAccessInner(); if (K.member && K.info.mode === 'saas' && K.info.user.locationId) K.member = Object.assign({}, K.member, { locationId: K.info.user.locationId }); fixLoc(); }
 const allLocs = () => [{ id: 'main', name: KC.mainPlaceName(S()) }].concat(K.raw.locations.filter((l) => !l.archived).sort((a, b) => (a.name || '').localeCompare(b.name || '')));
 const locName = (id) => (allLocs().find((l) => l.id === (id || 'main')) || { name: locW().main }).name;
+/** units of an item free at the place picked at the top; one place: the whole stock */
+const stockHere = (pid) => { const x = K.C.prodX[pid] || {}; return allLocs().length > 1 ? Math.max(0, (x.byLoc || {})[K.loc] || 0) : (x.available || 0); };
+/** an item's stock value and selling value, for what is at this place only */
+const stockHereShare = (pid) => { const x = K.C.prodX[pid] || {}; return x.available > 0 ? Math.min(1, stockHere(pid) / x.available) : 0; };
 const myLocs = () => can('allLocations') ? allLocs() : allLocs().filter((l) => l.id === ((K.member && K.member.locationId) || 'main'));
 function fixLoc() { const ok = myLocs(); if (!ok.find((l) => l.id === K.loc)) K.loc = (ok[0] || { id: 'main' }).id; try { localStorage.setItem('aahsso-loc', K.loc); } catch (e) { } }
 try { K.loc = localStorage.getItem('aahsso-loc') || 'main'; } catch (e) { }

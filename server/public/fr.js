@@ -9378,4 +9378,5 @@ i18nStart({"% / year":"% / an",
 "e.g. Breakfast box":"ex. Coffret petit-déjeuner",
 "This pack was already sold. Hide it instead.":"Ce lot a déjà été vendu. Masquez-le plutôt.",
 "This pack was already sold. Hide it instead of deleting it.":"Ce lot a déjà été vendu. Masquez-le au lieu de le supprimer.",
+"more at your other places":"de plus dans vos autres lieux",
 });

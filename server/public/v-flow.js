@@ -10,7 +10,7 @@ const waitingLots = () => K.raw.lots.filter((l) => (K.C.lotX[l.id] || {}).stage 
 function phaseNumbers() {
   const waitU = waitingLots().reduce((a, l) => a + num(l.qty), 0);
   const ship = shipsIn('ship'), rec = shipsIn('receive');
-  const stockU = K.raw.products.reduce((a, p) => a + Math.max(0, (K.C.prodX[p.id] || {}).available || 0), 0);
+  const stockU = K.raw.products.reduce((a, p) => a + stockHere(p.id), 0); // at the place picked at the top
   return {
     buy: waitU ? fmt(waitU) + ' unit' + (waitU === 1 ? '' : 's') + ' to ship' : 'Record purchases',
     ship: ship.length ? ship.length + ' shipment' + (ship.length === 1 ? '' : 's') + ' on the way' : 'Nothing on the way',
