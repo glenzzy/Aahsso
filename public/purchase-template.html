@@ -41,15 +41,18 @@
 <table class="cols">
 <thead><tr><th>Column</th><th>What to type</th></tr></thead>
 <tbody>
-<tr><td>Receipt</td><td>The receipt or invoice number. Rows with the same number are one receipt, even with different suppliers or dates.</td></tr>
-<tr><td>Date</td><td>The day this item was bought.</td></tr>
-<tr><td>Supplier</td><td>Where this item was bought (a shop, a market seller, a website…).</td></tr>
 <tr><td>Description</td><td>The item, as on the receipt.</td></tr>
+<tr><td>Supplier</td><td>Where this item was bought (a shop, a market seller, a website…).</td></tr>
+<tr><td>Date</td><td>The day this item was bought.</td></tr>
+<tr><td>Bought From</td><td>How it was bought: Store, Online, Auction, Black market, Individual or Local (Cameroon). Empty = Store.</td></tr>
+<tr><td>Receipt</td><td>The receipt or invoice number. Rows with the same number are one receipt, even with different suppliers or dates.</td></tr>
 <tr><td>Quantity</td><td>How many.</td></tr>
+<tr><td>Pack Of</td><td>Units in one (e.g. a carton of 24). Empty = 1.</td></tr>
+<tr><td>Weight (kg)</td><td>The weight of one, if you know it.</td></tr>
 <tr><td>Price Each</td><td>The price of one, before tax.</td></tr>
-<tr><td>Tax %</td><td>This item's tax rate (0 = no tax). One tax for the whole receipt? Leave it empty and type the amount once in <b>Receipt Tax</b>.</td></tr>
+<tr><td>Tax %</td><td>This item's tax rate (0 = no tax). Know the tax in money? Type it straight in <b>Line Tax</b>. One tax for the whole receipt? Type it once in <b>Receipt Tax</b>.</td></tr>
 <tr><td>Total · Line Tax · Line Total</td><td>Nothing to type <span class="auto">filled in for you</span></td></tr>
-<tr class="opt"><td>Receipt Tax … Notes</td><td>Optional: Category, Condition, Pack Of, Weight, Barcode, Expiry Date, Notes. Fill only what you have.</td></tr>
+<tr class="opt"><td>Receipt Tax … Notes</td><td>Optional: Category, Condition, Barcode, Expiry Date, Notes. Fill only what you have.</td></tr>
 </tbody>
 </table>
 <p>The file has an example to show the way: receipt INV-204 with two suppliers, and a receipt with one tax for everything. Replace it with your own rows.</p>
@@ -64,15 +67,18 @@
 <table class="cols">
 <thead><tr><th>Colonne</th><th>Quoi taper</th></tr></thead>
 <tbody>
-<tr><td>Reçu</td><td>Le numéro du reçu ou de la facture. Les lignes avec le même numéro forment un seul reçu, même avec des fournisseurs ou des dates différents.</td></tr>
-<tr><td>Date</td><td>Le jour où cet article a été acheté.</td></tr>
-<tr><td>Fournisseur</td><td>Où cet article a été acheté (une boutique, un vendeur du marché, un site…).</td></tr>
 <tr><td>Description</td><td>L'article, comme sur le reçu.</td></tr>
+<tr><td>Fournisseur</td><td>Où cet article a été acheté (une boutique, un vendeur du marché, un site…).</td></tr>
+<tr><td>Date</td><td>Le jour où cet article a été acheté.</td></tr>
+<tr><td>Acheté chez</td><td>Comment il a été acheté : Magasin, En ligne, Vente aux enchères, Marché noir, Particulier ou Local (Cameroun). Vide = Magasin.</td></tr>
+<tr><td>Reçu</td><td>Le numéro du reçu ou de la facture. Les lignes avec le même numéro forment un seul reçu, même avec des fournisseurs ou des dates différents.</td></tr>
 <tr><td>Quantité</td><td>Combien.</td></tr>
+<tr><td>Paquet de</td><td>Les unités dans un (ex. un carton de 24). Vide = 1.</td></tr>
+<tr><td>Poids (kg)</td><td>Le poids d'un seul, si vous le connaissez.</td></tr>
 <tr><td>Prix unitaire</td><td>Le prix d'un seul, hors taxe.</td></tr>
-<tr><td>Taxe %</td><td>Le taux de taxe de cet article (0 = sans taxe). Une seule taxe pour tout le reçu ? Laissez vide et tapez le montant une fois dans <b>Taxe du reçu</b>.</td></tr>
+<tr><td>Taxe %</td><td>Le taux de taxe de cet article (0 = sans taxe). Vous connaissez la taxe en argent ? Tapez-la directement dans <b>Taxe de la ligne</b>. Une seule taxe pour tout le reçu ? Tapez-la une fois dans <b>Taxe du reçu</b>.</td></tr>
 <tr><td>Total · Taxe de la ligne · Total de la ligne</td><td>Rien à taper <span class="auto">calculé pour vous</span></td></tr>
-<tr class="opt"><td>Taxe du reçu … Notes</td><td>Facultatif : Catégorie, État, Paquet de, Poids, Code-barres, Date d'expiration, Notes. Remplissez seulement ce que vous avez.</td></tr>
+<tr class="opt"><td>Taxe du reçu … Notes</td><td>Facultatif : Catégorie, État, Code-barres, Date d'expiration, Notes. Remplissez seulement ce que vous avez.</td></tr>
 </tbody>
 </table>
 <p>Le fichier contient un exemple pour montrer comment faire : le reçu INV-204 avec deux fournisseurs, et un reçu avec une seule taxe pour tout. Remplacez-le par vos propres lignes.</p>

@@ -656,7 +656,8 @@ function parsePurchaseRows(rows) {
     l.check = ck.join('; ');
     if (!KC.SIZE_UNITS[l.sizeUnit]) { const mm = { kgs: 'kg', lbs: 'lb', ounce: 'oz', liter: 'L', litre: 'L', l: 'L', ml: 'mL', gallon: 'gal', floz: 'fl oz' }[String(l.sizeUnit).toLowerCase().replace(/[^a-z]/g, '')]; l.sizeUnit = mm || ''; }
     l.category = String(l.category || '').trim(); l.subcategory = String(l.subcategory || '').trim();
-    if (l.category && !catOpts().includes(l.category) && catOpts().includes(enCol(l.category))) l.category = enCol(l.category); // "Alimentation et snacks" (a French sheet) = "Food & Snacks"
+    if (l.category && !catOpts().includes(l.category) && catOpts().includes(enCol(l.category))) l.category = enCol(l.category);
+    { const k = (x) => String(x || '').toLowerCase().trim(); const t = KC.SOURCE_TYPES.find((x) => k(x) === k(l.sourceType) || k(x) === k(enCol(String(l.sourceType || '').trim()))); l.sourceType = t || (/^(local|cameroun|cameroon)/i.test(String(l.sourceType || '').trim()) ? 'Local (Cameroon)' : ''); } // "online", "En ligne" = Online // "Alimentation et snacks" (a French sheet) = "Food & Snacks"
     if (l.category && !catOpts().includes(l.category)) { const k = catOpts().find((c) => c.toLowerCase() === l.category.toLowerCase()); if (k) l.category = k; } // "wine" = "Wine"
     if (!l.category) { l.category = /tv|speaker|audio|laptop|phone|electr|computer|tablet/i.test(l.name + l.category) ? (catOpts().includes('Electronics') ? 'Electronics' : defCat()) : (catOpts().includes('Other') ? 'Other' : defCat()); l.subcategory = l.subcategory || subOpts(l.category)[0] || ''; } // the sheet's own category is kept (added to the list when saved)
   });
