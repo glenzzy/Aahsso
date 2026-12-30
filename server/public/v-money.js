@@ -305,7 +305,7 @@ function storeSuppliers() {
     .sort((a, b) => supplierOwed(b.id) - supplierOwed(a.id) || (st(b).last || '').localeCompare(st(a).last || '') || a.name.localeCompare(b.name));
   return '<div class="kpis mb">' + kpi('You owe suppliers', F(totalOwedSuppliers()), '', true) + kpi('Suppliers', fmt(K.raw.suppliers.length + extra.length)) + '</div>' +
     '<div class="row wrap mb"><button class="btn pri" data-a="supNew">' + ic('plus') + 'New supplier</button></div>' +
-    '<div class="search mb">' + ic('search') + '<input class="inp" placeholder="Search name, phone, town" value="' + esc(K.ui.supQ || '') + '" data-c="supQ"></div>' +
+    '<div class="search mb">' + ic('search') + '<input class="inp" placeholder="Search name, phone, town" value="' + esc(K.ui.supQ || '') + '" data-i="supQ" type="search" autocomplete="off"></div>' +
     dataTable({
       id: 'supList', rows: list, noun: 'supplier', empty: '<div class="big">🚚</div>No suppliers yet. Add one, or record a purchase — its supplier shows up here.',
       rowAttr: (s) => ' data-a="supOpen" data-id="' + esc(s.id) + '" data-n="' + esc(s.name) + '"',
@@ -317,7 +317,7 @@ function storeSuppliers() {
       ],
     });
 }
-CH.supQ = (el) => { K.ui.supQ = el.value; render(true); };
+I.supQ = liveSearch('supQ');
 /** a supplier seen only on purchases: make its card first */
 async function supEnsure(id, name) {
   if (id) return id; const ex = K.raw.suppliers.find((s) => supKey(s.name) === supKey(name)); if (ex) return ex.id;

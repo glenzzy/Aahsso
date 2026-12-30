@@ -38,7 +38,7 @@ VIEWS.activity = {
       (allLocs().length > 1 ? '<select class="inp" style="width:auto" data-c="actLoc"><option value="">All branches</option>' + allLocs().map((l) => '<option value="' + l.id + '"' + (where === l.id ? ' selected' : '') + '>' + esc(l.name) + '</option>').join('') + '</select>' : '') +
       '<select class="inp" style="width:auto" data-c="actType"><option value="">Everything</option>' + types.map((t) => '<option' + (type === t ? ' selected' : '') + '>' + esc(t) + '</option>').join('') + '</select>' +
       (can('export') ? '<button class="btn" data-a="actXlsx">' + ic('dl') + 'Excel</button>' : '') + '</div>' +
-      '<div class="search mb">' + ic('search') + '<input class="inp" placeholder="Search: receipt no., item, customer, reason…" value="' + esc(K.ui.actQ || '') + '" data-c="actQ"></div>' +
+      '<div class="search mb">' + ic('search') + '<input class="inp" placeholder="Search: receipt no., item, customer, reason…" value="' + esc(K.ui.actQ || '') + '" data-i="actQ" type="search" autocomplete="off"></div>' +
       (!all ? LOADER : !list.length ? '<div class="card empty"><div class="big">🗒️</div>Nothing recorded for this period.</div>' :
         actTable(list));
   },
@@ -51,7 +51,8 @@ function actRow(e, idx) {
     '<div class="row wrap gap4" style="margin-top:5px">' + (allLocs().length > 1 || (e.loc && e.loc !== 'main') ? '<span class="badge">' + ic('home', 'sm') + esc(locName(e.loc)) + '</span>' : '') + (e.reason ? '<span class="badge warn">Why: ' + esc(e.reason) + '</span>' : '') + (e.offline ? '<span class="badge info">made offline</span>' : '') + '<span class="badge">' + esc(e.type) + '</span></div></div></div>';
 }
 A.actR = (el) => { K.ui.actR = el.dataset.v; render(true); };
-['actFrom', 'actTo', 'actWho', 'actLoc', 'actType', 'actQ'].forEach((k) => (CH[k] = (el) => { K.ui[k] = el.value; render(true); }));
+I.actQ = liveSearch('actQ');
+['actFrom', 'actTo', 'actWho', 'actLoc', 'actType'].forEach((k) => (CH[k] = (el) => { K.ui[k] = el.value; render(true); }));
 A.actFor = (el) => { K.ui.actQ = el.dataset.q; K.ui.actR = '30d'; K.ui.actWho = ''; K.ui.actLoc = ''; K.ui.actType = ''; while (K.sheets.length) closeSheet(); go('activity'); };
 A.actOpen = (el) => {
   const e = K._actRows[+el.dataset.i]; if (!e) return;

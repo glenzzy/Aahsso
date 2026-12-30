@@ -836,7 +836,7 @@ function pmMove(ids, one, psh) {
   };
 }
 A.buyF = (el) => { K.ui.buyF = el.dataset.v; render(true); };
-CH.buyQ = (el) => { K.ui.buyQ = el.value; render(true); };
+I.buyQ = liveSearch('buyQ');
 
 function findOrCreateProduct(name, cat, sub, cond, barcode, code) {
   const byId_ = KC.byCode(K.raw.products, code); if (byId_) return { p: byId_, isNew: false }; // a Product ID on the line: that item

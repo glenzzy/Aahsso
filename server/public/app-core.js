@@ -772,6 +772,14 @@ function render(force) {
   if (v.after) inPlace(() => v.after());
   $('#fab').classList.toggle('hide', !['home', 'sales', 'customers'].includes(K.route));
 }
+/** A page search box that filters letter by letter: <input data-i="key"> keeps K.ui[key]; after a short pause the page
+ *  is redrawn and the cursor goes back where it was, so typing carries on. */
+let _lsT; function liveSearch(k) {
+  return (el) => { K.ui[k] = el.value; clearTimeout(_lsT); _lsT = setTimeout(() => {
+    const at = el.selectionStart; render(true);
+    const i = document.querySelector('#view [data-i="' + k + '"]'); if (i) { i.focus(); try { i.setSelectionRange(at, at); } catch (e) { } }
+  }, 200); };
+}
 let _rt; function scheduleRender() { clearTimeout(_rt); _rt = setTimeout(() => render(), 60); }
 function flush() { if (K.pending) render(); }
 // a change made in a window (a line moved, edited, deleted…): the windows redraw, and the page under them too
