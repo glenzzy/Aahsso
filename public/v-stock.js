@@ -67,8 +67,8 @@ function stockRows(list) {
     expand: { key: (p) => 'p' + p.id, html: (p) => productExpand(p) },
     cols: [
       { k: 'photo', label: 'Photo', core: true, cls: 'thumbc', v: () => '', html: (p) => photoBtn(p, 36, 9) },
-      { k: 'code', label: 'Product ID', core: true, cls: 'mut nowrap', v: (p) => p.code || '' },
-      { k: 'name', label: 'Item', core: true, v: (p) => p.name, html: (p) => '<b>' + esc(p.name) + '</b>' + (KC.kitchenOnly(p) ? ' <span class="badge kit-b" title="Kitchen ingredient: used in dishes, not sold">Kitchen</span>' : '') },
+      { k: 'code', label: 'Product ID', core: true, v: (p) => p.code || '', html: (p) => p.code ? '<span class="pid-t">' + esc(p.code) + '</span>' : dtNil },
+      { k: 'name', label: 'Item', core: true, wrap: true, cls: 'si-item', v: (p) => p.name, html: (p) => '<b>' + esc(p.name) + '</b>' + (KC.kitchenOnly(p) ? ' <span class="badge kit-b" title="Kitchen ingredient: used in dishes, not sold">Kitchen</span>' : '') },
       K.raw.products.some((p) => p.brand) ? { k: 'brand', label: 'Brand', v: (p) => p.brand || '', cls: 'mut' } : null,
       K.raw.products.some((p) => p.model) ? { k: 'model', label: 'Model', v: (p) => p.model || '', cls: 'mut' } : null,
       { k: 'cat', label: 'Category', core: true, st: false, v: (p) => p.category || '' },
@@ -336,7 +336,7 @@ A.pricing = (el) => {
       '<div class="row wrap mb"><select class="inp" style="width:auto" id="fCat"><option value="">All categories</option>' + catOpts().map((c) => '<option' + (sh._f.cat === c ? ' selected' : '') + '>' + esc(c) + '</option>').join('') + '</select><select class="inp" style="width:auto" id="fShip"><option value="">All shipments</option>' + ships.map((s) => '<option value="' + s.id + '"' + (sh._f.ship === s.id ? ' selected' : '') + '>' + esc(s.name || s.containerNo) + '</option>').join('') + '</select><input class="inp grow" style="min-width:140px" id="fQ" placeholder="Search" value="' + esc(sh._f.q) + '"></div>' +
       '<div class="card pad mb row wrap"><span class="b">Apply to all ' + rows.length + ' shown:</span><input class="inp" style="width:90px" id="bulkMk" inputmode="decimal" placeholder="100"><span>% markup</span><input class="inp" style="width:90px" id="bulkMn" inputmode="decimal" placeholder="' + S().minMarkup + '"><span>% min</span><button class="btn acc" id="bulkGo">Apply</button></div>' +
       '<div class="tw card"><table class="t"><thead><tr><th>Item</th><th class="r">Stock</th><th class="r">Cost</th><th class="r">Markup %</th><th class="r">Selling price</th><th class="r">Lowest allowed</th><th class="r">Wholesale</th><th class="r">Profit</th></tr></thead><tbody>' +
-      rows.map((p) => { const x = K.C.prodX[p.id], pv = preview(p), c = Object.assign({}, p, sh._chg[p.id] || {}); return '<tr><td style="min-width:150px">' + esc(p.name) + '</td><td class="r">' + x.available + (x.transit + x.us ? '<span class="faint">+' + (x.transit + x.us) + '</span>' : '') + '</td><td class="r money">' + fmt(x.avgCost) + '</td>' +
+      rows.map((p) => { const x = K.C.prodX[p.id], pv = preview(p), c = Object.assign({}, p, sh._chg[p.id] || {}); return '<tr><td class="si-item">' + esc(p.name) + '</td><td class="r">' + x.available + (x.transit + x.us ? '<span class="faint">+' + (x.transit + x.us) + '</span>' : '') + '</td><td class="r money">' + fmt(x.avgCost) + '</td>' +
         '<td class="r"><input class="inp price-in" style="width:76px" inputmode="decimal" data-pr="markup" data-id="' + p.id + '" value="' + (c.markup ?? '') + '" placeholder="' + S().defaultMarkup + '"></td><td class="r"><input class="inp price-in" inputmode="numeric" data-pr="priceMax" data-id="' + p.id + '" value="' + (num(c.priceMax) || '') + '" placeholder="' + fmt(pv.mx) + '"></td><td class="r"><input class="inp price-in" inputmode="numeric" data-pr="priceMin" data-id="' + p.id + '" value="' + (num(c.priceMin) || '') + '" placeholder="' + fmt(pv.mi) + '"></td><td class="r"><input class="inp price-in" inputmode="numeric" data-pr="priceWholesale" data-id="' + p.id + '" value="' + (num(c.priceWholesale) || '') + '" placeholder="' + fmt(x.priceWholesale) + '"></td><td class="r b" style="color:' + (pv.prof < 0 ? 'var(--bad)' : 'var(--ok)') + '">' + pct(pv.prof) + '</td></tr>'; }).join('') + '</tbody></table></div>');
     $('#fCat', sh).onchange = (e) => { sh._f.cat = e.target.value; draw(); };
     $('#fShip', sh).onchange = (e) => { sh._f.ship = e.target.value; draw(); };
@@ -465,7 +465,7 @@ function buyLineCols(oneCur, extra) {
   const curTotal = (f) => (rs) => oneCur ? money(dtSum(rs, f), oneCur) : '';
   return [
     { k: 'photo', label: 'Photo', core: true, cls: 'thumbc', v: () => '', html: (r) => photoBtn(r.p, 34, 8) },
-    { k: 'item', label: 'Item', core: true, wrap: true, v: (r) => r.p.name, html: (r) => '<b>' + esc(r.p.name) + '</b>' + ([r.p.category, r.l.condition && r.l.condition !== 'New' ? r.l.condition : ''].filter(Boolean).length ? '<span class="dt-sub">' + esc([r.p.category, r.l.condition && r.l.condition !== 'New' ? r.l.condition : ''].filter(Boolean).join(' · ')) + '</span>' : '') },
+    { k: 'item', label: 'Item', core: true, wrap: true, cls: 'si-item', v: (r) => r.p.name, html: (r) => '<b>' + esc(r.p.name) + '</b>' + ([r.p.category, r.l.condition && r.l.condition !== 'New' ? r.l.condition : ''].filter(Boolean).length ? '<span class="dt-sub">' + esc([r.p.category, r.l.condition && r.l.condition !== 'New' ? r.l.condition : ''].filter(Boolean).join(' · ')) + '</span>' : '') },
     { k: 'sup', label: st ? 'Supplier' : 'Seller', core: true, v: (r) => r.l.vendor || '', cls: 'mut' },
     { k: 'date', label: 'Date', core: true, v: (r) => r.l.purchaseDate || '', html: (r) => dtDate(r.l.purchaseDate) },
     { k: 'po', label: 'Receipt no.', v: (r) => r.l.poNumber || '', cls: 'mut' },
@@ -480,7 +480,7 @@ function buyLineCols(oneCur, extra) {
   ].concat(extra || []).concat([
     st ? null : { k: 'where', label: 'Where', core: true, v: (r) => whereTxt([r.l]), html: (r) => whereHtml([r.l]) + (r.l.shipmentId && r.x.stage === 'transit' ? '<span class="dt-sub">' + esc(shipName(r.l.shipmentId)) + '</span>' : ''), g: (rs) => whereOf(lotsOfRows(rs)).length > 1 ? whereHtml(lotsOfRows(rs)) : '' },
     st ? null : { k: 'ship', label: 'Shipment', v: (r) => r.l.shipmentId ? shipName(r.l.shipmentId) : '', cls: 'mut' },
-    st ? null : { k: 'batch', label: 'Batch', core: K.raw.lots.some((l) => l.shipmentId), v: (r) => lotBatch(r.l), cls: 'mut nowrap' },
+    st ? null : { k: 'batch', label: 'Batch', v: (r) => lotBatch(r.l), cls: 'mut nowrap' },
     // like the workbook's Purchases Loading: what each unit costs landed, the selling price, and the margin to expect
     st || !seeCost() ? null : { k: 'landed', label: 'Landed / unit', money: true, v: (r) => Math.round(num(r.x.landedUnit)) || '' },
     st || !seeCost() ? null : { k: 'price', label: 'Selling price', money: true, v: (r) => Math.round(num((K.C.prodX[r.l.productId] || {}).priceMax)) || '' },
@@ -522,7 +522,7 @@ function itemsTable(groups) {
     rowAttr: (r) => ' data-a="itemHistory" data-id="' + esc(r.pid) + '"',
     cols: [
       { k: 'photo', label: 'Photo', core: true, cls: 'thumbc', v: () => '', html: (r) => photoBtn(byId('products', r.pid), 36, 9) },
-      { k: 'name', label: 'Item', core: true, wrap: true, v: (r) => r.name, html: (r) => '<b>' + esc(r.name) + '</b>' },
+      { k: 'name', label: 'Item', core: true, wrap: true, cls: 'si-item', v: (r) => r.name, html: (r) => '<b>' + esc(r.name) + '</b>' },
       { k: 'cat', label: 'Category', core: true, v: (r) => r.cat, cls: 'mut' },
       { k: 'units', label: 'Units', core: true, num: true, v: (r) => r.units, total: (rs) => fmt(dtSum(rs, (r) => r.units)) },
       { k: 'avg', label: 'Avg price each', core: true, money: true, v: (r) => r.avg, html: (r) => money(r.avg, r.cur) },
@@ -1041,8 +1041,8 @@ function openShip(id, tab) {
         '<div class="tiny muted mb">' + tr('Tap a box to add or change it. Each cost is for the whole container: it is spread over its items by purchase value, so expensive items carry more of the freight and customs.') + '</div>' + tbl('US') + tbl('CM');
     } else {
       body += '<div class="alert info mb">' + tr('Count the whole container once: enter only what was missing or damaged. Then tap Received · put in stock — all its items can be sold.') + '</div>' +
-        '<div class="card tw"><table class="t"><thead><tr><th>' + tr('Batch') + '</th><th>Item</th><th class="r">Shipped</th><th class="r">Missing</th><th class="r">Damaged</th></tr></thead><tbody>' +
-        lots.map((l) => { const p = byId('products', l.productId) || {}; return '<tr><td class="nowrap">' + batchTag(l) + '</td><td>' + esc(p.name) + '</td><td class="r">' + l.qty + '</td><td class="r"><input class="inp" style="width:70px;min-height:36px" inputmode="numeric" data-rv="recvMissing" data-id="' + l.id + '" value="' + (l.recvMissing || '') + '" placeholder="0"></td><td class="r"><input class="inp" style="width:70px;min-height:36px" inputmode="numeric" data-rv="recvDamaged" data-id="' + l.id + '" value="' + (l.recvDamaged || '') + '" placeholder="0"></td></tr>'; }).join('') + '</tbody></table></div>' +
+        '<div class="card tw"><table class="t"><thead><tr><th>' + tr('Product ID') + '</th><th>Item</th><th class="r">Shipped</th><th class="r">Missing</th><th class="r">Damaged</th></tr></thead><tbody>' +
+        lots.map((l) => { const p = byId('products', l.productId) || {}; return '<tr><td class="nowrap">' + (p.code ? '<span class="pid-t" title="' + esc(tr('Batch') + ' ' + lotBatch(l)) + '">' + esc(p.code) + '</span>' : '—') + '</td><td class="si-item"><div class="ph-row">' + photoBtn(p, 32, 9) + '<div>' + esc(p.name) + '</div></div></td><td class="r">' + l.qty + '</td><td class="r"><input class="inp sq-in" inputmode="numeric" data-rv="recvMissing" data-id="' + l.id + '" value="' + (l.recvMissing || '') + '" placeholder="0"></td><td class="r"><input class="inp sq-in" inputmode="numeric" data-rv="recvDamaged" data-id="' + l.id + '" value="' + (l.recvDamaged || '') + '" placeholder="0"></td></tr>'; }).join('') + '</tbody></table></div>' +
         (allLocs().length > 1 ? '<div class="mt">' + field('Unload into', sel('recvLoc', allLocs().map((L) => [L.id, L.name]), s.locationId || K.loc, 'id="recvLoc"')) + '</div>' : '') +
         '<div class="row wrap mt"><button class="btn" data-a="shSaveRecv" data-id="' + id + '">Save counts</button>' + (KC.stepOf(s.status) < 3 ? '<button class="btn pri" data-a="shReceive" data-id="' + id + '">' + ic('check') + tr('Received · put in stock') + '</button>' : '<span class="badge ok">' + tr('Received') + ' ' + fmtDate(s.receivedAt) + '</span>') + '</div>';
     }
@@ -1799,7 +1799,7 @@ function prodListTable(list, empty) {
     rowAttr: (p) => ' data-a="plEdit" data-id="' + p.id + '"', rowClass: (p) => p.archived ? 'cx' : '',
     cols: [
       { k: 'code', label: 'Product ID', core: true, v: (p) => p.code || '', html: (p) => p.code ? '<span class="pid-t">' + esc(p.code) + '</span>' : '—' },
-      { k: 'name', label: 'Product name', core: true, wrap: true, v: (p) => p.name, html: (p) => '<b>' + esc(p.name) + '</b>' },
+      { k: 'name', label: 'Product name', core: true, wrap: true, cls: 'si-item', v: (p) => p.name, html: (p) => '<b>' + esc(p.name) + '</b>' },
       { k: 'cat', label: 'Category', core: true, v: (p) => p.category || '' },
       { k: 'unit', label: 'Unit', core: true, v: (p) => p.unit || 'piece' },
       cost ? { k: 'cu', label: 'Cost price USD', core: true, num: true, v: (p) => usd(p) || prodLastUsd(p) || '', html: (p) => usd(p) ? money(usd(p), 'USD') : prodLastUsd(p) ? '<span class="pl-last" title="' + esc(tr('Last price paid (no cost price typed)')) + '">' + money(prodLastUsd(p), 'USD') + '</span>' : '—' } : null,

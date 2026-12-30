@@ -4144,4 +4144,5 @@ button.cost-tile:hover{border-color:var(--brand)}
 .src-er .src-col{width:40px;height:36px;padding:2px;border:1px solid var(--line);border-radius:8px;background:var(--card);cursor:pointer}
 .src-er .src-eu{min-width:60px}
 .src-er.off>*:not(.btn){opacity:.5}
-td.si-item{min-width:240px}
+/* tables: the item's name gets the room (it wraps; the numbers stay narrow) */
+@media (min-width:641px){td.si-item,td.mv-item{min-width:240px}}

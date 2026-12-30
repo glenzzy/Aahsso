@@ -1231,8 +1231,8 @@ function recvCard(s) {
     '<div class="pad">' + shipSteps(i) +
     '<div class="recv-facts">' + facts.map(([k, v]) => '<div><span>' + esc(k) + '</span><b>' + esc(v) + '</b></div>').join('') + '</div>' +
     (i < 3 && seeCost() ? '<div class="ph-sub mt">' + tr('Customs & clearing for the whole container') + '</div>' + costTiles(s, 'CM') : '') +
-    (lots.length ? '<details class="fold mt"><summary>' + tr('What is in it') + ' (' + fmt(lots.length) + ')</summary><div class="fold-body tw"><table class="t"><thead><tr><th>' + tr('Batch') + '</th><th>' + tr('Item') + '</th><th>' + tr('Category') + '</th><th class="r">' + tr('Units') + '</th></tr></thead><tbody>' +
-      lots.slice().sort((a, b) => (P(a).code || '').localeCompare(P(b).code || '')).map((l) => '<tr><td class="nowrap">' + (batchTag(l) || '—') + '</td><td>' + esc(P(l).name || '?') + '</td><td class="mut">' + esc(P(l).category || '') + '</td><td class="r">' + fmt(l.qty) + '</td></tr>').join('') + '</tbody></table></div></details>' : '') +
+    (lots.length ? '<details class="fold mt"><summary>' + tr('What is in it') + ' (' + fmt(lots.length) + ')</summary><div class="fold-body tw"><table class="t"><thead><tr><th>' + tr('Product ID') + '</th><th>' + tr('Item') + '</th><th>' + tr('Category') + '</th><th class="r">' + tr('Units') + '</th></tr></thead><tbody>' +
+      lots.slice().sort((a, b) => (P(a).code || '').localeCompare(P(b).code || '')).map((l) => '<tr><td class="nowrap">' + (P(l).code ? '<span class="pid-t" title="' + esc(tr('Batch') + ' ' + lotBatch(l)) + '">' + esc(P(l).code) + '</span>' : '—') + '</td><td>' + esc(P(l).name || '?') + '</td><td class="mut">' + esc(P(l).category || '') + '</td><td class="r">' + fmt(l.qty) + '</td></tr>').join('') + '</tbody></table></div></details>' : '') +
     (goods.length ? '<div class="hint mt">' + goods.length + ' ' + tr(goods.length === 1 ? 'customer parcel' : 'customer parcels') + (owe ? ' · <b>' + owe + ' ' + tr('not fully paid') + '</b>' : ' · ' + tr('all paid')) + ' — <a href="#" data-a="shTabOpen" data-id="' + s.id + '" data-v="cargo">' + tr('see') + '</a></div>' : '') +
     '<div class="row wrap gap6 mt">' + (can('containers') ? shipNextBtn(s) : '') + '</div></div></section>';
 }
@@ -1284,10 +1284,12 @@ function incomingTable(lots) {
   return dataTable({ id: 'rcvItems', rows, noun: 'line', limit: 1000, empty: tr('No item matches your search.'),
     rowAttr: (l) => ' data-a="shTabOpen" data-id="' + l.shipmentId + '" data-v="items"',
     cols: [
-      { k: 'batch', label: 'Batch', core: true, v: (l) => lotBatch(l), html: (l) => batchTag(l) || dtNil },
-      { k: 'name', label: 'Item', core: true, v: (l) => P(l).name || '?' },
-      { k: 'cat', label: 'Category', core: true, v: (l) => P(l).category || '', cls: 'mut' },
-      { k: 'ship', label: 'Container', core: true, v: (l) => shipName(l.shipmentId), cls: 'mut' },
+      { k: 'code', label: 'Product ID', core: true, v: (l) => P(l).code || '', html: (l) => P(l).code ? '<span class="pid-t">' + esc(P(l).code) + '</span>' : dtNil },
+      { k: 'name', label: 'Item', core: true, wrap: true, cls: 'si-item', v: (l) => P(l).name || '?', html: (l) => '<div class="ph-row">' + photoBtn(P(l), 32, 9) + '<div>' + esc(P(l).name || '?') + '</div></div>' },
+      { k: 'batch', label: 'Batch', v: (l) => lotBatch(l), html: (l) => batchTag(l) || dtNil },
+      { k: 'cat', label: 'Category', v: (l) => P(l).category || '', cls: 'mut' },
+      { k: 'ship', label: 'Container ID', core: true, v: (l) => Sh(l).code || '', html: (l) => Sh(l).code ? '<span class="pid-t" title="' + esc(Sh(l).name || '') + '">' + esc(Sh(l).code) + '</span>' : esc(Sh(l).name || '—') },
+      { k: 'sname', label: 'Container', v: (l) => Sh(l).name || Sh(l).containerNo || '', cls: 'mut' },
       { k: 'step', label: 'Step', core: true, v: (l) => KC.stepOf(Sh(l).status), html: (l) => '<span class="badge info">' + esc(tr(KC.SHIP_STEPS[KC.stepOf(Sh(l).status)][1])) + '</span>' },
       { k: 'when', label: 'Arrived / ETA', core: true, v: (l) => Sh(l).arrivedAt || Sh(l).eta || '', html: (l) => dtDate(Sh(l).arrivedAt || Sh(l).eta) },
       { k: 'vendor', label: 'Supplier', v: (l) => l.vendor || P(l).supplier || '', cls: 'mut' },
