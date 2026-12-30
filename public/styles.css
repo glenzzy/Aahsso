@@ -4109,3 +4109,7 @@ button.cost-tile:hover{border-color:var(--brand)}
 .sp-to{margin-bottom:8px}
 .sp-to .inp{max-width:420px}
 .sheet.wide .sp-list,.sp-box.bare .sp-list{max-height:min(52vh,460px)}
+.recv-facts{display:flex;flex-wrap:wrap;gap:6px 22px;margin-top:12px}
+.recv-facts div{display:flex;flex-direction:column;min-width:90px}
+.recv-facts span{font-size:10px;text-transform:uppercase;letter-spacing:.04em;color:var(--ink3)}
+.recv-facts b{font-weight:500;font-size:13px}

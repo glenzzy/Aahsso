@@ -1211,28 +1211,80 @@ A.wtPick = (el) => A.shAddItems({ dataset: { lot: el.dataset.id } });
  * it in stock — one button. Received containers stay below for prices and labels. */
 function recvCard(s) {
   const x = K.C.shipX[s.id]; const i = KC.stepOf(s.status); const lots = K.raw.lots.filter((l) => l.shipmentId === s.id);
-  const missing = lots.reduce((a, l) => a + num(l.recvMissing) + num(l.recvDamaged), 0);
   const goods = (K.raw.cargo || []).filter((g) => g.shipmentId === s.id && !g.cancelled); const owe = goods.filter((g) => KC.cargoTotals(g, S()).status === 'open').length;
-  return '<section class="card recv-card"><div class="recv-h" data-a="openShipD" data-id="' + s.id + '" role="button" tabindex="0"><div class="grow"><b>' + esc(shipName(s.id)) + '</b><div class="hint">' + esc([s.containerNo, fmt(x ? x.units : 0) + ' units', s.arrivedAt ? tr('arrived') + ' ' + fmtDate(s.arrivedAt) : '', s.agent ? 'agent ' + s.agent : ''].filter(Boolean).join(' · ')) + '</div></div><span class="badge ' + (i === 3 ? 'ok' : 'info') + '">' + esc(tr(KC.SHIP_STEPS[i][1])) + '</span>' + ic('chev', 'sm') + '</div>' +
+  const P = (l) => byId('products', l.productId) || {};
+  const facts = [[tr('Container no.'), s.containerNo], [s.arrivedAt ? tr('Arrived') : 'ETA', s.arrivedAt ? fmtDate(s.arrivedAt) : s.eta ? fmtDate(s.eta) : ''], [tr('Items'), fmt(lots.length) + ' · ' + fmt(x ? x.units : 0) + ' ' + tr('units')], [tr('Clearing agent'), s.agent], seeCost() ? [tr('Customs & clearing'), x && x.cmX ? F(x.cmX) : tr('not added yet')] : null].filter((f) => f && f[1]);
+  return '<section class="card recv-card"><div class="recv-h" data-a="openShipD" data-id="' + s.id + '" role="button" tabindex="0"><div class="grow"><b>' + esc(shipName(s.id)) + '</b></div><span class="badge ' + (i === 3 ? 'ok' : 'info') + '">' + esc(tr(KC.SHIP_STEPS[i][1])) + '</span>' + ic('chev', 'sm') + '</div>' +
     (lots.length ? '' : '<div class="alert bad recv-empty">' + ic('alert', 'sm') + '<div><b>This shipment is empty.</b> Put the items you bought in it' + (waitingLots().length ? ' — ' + waitingLots().length + ' line' + (waitingLots().length === 1 ? ' is' : 's are') + ' waiting to ship.' : '.') + '</div>' + (waitingLots().length ? '<button class="btn sm pri" data-a="shAddItems" data-id="' + s.id + '">Add items</button>' : '') + '</div>') +
     '<div class="pad">' + shipSteps(i) +
+    '<div class="recv-facts">' + facts.map(([k, v]) => '<div><span>' + esc(k) + '</span><b>' + esc(v) + '</b></div>').join('') + '</div>' +
     (i < 3 && seeCost() ? '<div class="ph-sub mt">' + tr('Customs & clearing for the whole container') + '</div>' + costTiles(s, 'CM') : '') +
+    (lots.length ? '<details class="fold mt"><summary>' + tr('What is in it') + ' (' + fmt(lots.length) + ')</summary><div class="fold-body tw"><table class="t"><thead><tr><th>' + tr('Batch') + '</th><th>' + tr('Item') + '</th><th>' + tr('Category') + '</th><th class="r">' + tr('Units') + '</th></tr></thead><tbody>' +
+      lots.slice().sort((a, b) => (P(a).code || '').localeCompare(P(b).code || '')).map((l) => '<tr><td class="nowrap">' + (batchTag(l) || '—') + '</td><td>' + esc(P(l).name || '?') + '</td><td class="mut">' + esc(P(l).category || '') + '</td><td class="r">' + fmt(l.qty) + '</td></tr>').join('') + '</tbody></table></div></details>' : '') +
     (goods.length ? '<div class="hint mt">' + goods.length + ' ' + tr(goods.length === 1 ? 'customer parcel' : 'customer parcels') + (owe ? ' · <b>' + owe + ' ' + tr('not fully paid') + '</b>' : ' · ' + tr('all paid')) + ' — <a href="#" data-a="shTabOpen" data-id="' + s.id + '" data-v="cargo">' + tr('see') + '</a></div>' : '') +
-    '<div class="row wrap gap6 mt">' + (i < 3 ? (can('containers') ? shipNextBtn(s) : '') : '<button class="btn sm" data-a="rcvCount" data-id="' + s.id + '">' + tr('See counts') + (missing ? ' · ' + fmt(missing) + ' ' + tr('missing or damaged') : '') + '</button><button class="btn sm" data-a="pricing" data-ship="' + s.id + '">' + ic('tag', 'sm') + 'Check prices</button><button class="btn sm" data-a="rcvLabels" data-id="' + s.id + '">' + ic('barcode', 'sm') + 'Labels</button>') + '</div></div></section>';
+    '<div class="row wrap gap6 mt">' + (can('containers') ? shipNextBtn(s) : '') + '</div></div></section>';
 }
 VIEWS.receive = {
   render() {
-    const rec = shipsIn('receive').sort((a, b) => (a.arrivedAt || '').localeCompare(b.arrivedAt || ''));
-    const coming = K.raw.shipments.filter((s) => KC.stepOf(s.status) === 1 && shipAtPlace(s));
-    const done = K.raw.shipments.filter((s) => KC.stepOf(s.status) === 3 && shipAtPlace(s)).sort((a, b) => (b.receivedAt || '').localeCompare(a.receivedAt || '')).slice(0, 6);
-    return '' +
-      (rec.length ? '<div class="recv-list">' + rec.map(recvCard).join('') + '</div>'
-        : '<div class="card pad2 center"><div class="big">' + ic('check') + '</div><h2>Nothing to receive</h2><p class="hint">' + tr('A container appears here when it arrives in Cameroon. Pay its customs and clearing, then count it and put it in stock — all its items at once.') + '</p></div>') +
-      (coming.length ? '<h2 class="sec-t mt2">Coming next</h2><section class="card"><div class="mini-list">' + coming.map((s) => '<div class="mini"><div class="grow"><div class="mini-t">' + esc(shipName(s.id)) + '</div><div class="mini-d">' + fmt((K.C.shipX[s.id] || {}).units || 0) + ' units' + (s.eta ? ' · ETA ' + fmtDate(s.eta) : '') + '</div></div>' + (can('containers') ? shipNextBtn(s, 'sm') : '') + '</div>').join('') + '</div></section>' : '') +
-      (done.length ? '<details class="fold mt2"><summary>' + tr('Received recently') + ' (' + done.length + ')</summary><div class="fold-body recv-list">' + done.map(recvCard).join('') + '</div></details>' : '') +
+    const mine = K.raw.shipments.filter((s) => KC.stepOf(s.status) >= 1 && shipAtPlace(s));
+    const at = (i) => mine.filter((s) => KC.stepOf(s.status) === i); const U = (list) => list.reduce((a, s) => a + ((K.C.shipX[s.id] || {}).units || 0), 0);
+    const ct = (n) => fmt(n) + ' <span class="hint">' + (n === 1 ? tr('container') : tr('containers')) + '</span>';
+    const arrived = at(2).sort((a, b) => (a.arrivedAt || '').localeCompare(b.arrivedAt || ''));
+    const missU = at(3).reduce((a, s) => a + K.raw.lots.filter((l) => l.shipmentId === s.id).reduce((b, l) => b + num(l.recvMissing) + num(l.recvDamaged), 0), 0);
+    const f = K.ui.rcvF || (arrived.length ? 's2' : at(1).length ? 's1' : 'all');
+    const chip = (k, l, n) => '<button type="button" class="chip' + (f === k ? ' on' : '') + '" data-a="rcvF" data-v="' + k + '">' + esc(l) + ' <span class="chip-n">' + fmt(n) + '</span></button>';
+    const incoming = K.raw.lots.filter((l) => { const s = l.shipmentId && byId('shipments', l.shipmentId); return s && shipAtPlace(s) && [1, 2].includes(KC.stepOf(s.status)); });
+    return '<div class="kpis mb2">' +
+        kpi(tr('On the way'), ct(at(1).length), fmt(U(at(1))) + ' ' + tr('units')) +
+        kpi(tr('Arrived · clearing'), ct(arrived.length), arrived.length ? fmt(U(arrived)) + ' ' + tr('units to count') : tr('nothing to count')) +
+        kpi(tr('Received · in stock'), ct(at(3).length), fmt(U(at(3))) + ' ' + tr('units')) +
+        kpi(tr('Missing or damaged'), fmt(missU) + ' <span class="hint">' + tr('units') + '</span>', tr('in received containers')) + '</div>' +
+      // 1 · what to do now
+      (arrived.length ? '<h2 class="sec-t">' + tr('To receive now') + '</h2><div class="recv-list mb2">' + arrived.map(recvCard).join('') + '</div>'
+        : '<div class="card pad2 center mb2"><div class="big">' + ic('check') + '</div><h2>Nothing to receive</h2><p class="hint">' + tr('A container appears here when it arrives in Cameroon. Pay its customs and clearing, then count it and put it in stock — all its items at once.') + '</p></div>') +
+      // 2 · every container on its way, arrived or received
+      '<section class="card mb2"><div class="home-card-h"><h2>' + tr('Containers') + '</h2><span class="hint">' + fmt(mine.length) + '</span></div>' +
+        '<div class="pad row wrap ship-tools"><div class="chips">' + chip('s1', tr('On the way'), at(1).length) + chip('s2', tr('Arrived · clearing'), arrived.length) + chip('s3', tr('Received · in stock'), at(3).length) + chip('all', tr('All'), mine.length) + '</div>' +
+        '<div class="search grow">' + ic('search') + '<input class="inp" type="search" placeholder="' + esc(tr('Search container ID, name, container no., item…')) + '" value="' + esc(K.ui.rcvQ || '') + '" data-i="rcvQ"></div></div>' +
+        rcvListTable(mine, f) + '</section>' +
+      // 3 · item by item: where is it?
+      (incoming.length ? '<section class="card"><div class="home-card-h"><h2>' + tr('Items on the way and arrived') + '</h2><span class="hint">' + fmt(incoming.reduce((a, l) => a + num(l.qty), 0)) + ' ' + tr('units') + ' · ' + fmt(incoming.length) + ' ' + tr('lines') + '</span></div>' +
+        '<div class="pad row wrap ship-tools"><div class="search grow">' + ic('search') + '<input class="inp" type="search" placeholder="' + esc(tr('Search batch, Product ID, item, container…')) + '" value="' + esc(K.ui.rcvIQ || '') + '" data-i="rcvIQ"></div></div>' +
+        '<div class="wt-scroll">' + incomingTable(incoming) + '</div><div class="hint pad">' + tr('Tap a line to open its container.') + '</div></section>' : '') +
       '<p class="hint mt2">Bought in Cameroon? Record it in <a href="#buy">Buy</a> with “In Cameroon — straight to stock”; it skips shipping and receiving.</p>';
   },
 };
+const rcvFind = (s) => [s.code, s.name, s.containerNo, s.bookingNo, s.carrier, s.agent].concat(K.raw.lots.filter((l) => l.shipmentId === s.id).flatMap((l) => { const p = byId('products', l.productId) || {}; return [p.code, p.name, lotBatch(l)]; })).filter(Boolean).join(' ').toLowerCase();
+function rcvListTable(mine, f) {
+  const words = (K.ui.rcvQ || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const when = (s) => s.receivedAt || s.arrivedAt || s.eta || '';
+  const rows = mine.filter((s) => f === 'all' || f === 's' + KC.stepOf(s.status)).filter((s) => { if (!words.length) return true; const t = rcvFind(s); return words.every((w) => t.includes(w)); })
+    .sort((a, b) => KC.stepOf(a.status) === 3 && KC.stepOf(b.status) === 3 ? when(b).localeCompare(when(a)) : KC.stepOf(b.status) - KC.stepOf(a.status) || when(a).localeCompare(when(b)));
+  // in "All": arrived first, then on the way, then received (newest first)
+  if (f === 'all') rows.sort((a, b) => ({ 2: 0, 1: 1, 3: 2 }[KC.stepOf(a.status)] - { 2: 0, 1: 1, 3: 2 }[KC.stepOf(b.status)]));
+  return shipTable(rows, 'rcvAll', '<div class="big">🔎</div>' + tr('No container matches.') + (words.length || f !== 'all' ? ' <a href="#" data-a="rcvF" data-v="all">' + tr('Show all') + '</a>' : ''), 'recv');
+}
+/** every line in a container on its way or arrived: its batch, where it is, when it comes */
+function incomingTable(lots) {
+  const words = (K.ui.rcvIQ || '').trim().toLowerCase().split(/\s+/).filter(Boolean); const P = (l) => byId('products', l.productId) || {}; const Sh = (l) => byId('shipments', l.shipmentId) || {};
+  const rows = lots.filter((l) => { if (!words.length) return true; const p = P(l), s = Sh(l); const t = [lotBatch(l), p.code, p.name, p.category, l.vendor, s.code, s.name, s.containerNo].filter(Boolean).join(' ').toLowerCase(); return words.every((w) => t.includes(w)); })
+    .sort((a, b) => KC.stepOf(Sh(b).status) - KC.stepOf(Sh(a).status) || (Sh(a).code || '').localeCompare(Sh(b).code || '') || (P(a).code || '').localeCompare(P(b).code || ''));
+  return dataTable({ id: 'rcvItems', rows, noun: 'line', limit: 1000, empty: tr('No item matches your search.'),
+    rowAttr: (l) => ' data-a="shTabOpen" data-id="' + l.shipmentId + '" data-v="items"',
+    cols: [
+      { k: 'batch', label: 'Batch', core: true, v: (l) => lotBatch(l), html: (l) => batchTag(l) || dtNil },
+      { k: 'name', label: 'Item', core: true, v: (l) => P(l).name || '?' },
+      { k: 'cat', label: 'Category', core: true, v: (l) => P(l).category || '', cls: 'mut' },
+      { k: 'ship', label: 'Container', core: true, v: (l) => shipName(l.shipmentId), cls: 'mut' },
+      { k: 'step', label: 'Step', core: true, v: (l) => KC.stepOf(Sh(l).status), html: (l) => '<span class="badge info">' + esc(tr(KC.SHIP_STEPS[KC.stepOf(Sh(l).status)][1])) + '</span>' },
+      { k: 'when', label: 'Arrived / ETA', core: true, v: (l) => Sh(l).arrivedAt || Sh(l).eta || '', html: (l) => dtDate(Sh(l).arrivedAt || Sh(l).eta) },
+      { k: 'vendor', label: 'Supplier', v: (l) => l.vendor || P(l).supplier || '', cls: 'mut' },
+      { k: 'qty', label: 'Units', core: true, num: true, v: (l) => num(l.qty), total: (rs) => fmt(rs.reduce((a, l) => a + num(l.qty), 0)) },
+    ] });
+}
+I.rcvQ = (el) => { K.ui.rcvQ = el.value; clearTimeout(I._rq); I._rq = setTimeout(() => dtRefresh('rcvAll'), 150); };
+I.rcvIQ = (el) => { K.ui.rcvIQ = el.value; clearTimeout(I._riq); I._riq = setTimeout(() => dtRefresh('rcvItems'), 150); };
+A.rcvF = (el) => { K.ui.rcvF = el.dataset.v; if (el.dataset.v === 'all') K.ui.rcvQ = ''; render(true); };
 A.shTabOpen = (el) => openShip(el.dataset.id, el.dataset.v);
 A.rcvSet = async (el) => { // older links: one step on, the same as the container's Next button
   const s = byId('shipments', el.dataset.id); if (!s) return; if (el.dataset.v === 'received') return A.rcvCount(el); return A.shAdvance({ dataset: { id: s.id }, closest: () => null });

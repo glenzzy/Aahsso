@@ -1456,38 +1456,43 @@ function trSlip(t) {
 }
 
 /* ---------- tables: containers, transfers ---------- */
-function shipTable(ships, tid, empty) {
+function shipTable(ships, tid, empty, mode) {
+  const R = mode === 'recv'; // the Receive page: arrival, counts and customs instead of sales
   const X = (s) => K.C.shipX[s.id]; const cost = seeCost();
   const stLabel = (s) => (KC.SHIP_STATUSES.find((q) => q[0] === s.status) || [0, s.status || ''])[1];
   const pctSold = (s) => X(s).units ? X(s).unitsSold / X(s).units * 100 : 0;
+  const miss = (s) => K.raw.lots.filter((l) => l.shipmentId === s.id).reduce((a, l) => a + num(l.recvMissing) + num(l.recvDamaged), 0);
+  const after = (s) => '<span class="row gap6 nowrap"><button class="btn sm" data-a="pricing" data-ship="' + s.id + '">' + ic('tag', 'sm') + tr('Prices') + '</button><button class="btn sm" data-a="rcvLabels" data-id="' + s.id + '">' + ic('barcode', 'sm') + tr('Labels') + '</button></span>';
   return dataTable({
     id: tid || 'shipList', rows: ships, noun: 'container', empty: empty || '<div class="big">🚢</div>No shipments in progress. Tap <b>New shipment</b> when you start consolidating goods.',
     rowAttr: (s) => ' data-a="openShip" data-id="' + s.id + '"',
     cols: [
       { k: 'code', label: 'Container ID', core: true, v: (s) => s.code || '', cls: 'b nowrap' },
       { k: 'name', label: 'Shipment', core: true, v: (s) => s.name || 'Container', html: (s) => '<b>' + esc(s.name || 'Container') + '</b>' },
-      { k: 'no', label: 'Container no.', v: (s) => s.containerNo || '', cls: 'mut' },
+      { k: 'no', label: 'Container no.', core: R, v: (s) => s.containerNo || '', cls: 'mut' },
       { k: 'book', label: 'Booking no.', v: (s) => s.bookingNo || '', cls: 'mut' },
       { k: 'carrier', label: 'Carrier', v: (s) => s.carrier || '' },
       { k: 'origin', label: 'From', v: (s) => s.origin || '' },
       { k: 'dest', label: 'To', v: (s) => s.destination || '' },
       { k: 'status', label: 'Step', core: true, v: (s) => KC.stepOf(s.status), html: (s) => '<span class="badge ' + (KC.stepOf(s.status) === 3 ? 'ok' : 'info') + '">' + esc(tr(stLabel(s))) + '</span>' },
-      can('containers') ? { k: 'next', label: '', core: true, v: () => '', html: (s) => shipNextBtn(s, 'sm') } : null,
-      { k: 'lines', label: 'Items', core: true, num: true, v: (s) => K.raw.lots.filter((l) => l.shipmentId === s.id).length },
+      can('containers') ? { k: 'next', label: '', core: true, v: () => '', html: (s) => shipNextBtn(s, 'sm') || (R ? after(s) : '') } : null,
+      { k: 'lines', label: 'Items', core: !R, num: true, v: (s) => K.raw.lots.filter((l) => l.shipmentId === s.id).length },
       { k: 'cg', label: 'Customer goods', num: true, v: (s) => (K.raw.cargo || []).filter((g) => g.shipmentId === s.id && !g.cancelled).length },
       { k: 'loaded', label: 'Loaded', v: (s) => s.loadedAt || '', html: (s) => dtDate(s.loadedAt) },
       { k: 'eta', label: 'ETA', core: true, v: (s) => s.eta || '', html: (s) => dtDate(s.eta) },
-      { k: 'arrived', label: 'Arrived', v: (s) => s.arrivedAt || '', html: (s) => dtDate(s.arrivedAt) },
+      { k: 'arrived', label: 'Arrived', core: R, v: (s) => s.arrivedAt || '', html: (s) => dtDate(s.arrivedAt) },
+      { k: 'received', label: 'Received', core: R, v: (s) => s.receivedAt || '', html: (s) => dtDate(s.receivedAt) },
       { k: 'units', label: 'Units', core: true, num: true, v: (s) => X(s).units, total: (rows) => fmt(dtSum(rows, (s) => X(s).units)) },
       { k: 'goods', label: 'Goods', money: true, v: (s) => Math.round(X(s).goodsX) },
-      { k: 'us', label: 'Shipping costs', core: true, money: true, v: (s) => Math.round(X(s).usX) },
-      { k: 'cm', label: 'Receiving costs', money: true, v: (s) => Math.round(X(s).cmX) },
-      { k: 'landed', label: 'Landed cost', core: true, money: true, cls: 'b', v: (s) => Math.round(X(s).landedX), total: (rows) => fmt(dtSum(rows, (s) => X(s).landedX)) },
+      R ? { k: 'miss', label: 'Missing / damaged', core: true, num: true, v: (s) => miss(s) || '' } : null,
+      { k: 'us', label: 'Shipping costs', core: !R, money: true, v: (s) => Math.round(X(s).usX) },
+      { k: 'cm', label: 'Receiving costs', core: R, money: true, v: (s) => Math.round(X(s).cmX) },
+      { k: 'landed', label: 'Landed cost', core: !R, money: true, cls: 'b', v: (s) => Math.round(X(s).landedX), total: (rows) => fmt(dtSum(rows, (s) => X(s).landedX)) },
       { k: 'rev', label: 'Revenue', money: true, v: (s) => Math.round(X(s).revenue), total: (rows) => fmt(dtSum(rows, (s) => X(s).revenue)) },
       cost ? { k: 'gp', label: 'Gross profit', money: true, v: (s) => Math.round(X(s).revenue - X(s).cogs) } : null,
       { k: 'loss', label: 'Losses', money: true, v: (s) => Math.round(X(s).lossX) || '' },
       { k: 'left', label: 'Stock left (cost)', money: true, v: (s) => Math.round(X(s).stockX) },
-      { k: 'sold', label: 'Sold', core: true, num: true, v: (s) => Math.round(pctSold(s)), html: (s) => X(s).units ? '<span class="dt-pct"><i style="width:' + Math.min(100, pctSold(s)) + '%"></i></span>' + Math.round(pctSold(s)) + '%' : dtNil },
+      { k: 'sold', label: 'Sold', core: !R, num: true, v: (s) => Math.round(pctSold(s)), html: (s) => X(s).units ? '<span class="dt-pct"><i style="width:' + Math.min(100, pctSold(s)) + '%"></i></span>' + Math.round(pctSold(s)) + '%' : dtNil },
     ],
   });
 }
