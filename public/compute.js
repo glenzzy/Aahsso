@@ -1180,8 +1180,29 @@
 
   /** Line-level sales facts (cancelled excluded). opts.sales lets callers pass a filtered list. */
   /** where an order came from: a 2-letter code on every sale (market data: which channel drives growth) */
-  const ORDER_SRC = [['WA', 'WhatsApp / DM'], ['WI', 'Walk-in'], ['RP', 'Repeat buyer']];
-  const srcName = (c) => (ORDER_SRC.find((x) => x[0] === c) || [0, ''])[1];
+  /* where a sale came from: the owner's own list (Settings > Order sources); these until they change it */
+  const SRC_DEFAULTS = [{ code: 'WA', name: 'WhatsApp / DM', color: '#16a34a' }, { code: 'WI', name: 'Walk-in', color: '#2563eb' }, { code: 'RP', name: 'Repeat buyer', color: '#9333ea' },
+    { code: 'ID', name: 'Instagram DM', color: '#db2777' }, { code: 'TT', name: 'TikTok', color: '#0f172a' }, { code: 'FB', name: 'Facebook', color: '#1d4ed8' }];
+  const ORDER_SRC = SRC_DEFAULTS.map((x) => [x.code, x.name]);
+  /** every source of the business (hidden ones too: old sales keep their name and colour) */
+  const sourcesOf = (st) => (st && Array.isArray(st.orderSources) && st.orderSources.length ? st.orderSources : SRC_DEFAULTS);
+  /** the ones offered on a new sale */
+  const activeSources = (st) => sourcesOf(st).filter((x) => !x.off);
+  const srcOf = (c, st) => sourcesOf(st).find((x) => x.code === c) || SRC_DEFAULTS.find((x) => x.code === c) || null;
+  const srcName = (c, st) => (srcOf(c, st) || { name: c || '' }).name;
+  /** a list the owner saves: '' when fine, else what to fix. used = codes already on sales (they keep their code) */
+  function sourcesCheck(list, used) {
+    const seen = new Set();
+    for (const x of list) {
+      const c = String(x.code || '');
+      if (!/^[A-Z0-9]{1,4}$/.test(c)) return 'Each source needs a short code of 1 to 4 letters or numbers (e.g. TT)' + (c ? ': ' + c : '');
+      if (!String(x.name || '').trim()) return 'Give ' + c + ' a name';
+      if (seen.has(c)) return c + ' is used twice'; seen.add(c);
+    }
+    for (const c of used || []) if (c && !seen.has(c)) return c + ' is on sales already: hide it instead of removing it';
+    if (!list.some((x) => !x.off)) return 'Keep at least one source shown';
+    return '';
+  }
   function saleFacts(raw, C, opts) {
     opts = opts || {}; const out = [];
     (opts.sales || raw.sales || []).forEach((s) => {
@@ -2560,7 +2581,7 @@
   function customerBalance(raw, C, customerId) { return (raw.sales || []).reduce((a, s) => { const x = C.saleX[s.id]; return a + (s.customerId === customerId && x && x.status !== 'cancelled' ? Math.max(0, x.balance) : 0); }, 0); }
   function creditLimitOf(S, c) { if (!c) return null; const v = c.creditLimit; if (v !== undefined && v !== null && v !== '') return num(v); const d = S.defaultCreditLimit; return d !== undefined && d !== null && d !== '' ? num(d) : null; }
 
-  return { ORDER_SRC, srcName, ASSET_CATS, ASSET_LIFE, ASSET_STATUSES, ASSET_GONE, DEP_METHODS, assetCost, assetStart, assetLife, assetMethod, assetBookOn, assetValue, assetDepreciation, assetTotals, assetSchedule, assetGone, assetCheck,
+  return { ORDER_SRC, SRC_DEFAULTS, sourcesOf, activeSources, srcOf, srcName, sourcesCheck, ASSET_CATS, ASSET_LIFE, ASSET_STATUSES, ASSET_GONE, DEP_METHODS, assetCost, assetStart, assetLife, assetMethod, assetBookOn, assetValue, assetDepreciation, assetTotals, assetSchedule, assetGone, assetCheck,
     PACK_NAMES, packsOf, packText, lineQtyText, STD_UOM, DEFAULT_UNITS, unitsOf, isStdUnit, uomKey, uomBase, uomFactor, uomDecimal, uomPlural, uomsOf, sellUnitsOf, uomAutoPrice, LOSS_CAUSES, lossCause, lossCauseOf, lossCheck, ACT_TYPES, describeChange, rolesWith, rateOf, histRate, fxHistWith, ACC_KINDS, COUNTRY_INFO, COUNTRY_CODES, BUILTIN_IDS, homeCountry, buyCountriesOf, countryOfCurrency, currencyFor, walletServices, normPhone, moneyAccounts, accountPicker, methodOfAccount, accountCheck, moveCheck, moveHome, moneyLedger, openingMoney, accountBalances, closingsOf, lockedThrough, overShort, placeAccounts, LOCK_COLS, lockCheck, closingCheck, netWorth, replacementCost, accLoc, placesOf, mainPlaceName, whereIs, HANDLE_SERVICES, readHandle, RETURN_REASONS, TRANSFER_REASONS, priceFlag, GAP_CAUSES, packPrices, packSplit, packAvail, packFlag, shownLines, trLine, trState, hoOf, branchAccount, branchStock, CURRENCIES, validateTransfer, isWholesale, autoPrice, priceFloor, collectedBy, billTotals, dueDateOf, lotCap, customerBalance, creditLimitOf, num, roundTo, DEFAULT_SETTINGS, DEFAULT_MOMO_FEE_TABLES, CATEGORIES, SOURCE_TYPES, EXPENSE_STAGES, EXPENSE_PHASES, expenseStage, allocTax, sellingPrices, PROMO_TYPES, promoStatus, promoActive, promoCovers, promoPriceOf, localDay, currencySymbolOf, shipPhase, SHIP_STEPS, stepOf, nextCode, batchOf, byCode, codeNum, lowAt, CARGO_CURS, cargoTotals, cargoByCustomer, CONDITIONS, WORKING, DELIVERY_MODES, OUR_DELIVERY, DELIVERY_PAY_WHEN, deliveryRule, handOverBlock, DELIVERY_PAYERS, DELIVERY_STATUSES, deliveryModeLabel, isDelivery, deliveryFeeDue, cleanDelivery, shopCatalog, FEATURES, FEATURE_KEYS, EDITIONS, EDITION_KEYS, editionOf, editionLabel, editionShort, BAR_CATEGORIES, locWord, limitLabel, editionHas, featuresOf, featureOn, anyOn, PERM_FEATURE, permFeatureOn, ROUTE_FEATURE, routeFeatureOn, COLLECTION_FEATURE, HIDDEN_WHEN_OFF, permsWithFeatures, staffIdOf, PAY_TYPES, isWeekKey, weekOf, inPeriod, payEvery, periodOf, LEAVE_TYPES, LEAVE_STATUS, CLOCK, STAFF_DEFAULTS, DEFAULT_SHIFTS, dowOf, shiftsOf, isOvernight, shiftMins, shiftTimes, rotaId, planOf, plannedShift, clockDayFor, staffRules, dayState, clockNext, leaveDates, leavePaid, leaveBalance, leaveOverlaps, staffMonth, payslipDraft, tillMoves, monthDays, datesBetween, shopSlugify, shopSlugError, SHOP_SLUG_RE, publicItem, validateShopOrder, orderHolds, freeUnits, ORDER_HOLDS, imagesOf, MAX_PHOTOS, PAY_METHODS, SALE_PAY_METHODS, PURCHASE_PAY_METHODS, newTxnId, EQUITY_ROLES, LENDER_ROLES, CAPITAL_TYPES, CAPITAL_METHODS, loanSchedule, capitalSummary, openingTotals, capitalInterest, capitalCheck, geoDistance, GEO_MIN_RADIUS, clockPlace, clockWhere, mustClock, isClockedIn, stockCapOf, stockShown, orderOuts, serveBlocked, kitchenOnly, CF_SECTIONS, CF_ROWS, cfRow, accountOf, cashLedger, openingCash, cfPeriods, cashFlow, cashPosition, isMobileMoney, momoNetwork, MOMO_USES, momoAccountsFor, calcMomoFee, validatePayment, saleTxnId, billTxnId, paymentFees, SHIP_STATUSES, COST_CATEGORIES, ADJ_REASONS, EXPENSE_CATS, saleTotals, saleTip, SOCIALS, socialLinks, computeAll, allocate, validateSale, lotCostAt, lotCostChanged, stampSaleCosts,
     servedUnpaid, tabReturned, stockMovements, MOVE_TYPES, orderNoText, venueClock, recipeShort, isBatch, saleUses, takeawayOf, validateTakeaway, takeawayStage, RESTO_FEATURES, VENUE_TYPES, venueLabel, VENUE_PLANS, venueStations, stationOf, MENU_CATS, DRINK_CATS, hhActive, menuPrice, menuUnits, allocUpTo, allocMenu, tabLines, validateMenuOrder, orderState, loyaltyPoints, RESV_STATUSES, menuKind,
     PERMS, ROLES, permsFor, SELL_UNITS, SIZE_UNITS, convertSize, sizeLabel, saleFacts, stockReport, groupBy, summarize, inventoryHealth, projections, addDays, daysBetween };

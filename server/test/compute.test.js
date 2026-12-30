@@ -1135,6 +1135,22 @@ test('customer goods: invoice in USD, payments in USD or francs at their own rat
   assert.equal(KC.cfRow('cargo')[0], 'in');
 });
 
+test('Order sources: the owner\'s own list, with WA, WI, RP, ID, TT, FB until changed', () => {
+  assert.deepEqual(KC.sourcesOf({}).map((x) => x.code), ['WA', 'WI', 'RP', 'ID', 'TT', 'FB']);
+  const S = { orderSources: [{ code: 'WA', name: 'WhatsApp', color: '#16a34a' }, { code: 'SN', name: 'Snapchat', color: '#facc15' }, { code: 'WI', name: 'Walk-in', color: '#2563eb', off: true }] };
+  assert.equal(KC.srcName('SN', S), 'Snapchat');
+  assert.equal(KC.srcName('WI', S), 'Walk-in');           // hidden: old sales keep its name
+  assert.equal(KC.srcName('RP', S), 'Repeat buyer');      // removed from the list: the usual name
+  assert.equal(KC.srcName('ZZ', S), 'ZZ');
+  assert.deepEqual(KC.activeSources(S).map((x) => x.code), ['WA', 'SN']);
+  assert.equal(KC.sourcesCheck(S.orderSources, ['WA', 'WI']), '');
+  assert.match(KC.sourcesCheck(S.orderSources, ['WA', 'TT']), /TT is on sales already/);
+  assert.match(KC.sourcesCheck([{ code: 'tiktok', name: 'TikTok' }], []), /short code/);
+  assert.match(KC.sourcesCheck([{ code: 'TT', name: '' }], []), /name/);
+  assert.match(KC.sourcesCheck([{ code: 'TT', name: 'a' }, { code: 'TT', name: 'b' }], []), /twice/);
+  assert.match(KC.sourcesCheck([{ code: 'TT', name: 'a', off: true }], []), /at least one/);
+});
+
 test('Container IDs C001… and the batch of a line: P0003-C001', () => {
   assert.equal(KC.nextCode([], 'C', 3), 'C001');
   assert.equal(KC.nextCode([{ code: 'C007' }, { code: 'P0040' }, { code: 'c002' }], 'C', 3), 'C008');

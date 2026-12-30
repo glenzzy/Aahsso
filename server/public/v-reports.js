@@ -76,17 +76,19 @@ CH.rpTo = (el) => { K.ui.rpTo = el.value; render(true); };
 function srcRows(f, pf) {
   const g = (xs) => { const m = {}; xs.forEach((x) => { const k = x.src || ''; const o = (m[k] = m[k] || { rev: 0, ids: new Set() }); o.rev += x.revenue; o.ids.add(x.saleId); }); return m; };
   const now = g(f), prev = pf ? g(pf) : null; const all = f.reduce((a, x) => a + x.revenue, 0);
-  const codes = KC.ORDER_SRC.map((c) => c[0]).concat(now[''] || (prev && prev['']) ? [''] : []);
+  const codes = KC.sourcesOf(S()).map((x) => x.code).filter((c) => !(KC.srcOf(c, S()) || {}).off || now[c] || (prev && prev[c]));
+  Object.keys(now).concat(prev ? Object.keys(prev) : []).forEach((c) => { if (c && !codes.includes(c)) codes.push(c); }); // a code no longer in the list
+  if (now[''] || (prev && prev[''])) codes.push('');
   return codes.map((c) => { const o = now[c] || { rev: 0, ids: new Set() }; const p = prev ? (prev[c] || { rev: 0 }).rev : null;
-    return { code: c, name: c ? KC.srcName(c) : 'Not tagged', n: o.ids.size, rev: o.rev, share: all ? o.rev / all * 100 : 0, prev: p, ch: p ? (o.rev - p) / p * 100 : null }; });
+    return { code: c, name: c ? KC.srcName(c, S()) : 'Not tagged', n: o.ids.size, rev: o.rev, share: all ? o.rev / all * 100 : 0, prev: p, ch: p ? (o.rev - p) / p * 100 : null }; });
 }
 /** the card: per source, receipts, sales, share and the change from the period before */
 function srcCard(rows, prevLabel) {
   const any = rows.some((x) => x.n || x.prev);
-  return '<div class="card pad mb src-card"><div class="rp-h"><h3>' + tr('Sales by order source') + '</h3></div><div class="rp-note">' + tr('WA = WhatsApp / DM · WI = Walk-in · RP = Repeat buyer') + '</div>' +
+  return '<div class="card pad mb src-card"><div class="rp-h"><h3>' + tr('Sales by order source') + '</h3></div><div class="rp-note">' + KC.activeSources(S()).map((x) => esc(x.code) + ' = ' + esc(tr(x.name))).join(' · ') + '</div>' +
     (!any ? '<div class="muted small mt">' + tr('No sales in this period.') + '</div>' :
     '<div class="src-rows">' + rows.map((x) => '<div class="src-row"><span class="src-k">' + (x.code ? srcBadge(x.code) : srcBadge('')) + '<b>' + esc(tr(x.name)) + '</b></span>' +
-      '<span class="src-bar"><i class="src-' + (x.code || 'none') + '" style="width:' + Math.max(0, Math.min(100, x.share)) + '%"></i></span>' +
+      '<span class="src-bar"><i class="src-' + (x.code ? 'c' : 'none') + '" style="' + (x.code ? '--sc:' + srcColor(x.code) + ';' : '') + 'width:' + Math.max(0, Math.min(100, x.share)) + '%"></i></span>' +
       '<span class="src-n">' + fmt(x.n) + ' ' + tr(x.n === 1 ? 'receipt' : 'receipts') + '</span><b class="money src-v">' + F(x.rev) + '</b><span class="src-p">' + Math.round(x.share) + '%</span>' +
       '<span class="src-c">' + (x.prev == null ? '' : x.ch == null ? (x.rev > 0 ? '<span style="color:var(--ok)">' + tr('new') + '</span>' : '—') : '<span style="color:' + (x.ch >= 0 ? 'var(--ok)' : 'var(--bad)') + '">' + (x.ch >= 0 ? '▲ ' : '▼ ') + pct(Math.abs(x.ch)) + '</span>') + '</span></div>').join('') + '</div>' +
       (rows[0].prev != null && prevLabel ? '<div class="tiny muted mt">' + tr('Change compared with') + ' ' + esc(prevLabel) + '</div>' : '')) + '</div>';

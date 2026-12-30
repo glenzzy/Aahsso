@@ -425,8 +425,8 @@ A.expEdit = (el) => {
 
 /* ---------- settings + backup ---------- */
 /* ---------- settings page: section menu + one card per section ---------- */
-const SET_SECTIONS = [['business', 'Business', 'home'], ['clockin', 'Clock-in & location', 'clock'], ['currency', 'Currency', 'wallet'], ['pricing', 'Pricing', 'tag'], ['credit', 'Wholesale & credit', 'users'], ['approvals', 'Approvals', 'key'], ['money', 'Mobile money', 'wallet'], ['reminders', 'Reminders', 'wa'], ['catalogue', 'Stores & categories', 'buy'], ['units', 'Units of measure', 'tag'], ['delivery', 'Delivery', 'ship'], ['staff', 'Staff & pay', 'clock'], ['shop', 'Online shop', 'sell'], ['branches', 'Branches', 'home'], ['backup', 'Backup', 'dl'], ['account', 'Account', 'gear']];
-const SET_FEATURE = { clockin: ['attendance'], reminders: ['reminders'], delivery: ['delivery'], staff: ['attendance', 'leave', 'payroll'], shop: ['onlineShop'], branches: ['branches'], backup: ['excel'] };
+const SET_SECTIONS = [['business', 'Business', 'home'], ['clockin', 'Clock-in & location', 'clock'], ['currency', 'Currency', 'wallet'], ['pricing', 'Pricing', 'tag'], ['sources', 'Order sources', 'sell'], ['credit', 'Wholesale & credit', 'users'], ['approvals', 'Approvals', 'key'], ['money', 'Mobile money', 'wallet'], ['reminders', 'Reminders', 'wa'], ['catalogue', 'Stores & categories', 'buy'], ['units', 'Units of measure', 'tag'], ['delivery', 'Delivery', 'ship'], ['staff', 'Staff & pay', 'clock'], ['shop', 'Online shop', 'sell'], ['branches', 'Branches', 'home'], ['backup', 'Backup', 'dl'], ['account', 'Account', 'gear']];
+const SET_FEATURE = { sources: ['sell'], clockin: ['attendance'], reminders: ['reminders'], delivery: ['delivery'], staff: ['attendance', 'leave', 'payroll'], shop: ['onlineShop'], branches: ['branches'], backup: ['excel'] };
 const ST_SET_HIDE = ['credit', 'approvals']; // Aahsso Store: kept simple (the saved values stay as they are)
 const setSections = () => SET_SECTIONS.filter(([k]) => !SET_FEATURE[k] || hasAny(...SET_FEATURE[k]));
 const setCard = (id, title, desc, body, side) => '<section class="card set-card" id="set-' + id + '"><header class="set-head"><div><h2>' + title + (desc && id !== 'account' ? ' ' + infoTip(desc, 'About ' + title) : '') + '</h2>' + (desc && id === 'account' ? '<p>' + desc + '</p>' : '') + '</div>' + (side || '') + '</header>' + body + '</section>';
@@ -462,7 +462,7 @@ VIEWS.settings = {
   render() {
     const s = S();
     K.ui.feeDraft = feeCopy(s.momoFeeTables);
-    K.ui.storeDraft = (s.vendors || []).slice(); K.ui.uomDraft = KC.unitsOf(s).map((u) => ({ name: u.name, eq: u.eq ?? '', of: u.of || '' })); K.ui.agDraft = (s.shopAgencies || []).slice(); K.ui.catDraft = catDraftFrom(s.categories); K.ui.catOpen = K.ui.catOpen || {}; K.ui.catRen = null;
+    K.ui.storeDraft = (s.vendors || []).slice(); K.ui.srcDraft = KC.sourcesOf(s).map((x) => Object.assign({}, x)); K.ui.uomDraft = KC.unitsOf(s).map((u) => ({ name: u.name, eq: u.eq ?? '', of: u.of || '' })); K.ui.agDraft = (s.shopAgencies || []).slice(); K.ui.catDraft = catDraftFrom(s.categories); K.ui.catOpen = K.ui.catOpen || {}; K.ui.catRen = null;
     if (!can('settings')) return '<div class="card pad2 mb"><h2 class="mb">Downloads</h2><div class="row wrap"><button class="btn" data-a="backupXlsx">' + ic('dl') + 'All data as Excel</button><button class="btn" data-a="backupJson">' + ic('dl') + 'Full backup</button></div></div>';
     const cats = stockCats(); const subN = Object.values(cats).reduce((a, v) => a + v.length, 0);
     const secs = setSections().filter(([k]) => ((k !== 'account' && k !== 'approvals') || K.info.mode === 'saas') && !(isStore() && ST_SET_HIDE.includes(k)));
@@ -482,6 +482,7 @@ VIEWS.settings = {
       setCard('pricing', 'Pricing', 'How selling prices are worked out from what each item cost you, and when to warn you.',
         '<div class="set-grid">' + sf('Default markup', unitIn('defaultMarkup', s.defaultMarkup, '%'), 'Selling price = ' + costWord() + ' + this %.') + sf('Lowest markup', unitIn('minMarkup', s.minMarkup, '%'), 'Staff cannot sell below this without permission.') + sf('Round prices up to', unitIn('roundTo', s.roundTo, baseSym(), 'inputmode="numeric"'), 'e.g. 50 → 12,330 becomes 12,350.') +
         sf('Low stock alert at', unitIn('lowStock', s.lowStock, 'units', 'inputmode="numeric"'), 'Items at or below this show as Low.') + sf('Expiry warning', unitIn('expiryWarnDays', s.expiryWarnDays, 'days', 'inputmode="numeric"'), 'Warn this many days before expiry.') + '</div>') +
+      (has('sell') ? setCard('sources', 'Order sources', 'Where your sales come from. Staff tag every sale with one of these, and Sell and Reports show what each one brings in.', srcEditor()) : '') +
       setCard('credit', 'Wholesale & credit', 'Prices for resellers and how much customers may owe. Who sees costs and profit is set per person in <a href="#team">Team & access</a>.',
         '<div class="set-grid">' + sf('Wholesale markup', unitIn('wholesaleMarkup', s.wholesaleMarkup, '%'), 'For customers marked Wholesale or Reseller.') + sf('Bulk price from', unitIn('bulkQty', s.bulkQty, 'units', 'inputmode="numeric"'), '0 = off. Buying this many gets the wholesale price.') +
         sf('Days to pay', unitIn('creditDays', s.creditDays, 'days', 'inputmode="numeric"'), 'Default due date for credit sales.') + sf('Credit limit per customer', unitIn('defaultCreditLimit', s.defaultCreditLimit ?? '', baseSym(), 'inputmode="numeric" placeholder="No limit"'), 'Empty = no limit, 0 = cash only. Can be changed per customer.') + '</div>') +
@@ -621,6 +622,32 @@ window.addEventListener('scroll', () => {
   let cur = 'business'; for (const [k] of SET_SECTIONS) { const el = $('#set-' + k); if (el && el.getBoundingClientRect().top < 140) cur = k; }
   $$('button', nav).forEach((b) => b.classList.toggle('on', b.dataset.v === cur));
 }, { passive: true });
+/* ---------- order sources: the owner's own list (WA, WI, RP, TT, FB…) ---------- */
+const srcUsed = () => { const m = {}; K.raw.sales.forEach((x) => { if (x.orderSrc) m[x.orderSrc] = (m[x.orderSrc] || 0) + 1; }); return m; };
+function srcEditor() {
+  const d = K.ui.srcDraft || []; const used = srcUsed();
+  return '<div id="srcEd"><p class="hint" style="margin:0 0 10px">' + tr('Each source has a short code (shown on receipts and lists), a name and a colour. A source already on sales keeps its code: you can rename it, recolour it or hide it from new sales.') + '</p>' +
+    '<div class="src-ed">' + d.map((x, i) => { const lock = !x.isNew && !!used[x.code]; // on sales already: its code stays
+      return '<div class="src-er' + (x.off ? ' off' : '') + '"><span class="badge src" style="--sc:' + (/^#[0-9a-f]{6}$/i.test(x.color || '') ? x.color : '#64748b') + '">' + esc(x.code || '?') + '</span>' +
+        '<input class="inp src-ec" value="' + esc(x.code || '') + '" maxlength="4" autocapitalize="characters" placeholder="TT" aria-label="' + esc(tr('Code')) + '" data-i="srcEd" data-k="code" data-n="' + i + '"' + (lock ? ' readonly title="' + esc(tr('On sales already: the code stays')) + '"' : '') + '>' +
+        '<input class="inp grow" value="' + esc(x.name || '') + '" placeholder="' + esc(tr('e.g. TikTok')) + '" aria-label="' + esc(tr('Name')) + '" data-i="srcEd" data-k="name" data-n="' + i + '">' +
+        '<input type="color" class="src-col" value="' + (/^#[0-9a-f]{6}$/i.test(x.color || '') ? x.color : '#64748b') + '" aria-label="' + esc(tr('Colour')) + '" data-i="srcEd" data-k="color" data-n="' + i + '">' +
+        '<span class="src-eu hint">' + (used[x.code] && !x.isNew ? fmt(used[x.code]) + ' ' + tr(used[x.code] === 1 ? 'sale' : 'sales') : '') + '</span>' +
+        '<button type="button" class="btn sm ghost" data-a="srcOff" data-n="' + i + '">' + tr(x.off ? 'Show' : 'Hide') + '</button>' +
+        (used[x.code] && !x.isNew ? '<span></span>' : '<button type="button" class="btn sm ghost danger" data-a="srcDel" data-n="' + i + '" aria-label="' + esc(tr('Remove')) + '">' + ic('trash', 'sm') + '</button>') + '</div>'; }).join('') + '</div>' +
+    '<div class="row wrap between mt"><button type="button" class="btn" data-a="srcAdd">' + ic('plus') + tr('Add a source') + '</button><button type="button" class="btn pri" data-a="srcSave">' + ic('check') + tr('Save order sources') + '</button></div></div>';
+}
+const srcRedraw = () => { const e = document.getElementById('srcEd'); if (e) e.outerHTML = srcEditor(); };
+I.srcEd = (el) => { const x = (K.ui.srcDraft || [])[+el.dataset.n]; if (!x) return; let v = el.value; if (el.dataset.k === 'code') { v = v.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4); if (el.value !== v) el.value = v; } x[el.dataset.k] = v; if (el.dataset.k !== 'name') { const b = el.closest('.src-er').querySelector('.badge'); b.textContent = x.code || '?'; if (el.dataset.k === 'color') b.style.setProperty('--sc', v); } };
+A.srcAdd = () => { const cols = ['#ea580c', '#0891b2', '#65a30d', '#c026d3', '#dc2626', '#4f46e5', '#ca8a04']; const d = K.ui.srcDraft; d.push({ code: '', name: '', color: cols[d.length % cols.length], isNew: true }); srcRedraw(); const ins = $$('#srcEd .src-ec'); if (ins.length) ins[ins.length - 1].focus(); };
+A.srcOff = (el) => { const x = K.ui.srcDraft[+el.dataset.n]; x.off = !x.off; srcRedraw(); };
+A.srcDel = (el) => { K.ui.srcDraft.splice(+el.dataset.n, 1); srcRedraw(); };
+A.srcSave = async () => {
+  const list = K.ui.srcDraft.map((x) => { const o = { code: String(x.code || '').toUpperCase(), name: String(x.name || '').trim(), color: /^#[0-9a-f]{6}$/i.test(x.color || '') ? x.color.toLowerCase() : '#64748b' }; if (x.off) o.off = true; return o; });
+  const err = KC.sourcesCheck(list, Object.keys(srcUsed())); if (err) return toast(tr(err), true);
+  if (await saveSettings({ orderSources: list })) { K.ui.srcDraft = list.map((x) => Object.assign({}, x)); srcRedraw(); toast(tr('Order sources saved')); }
+};
+
 async function saveSettings(patch) {
   const cur = Object.assign({}, K.raw.settings, patch, { id: 'main' });
   K.raw.settings = cur; recompute();
