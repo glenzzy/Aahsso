@@ -992,7 +992,7 @@ function shipForm(id) {
 }
 A.openShip = (el) => openShip(el.dataset.id);
 function openShip(id, tab) {
-  const sh = openSheet({ title: 'Shipment', wide: true, body: '' }); sh._tab = tab || 'sum';
+  const sh = openSheet({ title: 'Shipment', wide: true, body: '' }); sh._tab = tab || 'sum'; sh.classList.add('pu-xw'); // the wider window: the Items table has many columns
   sh._refresh = () => {
     const s = byId('shipments', id); if (!s) return closeSheet(); const x = K.C.shipX[s.id];
     $('.sh h2', sh).textContent = shipName(s.id);
@@ -1014,8 +1014,23 @@ function openShip(id, tab) {
       const free = K.raw.lots.filter((l) => K.C.lotX[l.id].stage === 'us');
       body += '<div class="row wrap mb"><button class="btn pri" data-a="shAddItems" data-id="' + id + '"' + (free.length ? '' : ' disabled') + '>' + ic('plus') + 'Add items waiting to ship (' + free.length + ')</button></div>' +
         '<div class="tiny muted mb">' + (lots.some((l) => num(l.weightKg)) ? 'Total weight: <b>' + fmtKg(lots.reduce((a, l) => a + num(l.weightKg) * num(l.qty), 0)) + '</b> · ' : '') + 'Tip: if you don\'t know exactly what went in, add everything you bought. Record what was missing on the <b>Receive</b> tab or later with a stock count.</div>' +
-        '<div class="card tw"><table class="t"><thead><tr><th>' + tr('Batch') + '</th><th>Item</th><th>' + tr('Supplier') + ' · ' + tr('bought') + '</th><th class="r">Qty</th><th class="r">Paid</th><th class="r">Landed/unit</th>' + (seeCost() ? '<th class="r">' + tr('Selling price') + '</th><th class="r">' + tr('Expected margin') + '</th>' : '') + '<th class="r">Sold</th><th></th></tr></thead><tbody>' +
-        lots.map((l) => { const p = byId('products', l.productId) || {}; const lx = K.C.lotX[l.id]; return '<tr><td class="nowrap">' + (batchTag(l) || '<span class="faint">—</span>') + '</td><td><div class="ph-row">' + photoBtn(p, 36, 9) + '<div>' + esc(p.name) + '</div></div></td><td class="mut">' + esc([l.vendor, fmtDate(l.purchaseDate)].filter(Boolean).join(' · ')) + '</td><td class="r">' + (stIdx(s.status) < 5 && can('containers') ? '<input class="inp sq-in" inputmode="numeric" data-shq="' + l.id + '" value="' + num(l.qty) + '" aria-label="Units shipped">' + (waitOf(l) ? '<div class="tiny faint">+' + fmt(waitOf(l)) + ' waiting</div>' : '') : fmt(l.qty)) + '</td><td class="r money">' + money(l.unitCost, l.currency) + '</td><td class="r money">' + fmt(lx.landedUnit) + '</td>' + (seeCost() ? '<td class="r money">' + (num((K.C.prodX[l.productId] || {}).priceMax) ? fmt(K.C.prodX[l.productId].priceMax) : '—') + '</td><td class="r">' + expMarginHtml(l) + '</td>' : '') + '<td class="r">' + lx.sold + '</td><td><button class="icon-btn" data-a="shRemoveLot" data-id="' + l.id + '">' + ic('x', 'sm') + '</button></td></tr>'; }).join('') + '</tbody></table>' + (lots.length ? '' : '<div class="empty small">No items yet.</div>') + '</div>';
+        '<div class="card">' + dataTable({
+          id: 'shipItems', rows: lots, noun: 'line', empty: 'No items yet.',
+          cols: [
+            { k: 'batch', label: 'Batch', v: (l) => lotBatch(l), html: (l) => batchTag(l) || dtNil },
+            { k: 'item', label: 'Item', core: true, wrap: true, cls: 'si-item', v: (l) => (byId('products', l.productId) || {}).name || '', html: (l) => { const p = byId('products', l.productId) || {}; return '<div class="ph-row">' + photoBtn(p, 32, 9) + '<div>' + esc(p.name || '') + '</div></div>'; } },
+            { k: 'sup', label: 'Supplier', core: true, v: (l) => l.vendor || '' },
+            { k: 'date', label: 'Bought', core: true, v: (l) => l.purchaseDate || '', html: (l) => dtDate(l.purchaseDate) },
+            { k: 'qty', label: 'Qty', core: true, num: true, v: (l) => num(l.qty), total: (rows) => fmt(dtSum(rows, (l) => num(l.qty))),
+              html: (l) => stIdx(s.status) < 5 && can('containers') ? '<input class="inp sq-in" inputmode="numeric" data-shq="' + l.id + '" value="' + num(l.qty) + '" aria-label="Units shipped">' + (waitOf(l) ? '<div class="tiny faint">+' + fmt(waitOf(l)) + ' ' + tr('waiting') + '</div>' : '') : fmt(l.qty) },
+            { k: 'paid', label: 'Paid', core: true, num: true, v: (l) => num(l.unitCost), html: (l) => money(l.unitCost, l.currency) },
+            { k: 'landed', label: 'Landed/unit', core: true, money: true, v: (l) => Math.round(K.C.lotX[l.id].landedUnit) },
+            seeCost() ? { k: 'sp', label: 'Selling price', core: true, money: true, v: (l) => num((K.C.prodX[l.productId] || {}).priceMax) || '', html: (l) => num((K.C.prodX[l.productId] || {}).priceMax) ? fmt(K.C.prodX[l.productId].priceMax) : '—' } : null,
+            seeCost() ? { k: 'em', label: 'Expected margin', core: true, num: true, v: (l) => expMargin(l) ?? '', html: (l) => expMarginHtml(l) } : null,
+            { k: 'sold', label: 'Sold', core: true, num: true, v: (l) => K.C.lotX[l.id].sold },
+            can('containers') ? { k: 'x', label: '', core: true, v: () => '', html: (l) => '<button class="icon-btn" data-a="shRemoveLot" data-id="' + l.id + '" aria-label="' + esc(tr('Take out of this container')) + '">' + ic('x', 'sm') + '</button>' } : null,
+          ].filter(Boolean),
+        }) + '</div>';
     } else if (sh._tab === 'cargo') {
       body += cargoShipTab(s);
     } else if (sh._tab === 'costs') {

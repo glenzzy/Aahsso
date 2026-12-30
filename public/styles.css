@@ -1002,7 +1002,7 @@ table.pch-t{min-width:800px}
 .sp-q{display:flex;align-items:center;gap:6px;justify-content:flex-end}
 .sp-q .inp{width:76px;min-height:36px;padding:6px 8px;text-align:right;font-variant-numeric:tabular-nums}
 .sp-of{font-size:10.5px;color:var(--ink3);white-space:nowrap;min-width:44px}
-.sq-in{width:78px;min-height:34px;padding:5px 8px;text-align:right;display:inline-block}
+.sq-in{width:58px;min-height:30px;padding:3px 6px;text-align:right;display:inline-block}
 
 /* new purchase: weight column, cost breakdown, review */
 table.pu-t2 tr.pu-cost td{padding:0 6px 10px;border-top:0;width:auto!important}
@@ -4144,3 +4144,4 @@ button.cost-tile:hover{border-color:var(--brand)}
 .src-er .src-col{width:40px;height:36px;padding:2px;border:1px solid var(--line);border-radius:8px;background:var(--card);cursor:pointer}
 .src-er .src-eu{min-width:60px}
 .src-er.off>*:not(.btn){opacity:.5}
+td.si-item{min-width:240px}
