@@ -1201,16 +1201,17 @@ function waitTable(wait) {
     empty: tr('No item matches your search.'),
     rowAttr: (l) => can('containers') ? ' data-a="wtPick" data-id="' + l.id + '"' : '',
     cols: [
-      { k: 'code', label: 'Product ID', core: true, v: (l) => P(l).code || '', cls: 'b nowrap' },
-      { k: 'name', label: 'Item', core: true, v: (l) => P(l).name || '?' },
-      { k: 'cat', label: 'Category', core: true, v: (l) => P(l).category || '', cls: 'mut' },
-      { k: 'vendor', label: 'Supplier', core: true, v: (l) => l.vendor || P(l).supplier || '', cls: 'mut' },
+      { k: 'code', label: 'Product ID', core: true, v: (l) => P(l).code || '', html: (l) => P(l).code ? '<span class="pid-t">' + esc(P(l).code) + '</span>' : dtNil },
+      { k: 'name', label: 'Item', core: true, wrap: true, cls: 'si-item', v: (l) => P(l).name || '?', html: (l) => '<div class="ph-row">' + photoBtn(P(l), 32, 9) + '<div>' + esc(P(l).name || '?') + '</div></div>' },
+      { k: 'cat', label: 'Category', v: (l) => P(l).category || '', cls: 'mut' },
+      { k: 'vendor', label: 'Supplier', core: true, v: (l) => l.vendor || P(l).supplier || '' },
       { k: 'date', label: 'Bought', core: true, v: (l) => l.purchaseDate || '', html: (l) => dtDate(l.purchaseDate) },
       { k: 'qty', label: 'Units', core: true, num: true, v: (l) => num(l.qty), total: (rs) => fmt(rs.reduce((a, l) => a + num(l.qty), 0)) },
+      { k: 'paid', label: 'Paid', core: true, num: true, v: (l) => num(l.unitCost), html: (l) => money(l.unitCost, l.currency) },
       cost ? { k: 'unit', label: 'Cost / unit', money: true, v: (l) => Math.round(unit(l)) } : null,
       cost ? { k: 'val', label: 'Value', core: true, money: true, v: (l) => Math.round(unit(l) * num(l.qty)), total: (rs) => fmt(rs.reduce((a, l) => a + unit(l) * num(l.qty), 0)) } : null,
       { k: 'kg', label: 'Weight', num: true, v: (l) => num(l.weightKg) ? Math.round(num(l.weightKg) * num(l.qty) * 10) / 10 : '' },
-    ] });
+    ].filter(Boolean) });
 }
 I.shipQ = (el) => { K.ui.shipQ = el.value; clearTimeout(I._sq); I._sq = setTimeout(() => dtRefresh('shipAll'), 150); };
 I.wtQ = (el) => { K.ui.wtQ = el.value; clearTimeout(I._wq); I._wq = setTimeout(() => dtRefresh('waitList'), 150); };
