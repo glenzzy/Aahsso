@@ -492,28 +492,32 @@ async function docsFor(u, col, rows, ctx) {
   if (col === 'losses' && !P.costs) docs = docs.map((d) => Object.assign({}, d, { lines: (d.lines || []).map((l) => Object.assign({}, l, { unitCost: 0 })) }));
   return docs;
 }
-/* ---------- Product IDs: every item of a business has its own code — P0001, P0002… (numbered in the order the items were added) ---------- */
-const CODE_FILL_SQL = `WITH mx AS (SELECT COALESCE(MAX((substring(data->>'code' from '^[Pp]([0-9]{1,9})$'))::bigint), 0) AS m FROM documents WHERE tenant_id=$1 AND collection='products'),
-  n AS (SELECT id, row_number() OVER (ORDER BY COALESCE(data->>'createdAt', ''), id) AS rn FROM documents WHERE tenant_id=$1 AND collection='products' AND COALESCE(btrim(data->>'code'), '') = '')
-  UPDATE documents d SET data = d.data || jsonb_build_object('code', 'P' || CASE WHEN mx.m + n.rn < 10000 THEN lpad((mx.m + n.rn)::text, 4, '0') ELSE (mx.m + n.rn)::text END)
-  FROM n, mx WHERE d.tenant_id=$1 AND d.collection='products' AND d.id=n.id`;
-/** gives a code to every item that has none (items added before Product IDs, a backup import, a demo seed) */
-async function fillCodes(tid, c) {
+/* ---------- IDs people read and type, per business: items P0001, P0002…; containers C001, C002… (numbered in the
+ * order they were added). A batch is the two together: P0003-C001 (worked out, never stored). ---------- */
+const CODES = { products: { p: 'P', w: 4, what: 'Product ID', who: 'item' }, shipments: { p: 'C', w: 3, what: 'Container ID', who: 'container' } };
+const fmtCode = (k, n) => k.p + (String(n).length < k.w ? String(n).padStart(k.w, '0') : String(n));
+const maxSql = (col, k) => `SELECT COALESCE(MAX((substring(data->>'code' from '^[${k.p}${k.p.toLowerCase()}]([0-9]{1,9})$'))::bigint), 0) AS m FROM documents WHERE tenant_id=$1 AND collection='${col}'`;
+/** gives a code to every item / container that has none (added before codes existed, a backup import, a demo seed) */
+async function fillCodes(tid, c, cols) {
   const run = async (k) => {
-    if (!(await k.query("SELECT 1 FROM documents WHERE tenant_id=$1 AND collection='products' AND COALESCE(btrim(data->>'code'), '') = '' LIMIT 1", [tid])).rows.length) return 0;
-    await k.query('SELECT pg_advisory_xact_lock(hashtext($1))', [tid]);
-    return (await k.query(CODE_FILL_SQL, [tid])).rowCount;
+    let n = 0;
+    for (const col of cols || Object.keys(CODES)) {
+      const K_ = CODES[col];
+      const miss = (await k.query(`SELECT id FROM documents WHERE tenant_id=$1 AND collection='${col}' AND COALESCE(btrim(data->>'code'), '') = '' ORDER BY COALESCE(data->>'createdAt', ''), id`, [tid])).rows;
+      if (!miss.length) continue;
+      await k.query('SELECT pg_advisory_xact_lock(hashtext($1))', [tid]);
+      let m = Number((await k.query(maxSql(col, K_), [tid])).rows[0].m);
+      for (const r of miss) { m++; await k.query(`UPDATE documents SET data = data || jsonb_build_object('code', $3::text) WHERE tenant_id=$1 AND collection='${col}' AND id=$2 AND COALESCE(btrim(data->>'code'), '') = ''`, [tid, r.id, fmtCode(K_, m)]); n++; }
+    }
+    return n;
   };
   return c ? run(c) : tx(run);
 }
-/** the next free code: one more than the highest P-number in use */
-async function nextCode(c, tid) {
-  const m = (await c.query("SELECT COALESCE(MAX((substring(data->>'code' from '^[Pp]([0-9]{1,9})$'))::bigint), 0) AS m FROM documents WHERE tenant_id=$1 AND collection='products'", [tid])).rows[0].m;
-  const n = Number(m) + 1; return 'P' + (n < 10000 ? String(n).padStart(4, '0') : String(n));
-}
+/** the next free code: one more than the highest number in use */
+async function nextCode(c, tid, col) { const K_ = CODES[col]; return fmtCode(K_, Number((await c.query(maxSql(col, K_), [tid])).rows[0].m) + 1); }
 app.get('/api/data/:col', auth, colOk, wrap(async (req, res) => {
   const u = req.user, col = req.params.col;
-  if (col === 'products') await fillCodes(u.tenant_id);
+  if (CODES[col]) await fillCodes(u.tenant_id, null, [col]);
   const r = await q('SELECT id, data FROM documents WHERE tenant_id=$1 AND collection=$2', [u.tenant_id, col]);
   res.json({ docs: await docsFor(u, col, r.rows, {}) });
 }));
@@ -522,7 +526,7 @@ app.get('/api/data/:col', auth, colOk, wrap(async (req, res) => {
 app.get('/api/data', auth, wrap(async (req, res) => {
   const u = req.user; const cols = [...new Set(String(req.query.cols || '').split(',').filter((c) => COLLECTIONS.includes(c)))];
   if (!cols.length) return err(res, 400, 'Which collections?');
-  if (cols.includes('products')) await fillCodes(u.tenant_id);
+  { const cc = cols.filter((c) => CODES[c]); if (cc.length) await fillCodes(u.tenant_id, null, cc); }
   const r = await q('SELECT collection, id, data FROM documents WHERE tenant_id=$1 AND collection = ANY($2)', [u.tenant_id, cols]);
   const by = {}; cols.forEach((c) => (by[c] = [])); r.rows.forEach((x) => by[x.collection].push(x));
   const ctx = {}; const out = {};
@@ -797,14 +801,16 @@ app.put('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, res) 
   try { result = await tx(async (c) => {
     // Serialize stock-affecting writes per tenant so two cashiers can't sell the same last item.
     if (['sales', 'adjustments', 'lots', 'shipments', 'transfers', 'products', 'cargo'].includes(col)) await c.query('SELECT pg_advisory_xact_lock(hashtext($1))', [u.tenant_id]);
-    if (col === 'products') {
-      // its Product ID: kept from before when none is sent; a new item gets the next free one; two items never share one
+    if (CODES[col]) {
+      // its Product ID / Container ID: kept from before when none is sent; a new one gets the next free code; two never share one.
+      // No "-" in it: a batch is "<Product ID>-<Container ID>".
+      const K_ = CODES[col];
       const old = (await c.query('SELECT data FROM documents WHERE tenant_id=$1 AND collection=$2 AND id=$3', [u.tenant_id, col, id])).rows[0];
-      let code = String(body.code == null ? '' : body.code).trim().toUpperCase().slice(0, 24);
+      let code = String(body.code == null ? '' : body.code).trim().toUpperCase().replace(/[\s-]+/g, '').slice(0, 24);
       if (!code && old && old.data.code) code = String(old.data.code);
-      const taken = code ? (await c.query("SELECT data->>'name' AS name FROM documents WHERE tenant_id=$1 AND collection='products' AND id<>$2 AND upper(btrim(data->>'code'))=$3 LIMIT 1", [u.tenant_id, id, code])).rows[0] : null;
-      if (taken && old && String(old.data.code || '').toUpperCase() !== code) return { status: 409, error: 'Product ID ' + code + ' is already used by ' + (taken.name || 'another item') + '. Choose another one.' };
-      if (!code || taken) code = await nextCode(c, u.tenant_id); // a new item (or one saved offline at the same time as another): the next free code
+      const taken = code ? (await c.query(`SELECT data->>'name' AS name FROM documents WHERE tenant_id=$1 AND collection='${col}' AND id<>$2 AND upper(btrim(data->>'code'))=$3 LIMIT 1`, [u.tenant_id, id, code])).rows[0] : null;
+      if (taken && old && String(old.data.code || '').toUpperCase() !== code) return { status: 409, error: K_.what + ' ' + code + ' is already used by ' + (taken.name || 'another ' + K_.who) + '. Choose another one.' };
+      if (!code || taken) code = await nextCode(c, u.tenant_id, col); // a new one (or one saved offline at the same time as another): the next free code
       body.code = code;
     }
     const prev = (await c.query('SELECT data FROM documents WHERE tenant_id=$1 AND collection=$2 AND id=$3 FOR UPDATE', [u.tenant_id, col, id])).rows[0];

@@ -1134,3 +1134,13 @@ test('customer goods: invoice in USD, payments in USD or francs at their own rat
   assert.deepEqual(L.map((x) => x.amount).sort((a, b) => a - b), [60000, 122000]);
   assert.equal(KC.cfRow('cargo')[0], 'in');
 });
+
+test('Container IDs C001… and the batch of a line: P0003-C001', () => {
+  assert.equal(KC.nextCode([], 'C', 3), 'C001');
+  assert.equal(KC.nextCode([{ code: 'C007' }, { code: 'P0040' }, { code: 'c002' }], 'C', 3), 'C008');
+  assert.equal(KC.nextCode([{ code: 'C999' }], 'C', 3), 'C1000');
+  assert.equal(KC.batchOf({ code: 'P0003' }, { code: 'C001' }), 'P0003-C001');
+  assert.equal(KC.batchOf({ code: 'p0003' }, { code: 'c001' }), 'P0003-C001');
+  assert.equal(KC.batchOf({ code: 'P0003' }, null), '');
+  assert.equal(KC.batchOf({}, { code: 'C001' }), '');
+});

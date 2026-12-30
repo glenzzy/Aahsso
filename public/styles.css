@@ -4092,4 +4092,20 @@ button.cost-tile:hover{border-color:var(--brand)}
 @media (max-width:600px){.cost-tiles{grid-template-columns:1fr 1fr}}
 .pid-f{flex:0 0 118px}
 .pid-f .inp{text-transform:uppercase}
+.batch-t{display:inline-block;font:600 11px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;padding:0 6px;border-radius:6px;background:var(--line2);color:var(--ink2);white-space:nowrap;vertical-align:middle}
 .recv-card .pad .ssteps{margin-top:4px}
+/* Ship page + Add items window (v287) */
+.ship-tools{gap:10px;align-items:center;padding-bottom:4px}
+.ship-tools .search{min-width:220px}
+.chip-n{opacity:.65;font-variant-numeric:tabular-nums;margin-left:2px}
+.wt-scroll{max-height:460px;overflow:auto}
+.pid-t{display:inline-block;font:600 10.5px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;padding:0 5px;border-radius:5px;background:var(--line2);color:var(--ink2);margin-right:2px;vertical-align:1px}
+.sp-tools{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:6px 0 2px}
+.sp-tools .search{min-width:220px}
+.sp-all{white-space:nowrap}
+.sp-it.hide{display:none}
+.sp-n b{font-weight:500}
+.sp-sum{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center;padding:10px 4px 0;border-top:1px solid var(--line);margin-top:6px;font-size:12.5px}
+.sp-to{margin-bottom:8px}
+.sp-to .inp{max-width:420px}
+.sheet.wide .sp-list,.sp-box.bare .sp-list{max-height:min(52vh,460px)}

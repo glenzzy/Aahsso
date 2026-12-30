@@ -3,7 +3,10 @@
 const catOpts = () => Object.keys(stockCats());
 const subOpts = (cat) => (stockCats()[cat] || []);
 const lotStageBadge = (l) => { const x = K.C.lotX[l.id]; if (!x) return ''; return x.stage === 'warehouse' ? '<span class="badge ok">Warehouse</span>' : x.stage === 'transit' ? '<span class="badge info">' + esc((KC.SHIP_STATUSES.find((s) => s[0] === (byId('shipments', l.shipmentId) || {}).status) || [0, 'In transit'])[1]) + '</span>' : '<span class="badge acc">Waiting to ship</span>'; };
-const shipName = (id) => { const s = id && byId('shipments', id); return s ? (s.name || s.containerNo || 'Container') : '—'; };
+const shipName = (id) => { const s = id && byId('shipments', id); return s ? [s.code, s.name || s.containerNo || (s.code ? '' : 'Container')].filter(Boolean).join(' · ') : '—'; };
+/** a purchase line's batch: P0003-C001 (its item's Product ID and its container's ID; '' when not in a container) */
+const lotBatch = (l) => (l && l.shipmentId ? KC.batchOf(byId('products', l.productId), byId('shipments', l.shipmentId)) : '');
+const batchTag = (l) => { const b = lotBatch(l); return b ? '<span class="batch-t" title="Batch: Product ID - Container ID">' + esc(b) + '</span>' : ''; };
 
 /* ---------- stock ---------- */
 function stockList() {
@@ -19,7 +22,7 @@ function stockList() {
     if (f === 'problems') return x.oversold > 0;
     if (f === 'kitchen') return KC.kitchenOnly(p);
     return true;
-  }).filter((p) => !cat || p.category === cat).filter((p) => !q || ((p.code || '') + ' ' + p.name + ' ' + (p.subcategory || '') + ' ' + (p.barcode || '') + ' ' + (p.brand || '') + ' ' + (p.model || '') + ' ' + (p.supplier || '')).toLowerCase().includes(q))
+  }).filter((p) => !cat || p.category === cat).filter((p) => !q || ((p.code || '') + ' ' + (/^p\S*-/.test(q) ? K.C.prodX[p.id].lotIds.map((id) => lotBatch(byId('lots', id))).join(' ') : '') + ' ' + p.name + ' ' + (p.subcategory || '') + ' ' + (p.barcode || '') + ' ' + (p.brand || '') + ' ' + (p.model || '') + ' ' + (p.supplier || '')).toLowerCase().includes(q))
     .sort((a, b) => f === 'expiring' ? (K.C.prodX[a.id].nextExpiry || '').localeCompare(K.C.prodX[b.id].nextExpiry || '') : a.name.localeCompare(b.name));
 }
 VIEWS.stock = {
@@ -101,7 +104,7 @@ function productExpand(p) {
     (seeCost() ? '<div><div class="faint tiny">Sold</div><div class="b">' + fmt(x.sold) + '</div></div><div><div class="faint tiny">Revenue</div><div class="b money">' + F(x.revenue) + '</div></div><div><div class="faint tiny">Profit</div><div class="b money" style="color:var(--ok)">' + F(x.profit) + '</div></div><div><div class="faint tiny">Margin</div><div class="b">' + (x.revenue ? pct(x.profit / x.revenue * 100) : '—') + '</div></div>' : '') + '</div>' +
     '<div class="tiny muted mt">' + [p.code ? 'Product ID: <b>' + esc(p.code) + '</b>' : '', p.barcode ? 'Barcode: <b>' + esc(p.barcode) + '</b>' : '', p.supplier ? 'Usual supplier: <b>' + esc(p.supplier) + '</b>' : '', 'Low stock at <b>' + fmt(KC.lowAt(p, S())) + '</b>', num(p.moq) > 0 ? 'Min. order <b>' + fmt(p.moq) + '</b>' : ''].filter(Boolean).join(' · ') + '</div>' +
     (stockCapped() ? '<div class="tiny muted mt">In stock: <b>' + qtyTxt(x.available) + '</b></div>' : '<div class="tw mt"><table class="t"><thead><tr><th>Bought</th><th>Where</th><th>' + (isStore() ? 'Status' : 'Container') + '</th><th class="r">Qty</th><th class="r">Left</th>' + (seeCost() ? '<th class="r">Paid</th><th class="r">' + (isStore() ? 'Cost' : 'Landed') + '/unit</th>' : '') + '<th>Expiry</th></tr></thead><tbody>' +
-    lots.map((l) => { const lx = K.C.lotX[l.id]; return '<tr><td class="nowrap">' + fmtDate(l.purchaseDate) + '</td><td>' + esc(l.vendor || l.sourceType || '') + '</td><td>' + (isStore() ? '' : esc(shipName(l.shipmentId)) + '<br>') + lotStageBadge(l) + (l.reservedFor ? '<br><span class="badge acc">For ' + esc(custName(l.reservedFor)) + '</span>' : '') + '</td><td class="r">' + l.qty + (lx.received < num(l.qty) ? '<div class="tiny" style="color:var(--bad)">−' + (num(l.qty) - lx.received) + ' lost</div>' : '') + '</td><td class="r b">' + (l.reservedFor ? lx.clientAvail : lx.stage === 'warehouse' ? lx.available : '—') + '</td>' + (seeCost() ? '<td class="r money">' + money(l.unitCost, l.currency) + '</td><td class="r money">' + fmt(lx.landedUnit) + '</td>' : '') + '<td class="nowrap">' + (l.expiry ? fmtDate(l.expiry) : '—') + '</td></tr>'; }).join('') +
+    lots.map((l) => { const lx = K.C.lotX[l.id]; return '<tr><td class="nowrap">' + fmtDate(l.purchaseDate) + '</td><td>' + esc(l.vendor || l.sourceType || '') + '</td><td>' + (isStore() ? '' : esc(shipName(l.shipmentId)) + (lotBatch(l) ? ' ' + batchTag(l) : '') + '<br>') + lotStageBadge(l) + (l.reservedFor ? '<br><span class="badge acc">For ' + esc(custName(l.reservedFor)) + '</span>' : '') + '</td><td class="r">' + l.qty + (lx.received < num(l.qty) ? '<div class="tiny" style="color:var(--bad)">−' + (num(l.qty) - lx.received) + ' lost</div>' : '') + '</td><td class="r b">' + (l.reservedFor ? lx.clientAvail : lx.stage === 'warehouse' ? lx.available : '—') + '</td>' + (seeCost() ? '<td class="r money">' + money(l.unitCost, l.currency) + '</td><td class="r money">' + fmt(lx.landedUnit) + '</td>' : '') + '<td class="nowrap">' + (l.expiry ? fmtDate(l.expiry) : '—') + '</td></tr>'; }).join('') +
     '</tbody></table></div>') + '<div class="row wrap mt">' + (can('stockEdit') ? '<button class="btn sm" data-a="editProduct" data-id="' + p.id + '">' + ic('edit', 'sm') + (barPrices() ? 'Edit' : 'Edit / price') + '</button>' : '') + (can('lossReport') || can('stockEdit') ? '<button class="btn sm" data-a="lossNew" data-id="' + p.id + '">' + ic('alert', 'sm') + 'Record loss</button>' : '') + (can('stockEdit') ? '<button class="btn sm" data-a="adjustStock" data-id="' + p.id + '">' + ic('check', 'sm') + 'Correct count</button>' : '') + '<button class="btn sm" data-a="itemHistory" data-id="' + p.id + '">' + ic('clock', 'sm') + 'History</button><button class="btn sm" data-a="labelOne" data-id="' + p.id + '">' + ic('barcode', 'sm') + 'Label</button>' + (x.available > 0 ? '<button class="btn sm pri" data-a="sellThis" data-id="' + p.id + '">' + ic('sell', 'sm') + 'Sell</button>' : '') + '</div></div>';
 }
 A.stTab = (el) => { K.ui.stockTab = el.dataset.v; render(true); };
@@ -254,7 +257,7 @@ function editProduct(id) {
     ['markup', 'minMarkup', 'wholesaleMarkup'].forEach((k) => { if (k in v) v[k] = v[k] === '' ? null : num(v[k]); });
     ['priceMax', 'priceMin', 'priceWholesale', 'bulkQty'].forEach((k) => { if (k in v) v[k] = v[k] === '' ? null : num(v[k]); });
     if (v.barcode && K.raw.products.some((o) => o.id !== id && o.barcode === v.barcode)) return toast('Another item already uses this barcode', true);
-    v.code = String(v.code || '').trim().toUpperCase() || p.code || ''; { const o = KC.byCode(K.raw.products.filter((q) => q.id !== id), v.code); if (o) return toast(tr('Product ID') + ' ' + v.code + ' ' + tr('is already used by') + ' ' + o.name, true); }
+    v.code = String(v.code || '').toUpperCase().replace(/[\s-]+/g, '') || p.code || ''; { const o = KC.byCode(K.raw.products.filter((q) => q.id !== id), v.code); if (o) return toast(tr('Product ID') + ' ' + v.code + ' ' + tr('is already used by') + ' ' + o.name, true); }
     v.lowStock = v.lowStock === '' ? null : Math.max(0, num(v.lowStock)); v.moq = v.moq === '' ? null : Math.max(0, num(v.moq)); v.supplier = String(v.supplier || '').trim();
     v.size = v.size === '' ? null : num(v.size);
     if ('shopShow' in v) { v.shopHidden = !v.shopShow; delete v.shopShow; v.shopDesc = String(v.shopDesc || '').slice(0, 1500); }
@@ -458,6 +461,7 @@ function buyLineCols(oneCur, extra) {
   ].concat(extra || []).concat([
     st ? null : { k: 'where', label: 'Where', core: true, v: (r) => whereTxt([r.l]), html: (r) => whereHtml([r.l]) + (r.l.shipmentId && r.x.stage === 'transit' ? '<span class="dt-sub">' + esc(shipName(r.l.shipmentId)) + '</span>' : ''), g: (rs) => whereOf(lotsOfRows(rs)).length > 1 ? whereHtml(lotsOfRows(rs)) : '' },
     st ? null : { k: 'ship', label: 'Shipment', v: (r) => r.l.shipmentId ? shipName(r.l.shipmentId) : '', cls: 'mut' },
+    st ? null : { k: 'batch', label: 'Batch', core: K.raw.lots.some((l) => l.shipmentId), v: (r) => lotBatch(r.l), cls: 'mut nowrap' },
   ]);
 }
 function receiptTable(groups) {
@@ -707,7 +711,7 @@ function pmBar(sh, g) {
   if (!sh._mv) return '';
   const by = new Map();
   g.lots.forEach((l) => { const w = pmWhere(l); const k = w.k === 'ship' ? (w.done ? 'stock' : 's:' + w.s.id) : w.k;
-    const o = by.get(k) || { lab: k === 'wait' ? 'Waiting to ship' : k === 'stock' ? 'In stock' : (w.s.name || 'Shipment') + ' · ' + tr(KC.SHIP_STEPS[w.i][1]), cls: k === 'wait' ? 'acc' : k === 'stock' ? 'ok' : 'info', u: 0 };
+    const o = by.get(k) || { lab: k === 'wait' ? 'Waiting to ship' : k === 'stock' ? 'In stock' : shipName(w.s.id) + ' · ' + tr(KC.SHIP_STEPS[w.i][1]), cls: k === 'wait' ? 'acc' : k === 'stock' ? 'ok' : 'info', u: 0 };
     o.u += num(l.qty); by.set(k, o); });
   return '<div class="card pad mb pm-bar"><div class="pm-where"><span class="tiny muted">Where the units are</span>' + [...by.values()].map((o) => '<span class="badge ' + o.cls + '">' + esc(o.lab) + ' · ' + fmt(o.u) + '</span>').join('') + '</div>' +
     pmAct(sh) + '</div>';
@@ -753,7 +757,7 @@ function pmMove(ids, one, psh) {
   const sameShip = inShip && ws.every((w) => w.k === 'ship' && !w.done && w.s.id === inShip.s.id);
   // where it most likely goes: waiting → the newest open container (or a new one); in a container → back to waiting
   const def = ws.every((w) => w.k === 'wait') ? (open.length ? open[open.length - 1].id : '__new') : sameShip ? 'wait' : 'wait';
-  const shipLab = (s) => (s.name || 'Shipment') + ' · ' + tr(KC.SHIP_STEPS[KC.stepOf(s.status)][1]);
+  const shipLab = (s) => shipName(s.id) + ' · ' + tr(KC.SHIP_STEPS[KC.stepOf(s.status)][1]);
   const opt = (v, l) => '<option value="' + esc(v) + '"' + (def === v ? ' selected' : '') + '>' + esc(l) + '</option>';
   const toOpts = opt('wait', tr('Waiting to ship')) + '<optgroup label="' + esc(tr('In a container')) + '">' + open.map((s) => opt(s.id, shipLab(s))).join('') + opt('__new', '+ ' + tr('New container')) + '</optgroup>' + opt('stock', tr('In stock · no shipping'));
   const kindOf = (v) => (v === 'wait' || v === 'stock' ? v : 'ship');
@@ -942,14 +946,19 @@ function shipForm(id) {
   const n = K.raw.shipments.length + 1;
   const sh = openSheet({
     title: id ? 'Edit shipment' : 'New shipment',
-    body: '<div class="col">' + field('Name', inp('name', s.name || 'Shipment #' + n + ' – ' + MONTHS[new Date().getMonth()] + ' ' + new Date().getFullYear())) + (id ? '' : shipPickHTML()) + '<h3 class="mt">Container</h3><div class="grid2">' + field('Booking no.', inp('bookingNo', s.bookingNo)) + field('Container no.', inp('containerNo', s.containerNo, 'placeholder="MSCU1234567"')) + field('Seal no.', inp('sealNo', s.sealNo)) + field('Size', sel('size', ["20'", "40'", "40' HC", "45' HC"], s.size)) +
+    body: '<div class="col"><div class="row"><div class="pid-f">' + field('Container ID', inp('code', s.code || '', 'maxlength="24" autocapitalize="characters" autocomplete="off" placeholder="' + esc(KC.nextCode(K.raw.shipments, 'C', 3)) + '"')) + '</div><div class="grow">' + field('Name', inp('name', s.name || 'Shipment #' + n + ' – ' + MONTHS[new Date().getMonth()] + ' ' + new Date().getFullYear())) + '</div></div>' + (id ? '' : shipPickHTML()) + '<h3 class="mt">Container</h3><div class="grid2">' + field('Booking no.', inp('bookingNo', s.bookingNo)) + field('Container no.', inp('containerNo', s.containerNo, 'placeholder="MSCU1234567"')) + field('Seal no.', inp('sealNo', s.sealNo)) + field('Size', sel('size', ["20'", "40'", "40' HC", "45' HC"], s.size)) +
       field('Shipping line', inp('carrier', s.carrier, 'placeholder="MSC, Maersk, CMA CGM…"')) + field('Clearing agent (Douala)', inp('agent', s.agent)) + field('Ship from', inp('origin', s.origin)) + field('Ship to', inp('destination', s.destination)) + '</div><h3 class="mt">Progress</h3><div class="grid2">' +
       (id ? field('Step', sel('status', KC.SHIP_STEPS.filter(([k]) => k !== 'received' || KC.stepOf(s.status) === 3), KC.SHIP_STEPS[KC.stepOf(s.status)][0]) + (KC.stepOf(s.status) < 3 ? '<div class="hint">' + tr('To put it in stock: Next step → count what arrived.') + '</div>' : '')) : '') + field('Loaded on', inp('loadedAt', s.loadedAt, 'type="date"')) + field('Sailed on', inp('departedAt', s.departedAt, 'type="date"')) + field('ETA in Cameroon', inp('eta', s.eta, 'type="date"')) + field('Arrived on', inp('arrivedAt', s.arrivedAt, 'type="date"')) + (s.receivedAt ? field('Received on', inp('receivedAt', s.receivedAt, 'type="date"')) : '') + '</div>' + field('Notes', '<textarea class="inp" name="notes">' + esc(s.notes || '') + '</textarea>') + '</div>',
     foot: (id ? '<button class="btn danger" id="sDel">' + ic('trash') + '</button>' : '') + '<button class="btn grow" data-a="sheetClose">Cancel</button><button class="btn pri grow" id="sSave">Save</button>',
   });
   $('#sSave', sh).onclick = async () => { const v = formVals(sh); Object.keys(v).filter((k) => k.startsWith('sq_') || k.startsWith('sp_')).forEach((k) => delete v[k]); v.fxRates = Object.assign({}, s.fxRates || S().fxRates || {}); v.fxRate = v.fxRates.USD || num(s.fxRate) || num(S().fxRate) || 600;
     if (!v.status || KC.stepOf(v.status) === KC.stepOf(s.status)) v.status = s.status; // the same step: keep what it was (an older in-between key)
-    else if (KC.stepOf(v.status) === 3) v.status = s.status; // in stock only by counting it (Next step) const o = Object.assign({ costs: [] }, s, v, { id: id || uid('sh_') }); const pick = id ? [] : readShipPick(sh);
+    else if (KC.stepOf(v.status) === 3) v.status = s.status; // in stock only by counting it (Next step)
+    v.code = String(v.code || '').toUpperCase().replace(/[\s-]+/g, '');
+    if (!v.code) delete v.code; // left empty: keep its ID (a new one gets the next C number)
+    const dup = v.code && K.raw.shipments.find((x) => x.id !== id && String(x.code || '').toUpperCase() === v.code);
+    if (dup) return toast(tr('Container ID') + ' ' + v.code + ' ' + tr('is already used by') + ' ' + (dup.name || dup.code) + '.', true);
+    const o = Object.assign({ costs: [] }, s, v, { id: id || uid('sh_') }); const pick = id ? [] : readShipPick(sh);
     if (pick === false) return;
     if (await save('shipments', o)) { for (const [lid, q] of pick) { const l = byId('lots', lid); if (l) await shipUnits(l, q, o.id); } closeSheet(); scheduleRender(); refreshSheets(); if (!id) { openShip(o.id); toast(pick.length ? fmt(pick.reduce((a, x) => a + x[1], 0)) + ' units put in ' + (o.name || 'the shipment') : 'Shipment created — add its items on the Items tab'); } } };
   if (!id) wireShipPick(sh);
@@ -960,7 +969,7 @@ function openShip(id, tab) {
   const sh = openSheet({ title: 'Shipment', wide: true, body: '' }); sh._tab = tab || 'sum';
   sh._refresh = () => {
     const s = byId('shipments', id); if (!s) return closeSheet(); const x = K.C.shipX[s.id];
-    $('.sh h2', sh).textContent = s.name || 'Shipment';
+    $('.sh h2', sh).textContent = shipName(s.id);
     const lots = K.raw.lots.filter((l) => l.shipmentId === id);
     const goods = (K.raw.cargo || []).filter((g) => g.shipmentId === id && !g.cancelled);
     const T = [['sum', 'Overview'], ['items', 'Items (' + lots.length + ')'], ['costs', 'Costs (' + (s.costs || []).length + ')'], ['cargo', tr('Customer goods') + ' (' + goods.length + ')'], ['recv', KC.stepOf(s.status) === 3 ? 'Counts' : 'Count & receive']];
@@ -979,8 +988,8 @@ function openShip(id, tab) {
       const free = K.raw.lots.filter((l) => K.C.lotX[l.id].stage === 'us');
       body += '<div class="row wrap mb"><button class="btn pri" data-a="shAddItems" data-id="' + id + '"' + (free.length ? '' : ' disabled') + '>' + ic('plus') + 'Add items waiting to ship (' + free.length + ')</button></div>' +
         '<div class="tiny muted mb">' + (lots.some((l) => num(l.weightKg)) ? 'Total weight: <b>' + fmtKg(lots.reduce((a, l) => a + num(l.weightKg) * num(l.qty), 0)) + '</b> · ' : '') + 'Tip: if you don\'t know exactly what went in, add everything you bought. Record what was missing on the <b>Receive</b> tab or later with a stock count.</div>' +
-        '<div class="card tw"><table class="t"><thead><tr><th>Item</th><th class="r">Qty</th><th class="r">Paid</th><th class="r">Landed/unit</th><th class="r">Sold</th><th></th></tr></thead><tbody>' +
-        lots.map((l) => { const p = byId('products', l.productId) || {}; const lx = K.C.lotX[l.id]; return '<tr><td><div class="ph-row">' + photoBtn(p, 36, 9) + '<div>' + esc(p.name) + '<div class="tiny faint">' + esc(l.vendor || '') + ' · ' + fmtDate(l.purchaseDate) + '</div></div></div></td><td class="r">' + (stIdx(s.status) < 5 && can('containers') ? '<input class="inp sq-in" inputmode="numeric" data-shq="' + l.id + '" value="' + num(l.qty) + '" aria-label="Units shipped">' + (waitOf(l) ? '<div class="tiny faint">+' + fmt(waitOf(l)) + ' waiting</div>' : '') : fmt(l.qty)) + '</td><td class="r money">' + money(l.unitCost, l.currency) + '</td><td class="r money">' + fmt(lx.landedUnit) + '</td><td class="r">' + lx.sold + '</td><td><button class="icon-btn" data-a="shRemoveLot" data-id="' + l.id + '">' + ic('x', 'sm') + '</button></td></tr>'; }).join('') + '</tbody></table>' + (lots.length ? '' : '<div class="empty small">No items yet.</div>') + '</div>';
+        '<div class="card tw"><table class="t"><thead><tr><th>' + tr('Batch') + '</th><th>Item</th><th>' + tr('Supplier') + ' · ' + tr('bought') + '</th><th class="r">Qty</th><th class="r">Paid</th><th class="r">Landed/unit</th><th class="r">Sold</th><th></th></tr></thead><tbody>' +
+        lots.map((l) => { const p = byId('products', l.productId) || {}; const lx = K.C.lotX[l.id]; return '<tr><td class="nowrap">' + (batchTag(l) || '<span class="faint">—</span>') + '</td><td><div class="ph-row">' + photoBtn(p, 36, 9) + '<div>' + esc(p.name) + '</div></div></td><td class="mut">' + esc([l.vendor, fmtDate(l.purchaseDate)].filter(Boolean).join(' · ')) + '</td><td class="r">' + (stIdx(s.status) < 5 && can('containers') ? '<input class="inp sq-in" inputmode="numeric" data-shq="' + l.id + '" value="' + num(l.qty) + '" aria-label="Units shipped">' + (waitOf(l) ? '<div class="tiny faint">+' + fmt(waitOf(l)) + ' waiting</div>' : '') : fmt(l.qty)) + '</td><td class="r money">' + money(l.unitCost, l.currency) + '</td><td class="r money">' + fmt(lx.landedUnit) + '</td><td class="r">' + lx.sold + '</td><td><button class="icon-btn" data-a="shRemoveLot" data-id="' + l.id + '">' + ic('x', 'sm') + '</button></td></tr>'; }).join('') + '</tbody></table>' + (lots.length ? '' : '<div class="empty small">No items yet.</div>') + '</div>';
     } else if (sh._tab === 'cargo') {
       body += cargoShipTab(s);
     } else if (sh._tab === 'costs') {
@@ -991,8 +1000,8 @@ function openShip(id, tab) {
         '<div class="tiny muted mb">' + tr('Tap a box to add or change it. Each cost is for the whole container: it is spread over its items by purchase value, so expensive items carry more of the freight and customs.') + '</div>' + tbl('US') + tbl('CM');
     } else {
       body += '<div class="alert info mb">' + tr('Count the whole container once: enter only what was missing or damaged. Then tap Received · put in stock — all its items can be sold.') + '</div>' +
-        '<div class="card tw"><table class="t"><thead><tr><th>Item</th><th class="r">Shipped</th><th class="r">Missing</th><th class="r">Damaged</th></tr></thead><tbody>' +
-        lots.map((l) => { const p = byId('products', l.productId) || {}; return '<tr><td>' + esc(p.name) + '</td><td class="r">' + l.qty + '</td><td class="r"><input class="inp" style="width:70px;min-height:36px" inputmode="numeric" data-rv="recvMissing" data-id="' + l.id + '" value="' + (l.recvMissing || '') + '" placeholder="0"></td><td class="r"><input class="inp" style="width:70px;min-height:36px" inputmode="numeric" data-rv="recvDamaged" data-id="' + l.id + '" value="' + (l.recvDamaged || '') + '" placeholder="0"></td></tr>'; }).join('') + '</tbody></table></div>' +
+        '<div class="card tw"><table class="t"><thead><tr><th>' + tr('Batch') + '</th><th>Item</th><th class="r">Shipped</th><th class="r">Missing</th><th class="r">Damaged</th></tr></thead><tbody>' +
+        lots.map((l) => { const p = byId('products', l.productId) || {}; return '<tr><td class="nowrap">' + batchTag(l) + '</td><td>' + esc(p.name) + '</td><td class="r">' + l.qty + '</td><td class="r"><input class="inp" style="width:70px;min-height:36px" inputmode="numeric" data-rv="recvMissing" data-id="' + l.id + '" value="' + (l.recvMissing || '') + '" placeholder="0"></td><td class="r"><input class="inp" style="width:70px;min-height:36px" inputmode="numeric" data-rv="recvDamaged" data-id="' + l.id + '" value="' + (l.recvDamaged || '') + '" placeholder="0"></td></tr>'; }).join('') + '</tbody></table></div>' +
         (allLocs().length > 1 ? '<div class="mt">' + field('Unload into', sel('recvLoc', allLocs().map((L) => [L.id, L.name]), s.locationId || K.loc, 'id="recvLoc"')) + '</div>' : '') +
         '<div class="row wrap mt"><button class="btn" data-a="shSaveRecv" data-id="' + id + '">Save counts</button>' + (KC.stepOf(s.status) < 3 ? '<button class="btn pri" data-a="shReceive" data-id="' + id + '">' + ic('check') + tr('Received · put in stock') + '</button>' : '<span class="badge ok">' + tr('Received') + ' ' + fmtDate(s.receivedAt) + '</span>') + '</div>';
     }
@@ -1027,17 +1036,25 @@ async function saveRecv(el) { const sh = el.closest('.scrim'); for (const i of $
 A.shSaveRecv = async (el) => { await saveRecv(el); refreshSheets(); scheduleRender(); toast('Counts saved'); };
 A.shRemoveLot = async (el) => { const l = byId('lots', el.dataset.id); if (K.C.lotX[l.id].sold > 0) return toast('Item already has sales', true); await unshipUnits(l, num(l.qty)); refreshSheets(); scheduleRender(); toast('Back to waiting to ship'); };
 A.shAddItems = (el) => {
-  const id = el.dataset.id; const free = K.raw.lots.filter((l) => K.C.lotX[l.id].stage === 'us');
+  const free = K.raw.lots.filter((l) => K.C.lotX[l.id].stage === 'us');
   if (!free.length) return toast('Nothing is waiting to ship. Record what you bought abroad in Buy first.', true);
-  const sx = byId('shipments', id);
-  const sh = openSheet({ title: 'Add items to ' + ((sx && sx.name) || 'the shipment'), body: shipPickHTML(true), foot: '<button class="btn grow" data-a="sheetClose">Cancel</button><button class="btn pri grow" id="afGo">Add to shipment</button>' });
-  wireShipPick(sh);
+  const fixed = el.dataset.id ? byId('shipments', el.dataset.id) : null; const pre = el.dataset.lot ? [el.dataset.lot] : [];
+  const open = K.raw.shipments.filter((s) => KC.stepOf(s.status) < 2 && shipAtPlace(s)).sort((a, b) => KC.stepOf(a.status) - KC.stepOf(b.status) || (b.createdAt || '').localeCompare(a.createdAt || ''));
+  const label = (s) => shipName(s.id) + ' · ' + tr(KC.SHIP_STEPS[KC.stepOf(s.status)][1]);
+  const pickBox = fixed ? '' : '<div class="sp-to">' + field(tr('Put them in'), sel('spTo', open.map((s) => [s.id, label(s)]).concat([['__new', '+ ' + tr('New container') + ' (' + KC.nextCode(K.raw.shipments, 'C', 3) + ')']]), open.length ? open[0].id : '__new', 'id="spTo"')) + '</div>';
+  const sh = openSheet({ title: fixed ? tr('Add items to') + ' ' + shipName(fixed.id) : tr('Put items in a container'), wide: true, body: pickBox + shipPickHTML(true, pre), foot: '<button class="btn grow" data-a="sheetClose">Cancel</button><button class="btn pri grow" id="afGo" disabled>' + tr('Add to shipment') + '</button>' });
+  wireShipPick(sh, (n, u) => { const b = $('#afGo', sh); b.disabled = !n; b.textContent = n ? tr('Add') + ' ' + fmt(u) + ' ' + (u === 1 ? tr('unit') : tr('units')) : tr('Tick the items to add'); });
   $('#afGo', sh).onclick = async () => {
     const pick = readShipPick(sh); if (pick === false) return; if (!pick.length) return toast('Choose at least one item', true);
-    if (sx && stIdx(sx.status) >= 3 && !(await confirmLocalAdd(sx, pick))) return; // already in Cameroon: say what this does first
-    for (const [lid, q] of pick) { const l = byId('lots', lid); if (l) await shipUnits(l, q, id); }
+    let sx = fixed;
+    if (!sx) { const to = $('#spTo', sh).value; if (to !== '__new') sx = byId('shipments', to);
+      else { const n = K.raw.shipments.length + 1; const o = { id: uid('sh_'), name: 'Shipment #' + n + ' – ' + MONTHS[new Date().getMonth()] + ' ' + new Date().getFullYear(), status: 'planning', origin: shipOrigin(), destination: shipDest(), size: "40' HC", costs: [], fxRates: Object.assign({}, S().fxRates || { USD: S().fxRate }), fxRate: num((S().fxRates || {}).USD) || num(S().fxRate) || 600 };
+        if (!(await save('shipments', o))) return; sx = byId('shipments', o.id) || o; } }
+    if (!sx) return toast('Choose a container', true);
+    if (stIdx(sx.status) >= 3 && !(await confirmLocalAdd(sx, pick))) return; // already in Cameroon: say what this does first
+    for (const [lid, q] of pick) { const l = byId('lots', lid); if (l) await shipUnits(l, q, sx.id); }
     closeSheet(); refreshSheets(); scheduleRender(); const units = pick.reduce((x, p) => x + p[1], 0);
-    toast(fmt(units) + ' unit' + (units === 1 ? '' : 's') + ' added' + (sx && stIdx(sx.status) >= 5 ? ' — already in the warehouse, ready to sell' : ''));
+    toast(fmt(units) + ' unit' + (units === 1 ? '' : 's') + ' ' + tr('put in') + ' ' + shipName(sx.id) + (stIdx(sx.status) >= 5 ? ' — already in the warehouse, ready to sell' : ''));
   };
 };
 A.shCost = (el) => {
@@ -1439,24 +1456,27 @@ function trSlip(t) {
 }
 
 /* ---------- tables: containers, transfers ---------- */
-function shipTable(ships, tid) {
+function shipTable(ships, tid, empty) {
   const X = (s) => K.C.shipX[s.id]; const cost = seeCost();
   const stLabel = (s) => (KC.SHIP_STATUSES.find((q) => q[0] === s.status) || [0, s.status || ''])[1];
   const pctSold = (s) => X(s).units ? X(s).unitsSold / X(s).units * 100 : 0;
   return dataTable({
-    id: tid || 'shipList', rows: ships, noun: 'shipment', empty: '<div class="big">🚢</div>No shipments in progress. Tap <b>New shipment</b> when you start consolidating goods.',
+    id: tid || 'shipList', rows: ships, noun: 'container', empty: empty || '<div class="big">🚢</div>No shipments in progress. Tap <b>New shipment</b> when you start consolidating goods.',
     rowAttr: (s) => ' data-a="openShip" data-id="' + s.id + '"',
     cols: [
+      { k: 'code', label: 'Container ID', core: true, v: (s) => s.code || '', cls: 'b nowrap' },
       { k: 'name', label: 'Shipment', core: true, v: (s) => s.name || 'Container', html: (s) => '<b>' + esc(s.name || 'Container') + '</b>' },
-      { k: 'no', label: 'Container no.', core: true, v: (s) => s.containerNo || '', cls: 'mut' },
+      { k: 'no', label: 'Container no.', v: (s) => s.containerNo || '', cls: 'mut' },
       { k: 'book', label: 'Booking no.', v: (s) => s.bookingNo || '', cls: 'mut' },
       { k: 'carrier', label: 'Carrier', v: (s) => s.carrier || '' },
       { k: 'origin', label: 'From', v: (s) => s.origin || '' },
       { k: 'dest', label: 'To', v: (s) => s.destination || '' },
       { k: 'status', label: 'Step', core: true, v: (s) => KC.stepOf(s.status), html: (s) => '<span class="badge ' + (KC.stepOf(s.status) === 3 ? 'ok' : 'info') + '">' + esc(tr(stLabel(s))) + '</span>' },
       can('containers') ? { k: 'next', label: '', core: true, v: () => '', html: (s) => shipNextBtn(s, 'sm') } : null,
+      { k: 'lines', label: 'Items', core: true, num: true, v: (s) => K.raw.lots.filter((l) => l.shipmentId === s.id).length },
+      { k: 'cg', label: 'Customer goods', num: true, v: (s) => (K.raw.cargo || []).filter((g) => g.shipmentId === s.id && !g.cancelled).length },
       { k: 'loaded', label: 'Loaded', v: (s) => s.loadedAt || '', html: (s) => dtDate(s.loadedAt) },
-      { k: 'eta', label: 'ETA', v: (s) => s.eta || '', html: (s) => dtDate(s.eta) },
+      { k: 'eta', label: 'ETA', core: true, v: (s) => s.eta || '', html: (s) => dtDate(s.eta) },
       { k: 'arrived', label: 'Arrived', v: (s) => s.arrivedAt || '', html: (s) => dtDate(s.arrivedAt) },
       { k: 'units', label: 'Units', core: true, num: true, v: (s) => X(s).units, total: (rows) => fmt(dtSum(rows, (s) => X(s).units)) },
       { k: 'goods', label: 'Goods', money: true, v: (s) => Math.round(X(s).goodsX) },
@@ -1523,23 +1543,40 @@ A.shBox = (el) => {
 
 /* ---------- choosing what goes in a shipment: whole lines or part of them ---------- */
 /** Items waiting to ship with a tick and a "units to ship" box each (all units by default). */
-function shipPickHTML(inSheet) {
-  const free = K.raw.lots.filter((l) => K.C.lotX[l.id].stage === 'us').sort((a, b) => (a.purchaseDate || '').localeCompare(b.purchaseDate || ''));
+function shipPickHTML(inSheet, pre) {
+  const free = K.raw.lots.filter((l) => K.C.lotX[l.id].stage === 'us' && (typeof lotAtPlace !== 'function' || lotAtPlace(l))).sort((a, b) => (a.purchaseDate || '').localeCompare(b.purchaseDate || '') || ((byId('products', a.productId) || {}).name || '').localeCompare((byId('products', b.productId) || {}).name || ''));
   if (!free.length) return '<div class="alert info">' + ic('buy', 'sm') + '<div>Nothing is waiting to ship yet. You can add items to this shipment later, once you record purchases made abroad.</div></div>';
-  const units = free.reduce((a, l) => a + num(l.qty), 0);
-  return '<div class="sp-box' + (inSheet ? ' bare' : '') + '"><div class="row between wrap"><b>' + (inSheet ? 'Waiting to ship' : 'What goes in this shipment') + '</b><label class="toggle"><input type="checkbox" id="spAll" checked> All · <span id="spSum">' + fmt(units) + ' of ' + fmt(units) + ' units</span></label></div>' +
-    '<div class="sp-head"><span></span><span>Item</span><span class="r">Units to ship</span></div>' +
-    '<div class="sp-list">' + free.map((l) => { const p = byId('products', l.productId) || {}; return '<label class="sp-it"><input type="checkbox" data-sp="' + l.id + '" checked><span class="grow">' + esc(p.name || '?') + '<span class="sub">' + esc([l.vendor, fmtDate(l.purchaseDate)].filter(Boolean).join(' · ')) + '</span></span>' +
-      '<span class="sp-q"><input class="inp" inputmode="numeric" data-sq="' + l.id + '" data-max="' + num(l.qty) + '" value="' + num(l.qty) + '" aria-label="Units of ' + esc(p.name || '') + ' to ship"><span class="sp-of">of ' + fmt(l.qty) + '</span></span></label>'; }).join('') + '</div>' +
+  const units = free.reduce((a, l) => a + num(l.qty), 0); const cost = seeCost(); const on = (l) => pre && pre.includes(l.id);
+  return '<div class="sp-box' + (inSheet ? ' bare' : '') + '">' + (inSheet ? '' : '<b>' + tr('What goes in this shipment') + '</b>') +
+    '<div class="sp-tools"><div class="search grow">' + ic('search') + '<input class="inp" id="spQ" type="search" autocomplete="off" placeholder="' + esc(tr('Search Product ID, item, supplier, category…')) + '" aria-label="' + esc(tr('Search items waiting to ship')) + '"></div>' +
+    '<label class="toggle sp-all"><input type="checkbox" id="spAll"> <span id="spAllL">' + tr('Tick all') + ' (' + fmt(free.length) + ')</span></label></div>' +
+    '<div class="sp-head"><span></span><span>' + tr('Item') + '</span><span class="r">' + tr('Units to ship') + '</span></div>' +
+    '<div class="sp-list">' + free.map((l) => { const p = byId('products', l.productId) || {}; const unit = (K.C.lotX[l.id] || {}).paidX || 0;
+      const find = [p.code, p.name, p.category, p.subcategory, l.vendor, p.supplier, p.barcode, fmtDate(l.purchaseDate)].filter(Boolean).join(' ').toLowerCase();
+      return '<label class="sp-it" data-s="' + esc(find) + '"><input type="checkbox" data-sp="' + l.id + '"' + (on(l) ? ' checked' : '') + '><span class="sp-n">' + (p.code ? '<span class="pid-t">' + esc(p.code) + '</span> ' : '') + '<b>' + esc(p.name || '?') + '</b>' +
+        '<span class="sub">' + esc([p.category, l.vendor || p.supplier, tr('bought') + ' ' + fmtDate(l.purchaseDate), cost && unit ? fmt(unit) + ' F ' + tr('each') : ''].filter(Boolean).join(' · ')) + '</span></span>' +
+        '<span class="sp-q"><input class="inp" inputmode="numeric" data-sq="' + l.id + '" data-max="' + num(l.qty) + '" data-u="' + Math.round(unit) + '" value="' + num(l.qty) + '" aria-label="Units of ' + esc(p.name || '') + ' to ship"><span class="sp-of">of ' + fmt(l.qty) + '</span></span></label>'; }).join('') +
+    '<div class="hint pad sp-none hide">' + tr('No item matches your search.') + '</div></div>' +
+    '<div class="sp-sum"><span id="spSum">' + tr('Nothing ticked yet') + '</span><span class="hint">' + fmt(units) + ' ' + tr('units waiting') + ' · ' + fmt(free.length) + ' ' + tr('lines') + '</span></div>' +
     '</div>';
 }
-function wireShipPick(sh) {
-  const sum = () => { let n = 0, t = 0; $$('[data-sq]', sh).forEach((i) => { t += num(i.dataset.max); const c = $('[data-sp="' + i.dataset.sq + '"]', sh); if (c && c.checked) n += Math.min(num(i.dataset.max), Math.max(0, Math.floor(num(i.value)))); }); const e = $('#spSum', sh); if (e) e.textContent = fmt(n) + ' of ' + fmt(t) + ' units'; };
-  const all = $('#spAll', sh); if (all) all.onchange = (e) => { $$('[data-sp]', sh).forEach((c) => (c.checked = e.target.checked)); sum(); };
-  sh.addEventListener('input', (e) => { const i = e.target; if (!i.dataset || !i.dataset.sq) return; const c = $('[data-sp="' + i.dataset.sq + '"]', sh); const q = Math.floor(num(i.value)); if (c) c.checked = q > 0; sum(); });
+function wireShipPick(sh, onSum) {
+  const rows = () => $$('.sp-it', sh); const shown = () => rows().filter((r) => !r.classList.contains('hide'));
+  const sum = () => { let n = 0, u = 0, v = 0; $$('[data-sq]', sh).forEach((i) => { const c = $('[data-sp="' + i.dataset.sq + '"]', sh); if (c && c.checked) { const q = Math.min(num(i.dataset.max), Math.max(0, Math.floor(num(i.value)))); n++; u += q; v += q * num(i.dataset.u); } });
+    const e = $('#spSum', sh); if (e) e.innerHTML = n ? '<b>' + fmt(n) + ' ' + (n === 1 ? tr('line') : tr('lines')) + ' · ' + fmt(u) + ' ' + tr('units') + '</b>' + (seeCost() && v ? ' · ' + F(v) : '') : tr('Nothing ticked yet');
+    const vis = shown(); const all = $('#spAll', sh); if (all) all.checked = vis.length > 0 && vis.every((r) => $('[data-sp]', r).checked);
+    if (onSum) onSum(n, u); };
+  const filter = () => { const q = (($('#spQ', sh) || {}).value || '').trim().toLowerCase(); const words = q.split(/\s+/).filter(Boolean);
+    rows().forEach((r) => r.classList.toggle('hide', !words.every((w) => r.dataset.s.includes(w))));
+    const n = shown().length; const L = $('#spAllL', sh); if (L) L.textContent = (q ? tr('Tick all shown') : tr('Tick all')) + ' (' + fmt(n) + ')';
+    const none = $('.sp-none', sh); if (none) none.classList.toggle('hide', n > 0); sum(); };
+  const all = $('#spAll', sh); if (all) all.onchange = (e) => { shown().forEach((r) => ($('[data-sp]', r).checked = e.target.checked)); sum(); };
+  const q = $('#spQ', sh); if (q) { q.addEventListener('input', filter); q.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); }); }
+  sh.addEventListener('input', (e) => { const i = e.target; if (!i.dataset || !i.dataset.sq) return; const c = $('[data-sp="' + i.dataset.sq + '"]', sh); const n = Math.floor(num(i.value)); if (c) c.checked = n > 0; sum(); });
   sh.addEventListener('change', (e) => { if (e.target.dataset && e.target.dataset.sp) sum(); });
   // typing in the box should not toggle the tick (it sits inside the label)
   sh.addEventListener('click', (e) => { if (e.target.dataset && e.target.dataset.sq) e.preventDefault(); });
+  sum(); const first = $('.sp-it input[data-sp]:checked', sh); if (first) setTimeout(() => first.closest('.sp-it').scrollIntoView({ block: 'center' }), 50);
 }
 /** [[lotId, units]] for the ticked lines, or false when a quantity is wrong (message shown). */
 function readShipPick(sh) {

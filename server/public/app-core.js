@@ -389,7 +389,7 @@ async function save(col, obj) {
   if (prev !== obj && KC.LOCK_COLS.includes(col)) { const lk = KC.lockCheck(col, obj, prevCopy, K.raw, S()); if (lk) { toast(lk, true); return false; } } // a closed day stays as counted
   obj.updatedAt = new Date().toISOString();
   if (!obj.createdAt) obj.createdAt = obj.updatedAt;
-  if (col === 'products' && !String(obj.code || '').trim()) obj.code = KC.nextCode(K.raw.products); // its Product ID (the server makes sure no other item has it)
+  if (col === 'products' && !String(obj.code || '').trim()) obj.code = KC.nextCode(K.raw.products); if (col === 'shipments' && !String(obj.code || '').trim()) obj.code = KC.nextCode(K.raw.shipments, 'C', 3); // its Product ID (the server makes sure no other item has it)
   const logIt = (off) => logActivity(col, prevCopy, JSON.parse(JSON.stringify(obj)), off);
   if (col !== 'settings') { const arr = K.raw[col]; const i = arr.findIndex((x) => x.id === obj.id); if (i >= 0) arr[i] = obj; else arr.push(obj); if (!K._bulk) recompute(); } // many saves at once (a purchase): worked out once at the end
   const copy = JSON.parse(JSON.stringify(obj)); copy._at = K.loc || 'main'; // the place this was done at (the server checks each side does its own part; it is not stored)

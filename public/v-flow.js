@@ -1153,16 +1153,58 @@ VIEWS.ship = {
     const nG = cgList().length; const owe = cgList().filter((g) => KC.cargoTotals(g, S()).status === 'open').length;
     const tabs = '<div class="seg mb" role="tablist"><button type="button" role="tab" class="' + (K.ui.shipTab !== 'cargo' ? 'on' : '') + '" data-a="shipTab" data-v="ship">' + ic('ship', 'sm') + tr('Containers') + '</button><button type="button" role="tab" class="' + (K.ui.shipTab === 'cargo' ? 'on' : '') + '" data-a="shipTab" data-v="cargo">' + tr('Customer goods') + (nG ? ' (' + nG + ')' : '') + (owe ? ' <span class="badge warn">' + owe + '</span>' : '') + '</button></div>';
     if (K.ui.shipTab === 'cargo') return tabs + cargoView();
-    return tabs +
-      (wait.length ? '' : '<div class="toolbar mb"><button class="btn pri" data-a="newShip">' + ic('plus') + 'Start a shipment</button></div>') +
-      '<section class="card flow-card mb2"><div class="home-card-h"><h2>Waiting to ship</h2><span class="hint">' + (waitU ? fmt(waitU) + ' units · ' + wait.length + ' line' + (wait.length === 1 ? '' : 's') + (seeCost() ? ' · ' + F(waitVal) : '') : '') + '</span></div>' +
-        (wait.length ? '<div class="mini-list">' + wait.slice(0, 6).map((l) => { const p = byId('products', l.productId) || {}; return '<div class="mini"><div class="grow"><div class="mini-t">' + esc(p.name || '?') + '</div><div class="mini-d">' + esc([l.vendor, fmtDate(l.purchaseDate)].filter(Boolean).join(' · ')) + '</div></div><div class="mini-v">×' + fmt(l.qty) + '</div></div>'; }).join('') + (wait.length > 6 ? '<div class="hint pad-x">…and ' + (wait.length - 6) + ' more</div>' : '') + '</div>' +
-          '<div class="pad row wrap">' + (K.raw.shipments.length ? '<select class="inp" id="wtShip" style="width:auto;max-width:100%" aria-label="Shipment to put them in">' + active.concat(later).map((s) => '<option value="' + s.id + '">' + esc(s.name || s.containerNo || 'Shipment') + ' · ' + esc(KC.SHIP_STATUSES[stIdx(s.status)][1]) + '</option>').join('') + '</select><button class="btn pri" data-a="wtAdd">' + ic('plus', 'sm') + 'Put items in this shipment</button><span class="hint">or</span><button class="btn" data-a="newShip">Start a shipment</button>' : '<button class="btn pri" data-a="newShip">' + ic('plus') + 'Start a shipment</button>') + '</div>'
-          : '<div class="hint pad">Nothing waiting. Everything you buy abroad appears here until it is put in a shipment. <a href="#buy">Record a purchase</a></div>') + '</section>' +
-      '<h2 class="sec-t">Shipments in progress</h2>' + shipTable(active, 'shipActive') +
-      (later.length ? '<details class="fold mt2"><summary>Arrived shipments (' + later.length + ')</summary><div class="fold-body">' + shipTable(later, 'shipDone') + '</div></details>' : '');
+    const all = active.concat(later);
+    const cnt = KC.SHIP_STEPS.map((x, i) => all.filter((s) => KC.stepOf(s.status) === i).length);
+    const f = K.ui.shipF === undefined ? (active.length ? 'open' : 'all') : K.ui.shipF;
+    const chip = (k, l, n) => '<button type="button" class="chip' + (f === k ? ' on' : '') + '" data-a="shipF" data-v="' + k + '">' + esc(l) + ' <span class="chip-n">' + fmt(n) + '</span></button>';
+    return '<div class="row wrap between mb">' + tabs.replace('seg mb', 'seg') + (can('containers') ? '<button class="btn pri" data-a="newShip">' + ic('plus') + tr('New container') + '</button>' : '') + '</div>' +
+      '<div class="kpis mb2">' + kpi('Waiting to ship', fmt(waitU) + ' <span class="hint">' + tr('units') + '</span>', fmt(wait.length) + ' ' + tr('lines') + (seeCost() ? ' · ' + F(waitVal) : '')) +
+        KC.SHIP_STEPS.map(([k, l], i) => kpi(tr(l), fmt(cnt[i]) + ' <span class="hint">' + (cnt[i] === 1 ? tr('container') : tr('containers')) + '</span>', fmt(all.filter((s) => KC.stepOf(s.status) === i).reduce((a, s) => a + ((K.C.shipX[s.id] || {}).units || 0), 0)) + ' ' + tr('units'))).join('') + '</div>' +
+      // 1 · every container, one list
+      '<section class="card mb2"><div class="home-card-h"><h2>' + tr('Containers') + '</h2><span class="hint">' + fmt(all.length) + '</span></div>' +
+        '<div class="pad row wrap ship-tools"><div class="chips">' + chip('open', tr('In progress'), cnt[0] + cnt[1] + cnt[2]) + KC.SHIP_STEPS.map(([k, l], i) => chip('s' + i, tr(l), cnt[i])).join('') + chip('all', tr('All'), all.length) + '</div>' +
+        '<div class="search grow">' + ic('search') + '<input class="inp" type="search" placeholder="' + esc(tr('Search container ID, name, container no., item…')) + '" value="' + esc(K.ui.shipQ || '') + '" data-i="shipQ"></div></div>' +
+        shipListTable(all, f) + '</section>' +
+      // 2 · what was bought abroad and is not in a container yet
+      '<section class="card"><div class="home-card-h"><h2>' + tr('Waiting to ship') + '</h2><span class="hint">' + (waitU ? fmt(waitU) + ' ' + tr('units') + ' · ' + fmt(wait.length) + ' ' + tr('lines') + (seeCost() ? ' · ' + F(waitVal) : '') : '') + '</span></div>' +
+        (wait.length ? '<div class="pad row wrap ship-tools"><div class="search grow">' + ic('search') + '<input class="inp" type="search" placeholder="' + esc(tr('Search Product ID, item, supplier, category…')) + '" value="' + esc(K.ui.wtQ || '') + '" data-i="wtQ"></div>' +
+            (can('containers') ? '<button class="btn pri" data-a="wtAdd">' + ic('plus', 'sm') + tr('Put items in a container') + '</button>' : '') + '</div>' +
+          '<div class="wt-scroll">' + waitTable(wait) + '</div><div class="hint pad">' + tr('Tap a line to put it in a container.') + '</div>'
+          : '<div class="hint pad">Nothing waiting. Everything you buy abroad appears here until it is put in a shipment. <a href="#buy">Record a purchase</a></div>') + '</section>';
   },
 };
+/** the containers list on the Ship page: the step chips and the search narrow it */
+function shipListTable(all, f) {
+  const q = (K.ui.shipQ || '').trim().toLowerCase(); const words = q.split(/\s+/).filter(Boolean);
+  const find = (s) => [s.code, s.name, s.containerNo, s.bookingNo, s.carrier, s.agent, s.origin, s.destination].concat(K.raw.lots.filter((l) => l.shipmentId === s.id).flatMap((l) => { const p = byId('products', l.productId) || {}; return [p.code, p.name, lotBatch(l)]; })).filter(Boolean).join(' ').toLowerCase();
+  const rows = all.filter((s) => { const i = KC.stepOf(s.status); return f === 'all' || (f === 'open' ? i < 3 : f === 's' + i); }).filter((s) => { if (!words.length) return true; const t = find(s); return words.every((w) => t.includes(w)); })
+    .sort((a, b) => KC.stepOf(a.status) - KC.stepOf(b.status) || (b.receivedAt || b.createdAt || '').localeCompare(a.receivedAt || a.createdAt || ''));
+  return shipTable(rows, 'shipAll', q || f !== 'all' ? '<div class="big">🔎</div>' + tr('No container matches.') + ' <a href="#" data-a="shipF" data-v="all">' + tr('Show all') + '</a>' : null);
+}
+/** items bought abroad, not in a container yet — one row each, with its Product ID */
+function waitTable(wait) {
+  const q = (K.ui.wtQ || '').trim().toLowerCase(); const words = q.split(/\s+/).filter(Boolean); const P = (l) => byId('products', l.productId) || {};
+  const rows = wait.filter((l) => { if (!words.length) return true; const p = P(l); const t = [p.code, p.name, p.category, p.subcategory, l.vendor, p.supplier, p.barcode, fmtDate(l.purchaseDate)].filter(Boolean).join(' ').toLowerCase(); return words.every((w) => t.includes(w)); });
+  const unit = (l) => (K.C.lotX[l.id] || {}).paidX || 0; const cost = seeCost();
+  return dataTable({ id: 'waitList', rows, noun: 'line', limit: 1000,
+    empty: tr('No item matches your search.'),
+    rowAttr: (l) => can('containers') ? ' data-a="wtPick" data-id="' + l.id + '"' : '',
+    cols: [
+      { k: 'code', label: 'Product ID', core: true, v: (l) => P(l).code || '', cls: 'b nowrap' },
+      { k: 'name', label: 'Item', core: true, v: (l) => P(l).name || '?' },
+      { k: 'cat', label: 'Category', core: true, v: (l) => P(l).category || '', cls: 'mut' },
+      { k: 'vendor', label: 'Supplier', core: true, v: (l) => l.vendor || P(l).supplier || '', cls: 'mut' },
+      { k: 'date', label: 'Bought', core: true, v: (l) => l.purchaseDate || '', html: (l) => dtDate(l.purchaseDate) },
+      { k: 'qty', label: 'Units', core: true, num: true, v: (l) => num(l.qty), total: (rs) => fmt(rs.reduce((a, l) => a + num(l.qty), 0)) },
+      cost ? { k: 'unit', label: 'Cost / unit', money: true, v: (l) => Math.round(unit(l)) } : null,
+      cost ? { k: 'val', label: 'Value', core: true, money: true, v: (l) => Math.round(unit(l) * num(l.qty)), total: (rs) => fmt(rs.reduce((a, l) => a + unit(l) * num(l.qty), 0)) } : null,
+      { k: 'kg', label: 'Weight', num: true, v: (l) => num(l.weightKg) ? Math.round(num(l.weightKg) * num(l.qty) * 10) / 10 : '' },
+    ] });
+}
+I.shipQ = (el) => { K.ui.shipQ = el.value; clearTimeout(I._sq); I._sq = setTimeout(() => dtRefresh('shipAll'), 150); };
+I.wtQ = (el) => { K.ui.wtQ = el.value; clearTimeout(I._wq); I._wq = setTimeout(() => dtRefresh('waitList'), 150); };
+A.shipF = (el, e) => { if (e && e.preventDefault) e.preventDefault(); K.ui.shipF = el.dataset.v; if (el.dataset.v === 'all') K.ui.shipQ = ''; render(true); };
+A.wtPick = (el) => A.shAddItems({ dataset: { lot: el.dataset.id } });
 
 /* ================= 3 · RECEIVE =================
  * A container that has arrived: pay its customs and clearing (once, for the whole container), then count it and put
@@ -1171,7 +1213,7 @@ function recvCard(s) {
   const x = K.C.shipX[s.id]; const i = KC.stepOf(s.status); const lots = K.raw.lots.filter((l) => l.shipmentId === s.id);
   const missing = lots.reduce((a, l) => a + num(l.recvMissing) + num(l.recvDamaged), 0);
   const goods = (K.raw.cargo || []).filter((g) => g.shipmentId === s.id && !g.cancelled); const owe = goods.filter((g) => KC.cargoTotals(g, S()).status === 'open').length;
-  return '<section class="card recv-card"><div class="recv-h" data-a="openShipD" data-id="' + s.id + '" role="button" tabindex="0"><div class="grow"><b>' + esc(s.name || 'Shipment') + '</b><div class="hint">' + esc([s.containerNo, fmt(x ? x.units : 0) + ' units', s.arrivedAt ? tr('arrived') + ' ' + fmtDate(s.arrivedAt) : '', s.agent ? 'agent ' + s.agent : ''].filter(Boolean).join(' · ')) + '</div></div><span class="badge ' + (i === 3 ? 'ok' : 'info') + '">' + esc(tr(KC.SHIP_STEPS[i][1])) + '</span>' + ic('chev', 'sm') + '</div>' +
+  return '<section class="card recv-card"><div class="recv-h" data-a="openShipD" data-id="' + s.id + '" role="button" tabindex="0"><div class="grow"><b>' + esc(shipName(s.id)) + '</b><div class="hint">' + esc([s.containerNo, fmt(x ? x.units : 0) + ' units', s.arrivedAt ? tr('arrived') + ' ' + fmtDate(s.arrivedAt) : '', s.agent ? 'agent ' + s.agent : ''].filter(Boolean).join(' · ')) + '</div></div><span class="badge ' + (i === 3 ? 'ok' : 'info') + '">' + esc(tr(KC.SHIP_STEPS[i][1])) + '</span>' + ic('chev', 'sm') + '</div>' +
     (lots.length ? '' : '<div class="alert bad recv-empty">' + ic('alert', 'sm') + '<div><b>This shipment is empty.</b> Put the items you bought in it' + (waitingLots().length ? ' — ' + waitingLots().length + ' line' + (waitingLots().length === 1 ? ' is' : 's are') + ' waiting to ship.' : '.') + '</div>' + (waitingLots().length ? '<button class="btn sm pri" data-a="shAddItems" data-id="' + s.id + '">Add items</button>' : '') + '</div>') +
     '<div class="pad">' + shipSteps(i) +
     (i < 3 && seeCost() ? '<div class="ph-sub mt">' + tr('Customs & clearing for the whole container') + '</div>' + costTiles(s, 'CM') : '') +
@@ -1186,7 +1228,7 @@ VIEWS.receive = {
     return '' +
       (rec.length ? '<div class="recv-list">' + rec.map(recvCard).join('') + '</div>'
         : '<div class="card pad2 center"><div class="big">' + ic('check') + '</div><h2>Nothing to receive</h2><p class="hint">' + tr('A container appears here when it arrives in Cameroon. Pay its customs and clearing, then count it and put it in stock — all its items at once.') + '</p></div>') +
-      (coming.length ? '<h2 class="sec-t mt2">Coming next</h2><section class="card"><div class="mini-list">' + coming.map((s) => '<div class="mini"><div class="grow"><div class="mini-t">' + esc(s.name || s.containerNo || 'Shipment') + '</div><div class="mini-d">' + fmt((K.C.shipX[s.id] || {}).units || 0) + ' units' + (s.eta ? ' · ETA ' + fmtDate(s.eta) : '') + '</div></div>' + (can('containers') ? shipNextBtn(s, 'sm') : '') + '</div>').join('') + '</div></section>' : '') +
+      (coming.length ? '<h2 class="sec-t mt2">Coming next</h2><section class="card"><div class="mini-list">' + coming.map((s) => '<div class="mini"><div class="grow"><div class="mini-t">' + esc(shipName(s.id)) + '</div><div class="mini-d">' + fmt((K.C.shipX[s.id] || {}).units || 0) + ' units' + (s.eta ? ' · ETA ' + fmtDate(s.eta) : '') + '</div></div>' + (can('containers') ? shipNextBtn(s, 'sm') : '') + '</div>').join('') + '</div></section>' : '') +
       (done.length ? '<details class="fold mt2"><summary>' + tr('Received recently') + ' (' + done.length + ')</summary><div class="fold-body recv-list">' + done.map(recvCard).join('') + '</div></details>' : '') +
       '<p class="hint mt2">Bought in Cameroon? Record it in <a href="#buy">Buy</a> with “In Cameroon — straight to stock”; it skips shipping and receiving.</p>';
   },
@@ -1198,7 +1240,7 @@ A.rcvSet = async (el) => { // older links: one step on, the same as the containe
 A.rcvCount = (el) => openShip(el.dataset.id, 'recv');
 A.rcvLabels = (el) => { const ids = [...new Set(K.raw.lots.filter((l) => l.shipmentId === el.dataset.id).map((l) => l.productId))]; if (!ids.length) return toast('No items in this shipment', true); labelsSheet(ids); };
 
-A.wtAdd = () => { const s = $('#wtShip'); if (s && s.value) A.shAddItems({ dataset: { id: s.value } }); };
+A.wtAdd = () => A.shAddItems({ dataset: {} });
 
 /* ---------- New purchase: costs per item and the review step ---------- */
 const fmtKg = (v) => (Math.round(num(v) * 100) / 100).toLocaleString('en-US') + ' kg';
@@ -1274,7 +1316,7 @@ function pvProgress(pv, n, t, ln, lt) { const p = $('#pvProg', pv), bar = $('#pv
 const CG_METHODS = ['Cash', 'MTN MoMo', 'Orange Money', 'Bank transfer'];
 const cgCan = () => can('containers') || can('payments');
 const usdF = (v) => '$' + (Math.round(num(v) * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
-const cgShipLab = (sid) => { const s = sid && byId('shipments', sid); return s ? (s.name || 'Shipment') + ' · ' + tr(KC.SHIP_STEPS[KC.stepOf(s.status)][1]) : tr('Not loaded yet'); };
+const cgShipLab = (sid) => { const s = sid && byId('shipments', sid); return s ? shipName(s.id) + ' · ' + tr(KC.SHIP_STEPS[KC.stepOf(s.status)][1]) : tr('Not loaded yet'); };
 const cgList = () => (K.raw.cargo || []).filter((g) => !g.cancelled);
 function cgBadge(t) { return t.status === 'paid' ? '<span class="badge ok">' + tr('Paid') + '</span>' : t.paidUsd > 0 ? '<span class="badge warn">' + tr('Part paid') + '</span>' : '<span class="badge bad">' + tr('Not paid') + '</span>'; }
 function cargoTable(list, id) {
@@ -1326,7 +1368,7 @@ function cgForm(id, preShip) {
   const sh = openSheet({
     title: id ? tr('Edit customer goods') + ' ' + (g.no || '') : tr('Customer goods'),
     body: '<div class="col"><div class="grid2">' + field('Customer', inp('customerName', g.customerName || '', 'list="cgCustL" autocomplete="off"') + '<datalist id="cgCustL">' + names.map((n) => '<option value="' + esc(n) + '">').join('') + '</datalist>') + field('Phone', inp('phone', g.phone || '', 'inputmode="tel"')) + '</div>' +
-      field('Container', sel('shipmentId', [['', tr('Not loaded yet')]].concat(ships.map((s) => [s.id, (s.name || 'Shipment') + ' · ' + tr(KC.SHIP_STEPS[KC.stepOf(s.status)][1])])), g.shipmentId || '')) +
+      field('Container', sel('shipmentId', [['', tr('Not loaded yet')]].concat(ships.map((s) => [s.id, shipName(s.id) + ' · ' + tr(KC.SHIP_STEPS[KC.stepOf(s.status)][1])])), g.shipmentId || '')) +
       field('What it is', inp('description', g.description || '', 'placeholder="' + esc(tr('e.g. 2 barrels, 1 fridge, 5 boxes of clothes')) + '"')) +
       '<div class="grid3">' + field('Pieces / boxes', inp('pieces', g.pieces ?? '', 'inputmode="numeric"')) + field('Weight (kg)', inp('weightKg', g.weightKg ?? '', 'inputmode="decimal"')) + field('Volume (m³)', inp('cbm', g.cbm ?? '', 'inputmode="decimal"')) + '</div>' +
       field('Invoice total (USD)', inp('invoiceUsd', g.invoiceUsd ?? '', 'inputmode="decimal" placeholder="0"')) +
