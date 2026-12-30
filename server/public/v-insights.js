@@ -5,7 +5,8 @@
 const Insights = (() => {
   const KEY = (p) => 'aahsso-ins-' + p;
   // open unless closed by the person; on a phone closed unless opened (the page's own list comes first)
-  const isOpen = (p) => { try { const v = localStorage.getItem(KEY(p)); return v === null ? !matchMedia('(max-width:640px)').matches : v !== '0'; } catch (e) { return true; } };
+  const SHUT = { stock: 1 }; // pages with their own counts on top: the strip starts closed (its charts one tap away)
+  const isOpen = (p) => { try { const v = localStorage.getItem(KEY(p)); return v === null ? !SHUT[p] && !matchMedia('(max-width:640px)').matches : v !== '0'; } catch (e) { return true; } };
   const today = () => todayStr();
   const daysBack = (n) => { const t = today(); const out = []; for (let i = n - 1; i >= 0; i--) out.push(KC.addDays(t, -i)); return out; };
   const dLab = (d) => String(+d.slice(8));

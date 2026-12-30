@@ -4118,3 +4118,20 @@ button.cost-tile:hover{border-color:var(--brand)}
 .rs-sig{font-size:17px !important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rs-th{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding-top:0}
 .rs-th .inp{width:64px;min-height:30px;padding:4px 8px;text-align:right;display:inline-block}
+/* Stock page (v292) */
+.st-top{align-items:center;gap:10px}
+.st-card .dt-bar{border-top:1px solid var(--line2)}
+.pe-top{display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap}
+.pe-ph{display:flex;flex-direction:column;gap:8px;align-items:flex-start;flex:none}
+.pe-ph img,.pe-noph{width:120px;height:120px;object-fit:cover;border-radius:14px}
+.pe-noph{display:flex;align-items:center;justify-content:center;background:var(--line2);color:var(--ink3)}
+.pe-gs{flex:1;min-width:260px;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+.pe-g{background:var(--card);border:1px solid var(--line2);border-radius:12px;padding:10px 12px}
+.pe-g h4,.pe-lt{margin:0 0 6px;font-size:10.5px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--ink3)}
+.pe-lt{margin:16px 0 6px}
+.pe-f{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 12px}
+.pe-f div{display:flex;flex-direction:column;min-width:0}
+.pe-f span{font-size:10.5px;color:var(--ink3)}
+.pe-f b{font-weight:500;font-size:13px;overflow:hidden;text-overflow:ellipsis}
+.pe-f b.big{font-size:17px;font-weight:600}
+.pe-f b.ok-t{color:var(--ok)}
