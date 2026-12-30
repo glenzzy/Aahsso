@@ -251,12 +251,25 @@ VIEWS.customers = {
   render() {
     const q = K.ui.custQ.toLowerCase();
     const stats = {}; visibleSales().forEach((s) => { if (!s.customerId || s.opening) return; const x = K.C.saleX[s.id]; if (x.status === 'cancelled') return; const o = (stats[s.customerId] = stats[s.customerId] || { n: 0, total: 0, owed: 0, last: '' }); o.n++; o.total += x.net; o.owed += Math.max(0, x.balance); if (saleDate(s) > o.last) o.last = saleDate(s); });
-    const list = K.raw.customers.filter((c) => !q || (c.name + ' ' + (c.phone || '') + ' ' + (c.city || '')).toLowerCase().includes(q)).sort((a, b) => ((stats[b.id] || {}).total || 0) - ((stats[a.id] || {}).total || 0));
-    return '<div class="row wrap mb">' + (can('customers') ? '<button class="btn pri" data-a="newCust">' : '<button class="btn pri hide">') + '' + ic('plus') + 'New customer</button>' + (can('customers') ? '<button class="btn" data-a="importCust">' + ic('up') + 'Import Excel</button>' : '') + (can('export') ? '<button class="btn" data-a="exportCust">' + ic('dl') + 'Excel</button>' : '') + '</div>' +
-      '<div class="search mb">' + ic('search') + '<input class="inp" placeholder="Search name, phone, town" value="' + esc(K.ui.custQ) + '" data-i="custQ" type="search" autocomplete="off"></div>' +
-      custTable(list, stats);
+    const m = monthStr(); const S_ = (c) => stats[c.id] || { n: 0, total: 0, owed: 0, last: '' };
+    const CF = { all: () => true, owing: (c) => S_(c).owed > 0.5, repeat: (c) => S_(c).n >= 2, none: (c) => !S_(c).n, new: (c) => String(c.createdAt || '').slice(0, 7) === m };
+    const f = CF[K.ui.custF] ? K.ui.custF : 'all'; const words = q.trim().split(/\s+/).filter(Boolean);
+    const list = K.raw.customers.filter(CF[f]).filter((c) => { if (!words.length) return true; const t = [c.name, c.phone, c.city, c.email, c.notes].filter(Boolean).join(' ').toLowerCase(); return words.every((w) => t.includes(w)); })
+      .sort((a, b) => S_(b).total - S_(a).total || String(a.name || '').localeCompare(String(b.name || '')));
+    const all = K.raw.customers; const n = (k) => all.filter(CF[k]).length;
+    const total = all.reduce((x, c) => x + S_(c).total, 0), owed = all.reduce((x, c) => x + S_(c).owed, 0);
+    const chip = (k, l) => '<button type="button" class="chip' + (f === k ? ' on' : '') + '" data-a="custF" data-v="' + k + '">' + esc(tr(l)) + ' <span class="chip-n">' + fmt(n(k)) + '</span></button>';
+    const ghost = (can('customers') ? '<button class="btn ghost" data-a="importCust">' + ic('up') + tr('Import Excel') + '</button>' : '') + (can('export') ? '<button class="btn ghost" data-a="exportCust">' + ic('dl') + 'Excel</button>' : '');
+    return '<div class="row wrap between mb st-top"><div class="row wrap gap6">' + (can('customers') ? '<button class="btn pri" data-a="newCust">' + ic('plus') + tr('New customer') + '</button>' : '') + '</div>' + (ghost ? '<div class="row wrap gap6">' + ghost + '</div>' : '') + '</div>' +
+      '<div class="kpis mb2">' + kpi(tr('Customers'), fmt(all.length), fmt(n('new')) + ' ' + tr('new this month')) + kpi(tr('Bought from you'), F(total), fmt(all.length - n('none')) + ' ' + tr('have bought')) +
+        kpi(tr('Owe you'), F(owed), n('owing') ? fmt(n('owing')) + ' ' + tr(n('owing') === 1 ? 'customer owing' : 'customers owing') : tr('nothing owed')) + kpi(tr('Repeat buyers'), fmt(n('repeat')), all.length - n('none') ? pct(n('repeat') / (all.length - n('none')) * 100) + ' ' + tr('of buyers came back') : '') + '</div>' +
+      '<section class="card"><div class="home-card-h"><h2>' + tr('Customers') + '</h2><span class="hint">' + fmt(all.length) + '</span></div>' +
+        '<div class="pad row wrap ship-tools"><div class="chips">' + chip('all', 'All') + chip('owing', 'Owing') + chip('repeat', 'Repeat buyers') + chip('new', 'New this month') + chip('none', 'No purchase yet') + '</div></div>' +
+        '<div class="pad row wrap ship-tools"><div class="search grow">' + ic('search') + '<input class="inp" placeholder="' + esc(tr('Search name, phone, town')) + '" value="' + esc(K.ui.custQ) + '" data-i="custQ" type="search" autocomplete="off"></div></div>' +
+        custTable(list, stats) + '<div class="hint pad">' + tr('Tap a customer to see what they bought, what they owe and their customer goods.') + '</div></section>';
   },
 };
+A.custF = (el) => { K.ui.custF = el.dataset.v; render(true); };
 I.custQ = liveSearch('custQ');
 A.newCust = () => editCustomer(null);
 A.openCust = (el) => {

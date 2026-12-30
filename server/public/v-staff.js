@@ -154,10 +154,16 @@ VIEWS.staff = {
       return { f, a, ad, p: st.extra ? null : p, st, lv, miss: td || d < todayStr() ? missing(p, ad, st, lv) : '' };
     });
     const inNow = rows.filter((r) => r.st.state === 'in').length, brk = rows.filter((r) => r.st.state === 'break').length, late = rows.filter((r) => r.st.late).length, off = rows.filter((r) => r.lv).length, notin = rows.filter((r) => r.miss === 'notin').length;
-    html += '<div class="row wrap between mb mt2"><h2>' + (td ? 'Team today' : 'Team · ' + fmtDate(d)) + '</h2><div class="row wrap"><input type="date" class="inp" style="width:auto" value="' + d + '" max="' + todayStr() + '" data-c="attDate"><button class="btn" data-a="attAdd">' + ic('edit') + 'Correct or record time</button></div></div>' +
-      (td ? statChips([['Working', inNow, 'ok'], ['On break', brk, brk ? 'warn' : ''], ['Late', late, late ? 'warn' : ''], ['Not in yet', notin, notin ? 'bad' : ''], ['On leave', off]]) : '') +
-      '<div class="mb">' + dataTable({
-        id: 'attBoard', rows, noun: 'person', empty: 'No staff yet. People with a login appear here; add others in <b>Employees</b>.',
+    const AF = { all: () => true, in: (r) => r.st.state === 'in', break: (r) => r.st.state === 'break', late: (r) => r.st.late, notin: (r) => r.miss === 'notin' || r.miss === 'absent', leave: (r) => !!r.lv };
+    const af = AF[K.ui.attF] ? K.ui.attF : 'all'; const aw = String(K.ui.attQ || '').trim().toLowerCase();
+    const shown = rows.filter(AF[af]).filter((r) => !aw || String(r.f.name || '').toLowerCase().includes(aw));
+    const achip = (k, l) => '<button type="button" class="chip' + (af === k ? ' on' : '') + '" data-a="attF" data-v="' + k + '">' + esc(tr(l)) + ' <span class="chip-n">' + fmt(rows.filter(AF[k]).length) + '</span></button>';
+    html += '<div class="kpis mb2 mt2">' + kpi(tr('Working now'), fmt(inNow), fmt(rows.length) + ' ' + tr('in the team')) + kpi(tr('On break'), fmt(brk)) + kpi(tr('Late'), fmt(late)) + kpi(tr(td ? 'Not in yet' : 'Absent'), fmt(notin + rows.filter((r) => r.miss === 'absent').length)) + kpi(tr('On leave'), fmt(off)) + '</div>' +
+      '<section class="card mb"><div class="home-card-h"><h2>' + (td ? tr('Team today') : tr('Team') + ' · ' + fmtDate(d)) + '</h2><div class="row wrap gap6"><input type="date" class="inp" style="width:auto" value="' + d + '" max="' + todayStr() + '" data-c="attDate"><button class="btn" data-a="attAdd">' + ic('edit') + tr('Correct or record time') + '</button></div></div>' +
+      '<div class="pad row wrap ship-tools"><div class="chips">' + achip('all', 'All') + achip('in', 'Working') + achip('break', 'On break') + achip('late', 'Late') + achip('notin', td ? 'Not in yet' : 'Absent') + achip('leave', 'On leave') + '</div>' +
+      '<div class="search grow">' + ic('search') + '<input class="inp" type="search" autocomplete="off" placeholder="' + esc(tr('Search a name')) + '" value="' + esc(K.ui.attQ || '') + '" data-i="attQ"></div></div>' +
+      dataTable({
+        id: 'attBoard', rows: shown, noun: 'person', empty: 'No staff yet. People with a login appear here; add others in <b>Employees</b>.',
         rowAttr: (r) => ' data-a="attEdit" data-s="' + r.f.id + '" data-d="' + r.ad + '"',
         cols: [
           { k: 'name', label: 'Name', core: true, v: (r) => r.f.name },
@@ -169,10 +175,12 @@ VIEWS.staff = {
           { k: 'wk', label: 'Worked', core: true, num: true, v: (r) => r.st.workedMin, html: (r) => r.st.workedMin ? dur(r.st.workedMin) : '—' },
           { k: 'ot', label: 'Overtime', num: true, v: (r) => r.st.overtimeMin, html: (r) => r.st.overtimeMin ? dur(r.st.overtimeMin) : '—' },
           { k: 'ed', label: 'Note', v: (r) => r.a ? [r.ad !== d ? 'shift began ' + fmtDate(r.ad) : '', r.a.editedBy ? 'corrected by ' + r.a.editedBy : '', (r.a.events || []).some((e) => e.syncedAt || e.fixed) ? 'sent late (offline)' : '', r.a.note || ''].filter(Boolean).join(' · ') : '', cls: 'mut' },
-        ] }) + '</div>';
+        ] }) + '<div class="hint pad">' + tr('Tap a person to correct their times.') + '</div></section>';
     return html;
   },
 };
+A.attF = (el) => { K.ui.attF = el.dataset.v; render(true); };
+I.attQ = liveSearch('attQ');
 A.attTab = (el) => { K.ui.attTab = el.dataset.v; render(true); };
 function attMonthView() {
     let html = '';

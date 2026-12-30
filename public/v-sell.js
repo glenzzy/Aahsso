@@ -820,25 +820,40 @@ function salesInRange() {
   const r = K.ui.salesRange, t = todayStr(); const y = todayStr(new Date(Date.now() - 864e5)); const w = todayStr(new Date(Date.now() - 6 * 864e5)); const m = monthStr();
   return visibleSales().filter((s) => { const d = saleDate(s); return r === 'all' || (r === 'today' && d === t) || (r === 'yday' && d === y) || (r === 'week' && d >= w) || (r === 'month' && d.slice(0, 7) === m); });
 }
+/** does sale s belong under status filter st? — the list and the counts on the chips use the same test */
+function saleMatch(s, st) {
+  const x = K.C.saleX[s.id];
+  return st === 'all' ? true : st === 'owing' ? x.status === 'partial' || x.status === 'unpaid' : st === 'pickup' ? !KC.isDelivery(s) && !s.delivered && x.status !== 'cancelled' : st === 'deliver' ? KC.isDelivery(s) && s.delivery.status !== 'delivered' && x.status !== 'cancelled' : st === 'cancelled' ? x.status === 'cancelled' : true;
+}
+/** owing / awaiting pickup / to deliver look at every sale; the others at the period picked */
+const salesBase = (st) => (st === 'owing' || st === 'pickup' || st === 'deliver' ? visibleSales().slice() : salesInRange());
+const saleText = (s) => [s.no, KC.saleTxnId(s), s.customerName, s.customerPhone].concat((s.payments || []).flatMap((p) => [p.ref, p.phone]), (s.lines || []).flatMap((l) => { const p = byId('products', l.productId) || {}; return [l.name, p.code].concat((l.alloc || []).map((a) => typeof lotBatch === 'function' ? lotBatch(byId('lots', a.lotId)) : '')); })).filter(Boolean).join(' ').toLowerCase();
 VIEWS.sales = {
   render() {
-    let list = K.ui.salesStatus === 'owing' || K.ui.salesStatus === 'pickup' || K.ui.salesStatus === 'deliver' ? visibleSales().slice() : salesInRange();
-    const st = K.ui.salesStatus, q = K.ui.salesQ.toLowerCase(); const sf = K.ui.salesSrc || '';
-    list = list.filter((s) => { const x = K.C.saleX[s.id]; return st === 'all' ? true : st === 'owing' ? x.status === 'partial' || x.status === 'unpaid' : st === 'pickup' ? !KC.isDelivery(s) && !s.delivered && x.status !== 'cancelled' : st === 'deliver' ? KC.isDelivery(s) && s.delivery.status !== 'delivered' && x.status !== 'cancelled' : st === 'cancelled' ? x.status === 'cancelled' : true; })
-      .filter((s) => !q || (s.no + ' ' + KC.saleTxnId(s) + ' ' + s.customerName + ' ' + s.customerPhone + ' ' + (s.payments || []).map((p) => (p.ref || '') + ' ' + (p.phone || '')).join(' ') + ' ' + (s.lines || []).map((l) => l.name).join(' ')).toLowerCase().includes(q))
-      .sort((a, b) => (saleDate(b) + b.createdAt).localeCompare(saleDate(a) + a.createdAt));
+    const st = K.ui.salesStatus; const sf = K.ui.salesSrc || '';
+    let list = salesBase(st).filter((s) => saleMatch(s, st));
+    const words = String(K.ui.salesQ || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+    if (words.length) list = list.filter((s) => { const t = saleText(s); return words.every((w) => t.includes(w)); });
+    list.sort((a, b) => (saleDate(b) + b.createdAt).localeCompare(saleDate(a) + a.createdAt));
     const live0 = list.filter((s) => K.C.saleX[s.id].status !== 'cancelled'); // every source: for the By order source strip
     if (sf) list = list.filter((s) => sf === 'none' ? !s.orderSrc : s.orderSrc === sf);
     const live = list.filter((s) => K.C.saleX[s.id].status !== 'cancelled');
     const tot = live.reduce((a, s) => a + K.C.saleX[s.id].net, 0), paid = live.reduce((a, s) => a + K.C.saleX[s.id].paid, 0), bal = live.reduce((a, s) => a + Math.max(0, K.C.saleX[s.id].balance), 0), prof = live.reduce((a, s) => a + K.C.saleX[s.id].profit, 0);
+    const nOwe = live.filter((s) => K.C.saleX[s.id].balance > 0).length; const units = live.reduce((a, s) => a + (s.lines || []).reduce((b, l) => b + num(l.qty), 0), 0);
     const R = [['today', 'Today'], ['yday', 'Yesterday'], ['week', '7 days'], ['month', 'This month'], ['all', 'All']];
     const SS = isStore() ? [['all', 'All'], ['owing', 'Owing']] : [['all', 'All'], ['owing', 'Owing'], ['pickup', 'Awaiting pickup'], ['deliver', 'To deliver'], ['cancelled', 'Cancelled']];
-    return (!can('salesAll') ? '<div class="alert info mb">Showing your own sales only.</div>' : '') + '<div class="row wrap between mb"><div class="seg">' + R.map(([k, l]) => '<button class="' + (K.ui.salesRange === k ? 'on' : '') + '" data-a="salesRange" data-v="' + k + '">' + l + '</button>').join('') + '</div>' + (can('sell') ? '<button class="btn pri" data-a="newSale">' + ic('plus') + 'New sale</button>' : '') + (can('export') ? '<button class="btn ghost" data-a="exportSales">' + ic('dl') + 'Excel</button>' : '') + '</div>' +
-      '<div class="chips mb">' + SS.map(([k, l]) => '<button class="chip' + (st === k ? ' on' : '') + '" data-a="salesStatus" data-v="' + k + '">' + l + '</button>').join('') + '</div>' +
+    const cnt = (k) => salesBase(k).filter((s) => saleMatch(s, k)).length;
+    const rangeLab = (R.find((r) => r[0] === K.ui.salesRange) || R[0])[1];
+    return (!can('salesAll') ? '<div class="alert info mb">Showing your own sales only.</div>' : '') +
+      '<div class="row wrap between mb st-top"><div class="row wrap gap6">' + (can('sell') ? '<button class="btn pri" data-a="newSale">' + ic('plus') + tr('New sale') + '</button>' : '') + '</div>' + (can('export') ? '<div class="row wrap gap6"><button class="btn ghost" data-a="exportSales">' + ic('dl') + 'Excel</button></div>' : '') + '</div>' +
+      '<div class="kpis mb2">' + kpi(tr('Sales'), F(tot), fmt(live.length) + ' ' + tr(live.length === 1 ? 'receipt' : 'receipts') + ' · ' + fmt(units) + ' ' + tr('units'), true) +
+        (isStore() ? kpi(tr('Owed to you'), F(bal), nOwe ? fmt(nOwe) + ' ' + tr('owing') : '') : kpi(tr('Collected'), F(paid), tot ? pct(paid / tot * 100) + ' ' + tr('of sales') : '') + kpi(tr('Balance owed'), F(bal), nOwe ? fmt(nOwe) + ' ' + tr(nOwe === 1 ? 'customer receipt owing' : 'customer receipts owing') : tr('nothing owed')) +
+          (seeCost() ? kpi(tr('Gross profit'), F(prof), tot ? pct(prof / tot * 100) + ' ' + tr('margin') : '') : kpi(tr('Items'), fmt(units)))) + '</div>' +
       srcStrip(live0, sf) +
-      '<div class="kpis mb">' + kpi('Sales', F(tot), live.length + ' receipt(s)', true) + (isStore() ? kpi('Owed to you', F(bal)) : kpi('Collected', F(paid)) + kpi('Balance owed', F(bal)) + (seeCost() ? kpi('Gross profit', F(prof), tot ? pct(prof / tot * 100) + ' margin' : '') : kpi('Items', fmt(live.reduce((a, s) => a + (s.lines || []).reduce((b, l) => b + num(l.qty), 0), 0))))) + '</div>' +
-      '<div class="search mb">' + ic('search') + '<input class="inp" placeholder="Search customer, receipt no., item" value="' + esc(K.ui.salesQ) + '" data-i="salesQ"></div>' +
-      salesRows(list);
+      '<section class="card"><div class="home-card-h"><h2>' + tr('Sales') + '</h2><div class="seg">' + R.map(([k, l]) => '<button class="' + (K.ui.salesRange === k ? 'on' : '') + '" data-a="salesRange" data-v="' + k + '">' + tr(l) + '</button>').join('') + '</div></div>' +
+        '<div class="pad row wrap ship-tools"><div class="chips">' + SS.map(([k, l]) => '<button class="chip' + (st === k ? ' on' : '') + '" data-a="salesStatus" data-v="' + k + '">' + tr(l) + ' <span class="chip-n">' + fmt(cnt(k)) + '</span></button>').join('') + '</div></div>' +
+        '<div class="pad row wrap ship-tools"><div class="search grow">' + ic('search') + '<input class="inp" type="search" autocomplete="off" placeholder="' + esc(tr(isStore() ? 'Search customer, receipt no., item' : 'Search customer, phone, receipt no., item, Product ID, batch…')) + '" value="' + esc(K.ui.salesQ) + '" data-i="salesQ"></div></div>' +
+        salesRows(list) + '<div class="hint pad">' + tr('Owing, awaiting pickup and to deliver look at every sale; the others at the period picked') + ' (' + tr(rangeLab) + ').</div></section>';
   },
 };
 /** Compact sales list for narrow places (home "Recent sales", customer panel). The Sales page uses the table below. */

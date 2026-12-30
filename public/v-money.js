@@ -204,18 +204,24 @@ VIEWS.suppliers = {
     const open = K.raw.bills.filter((b) => b.status !== 'cancelled' && billX(b).balance > 0.005);
     const overdue = open.filter((b) => billDue(b) < t);
     const m = monthStr(); const paidMonth = K.raw.bills.reduce((a, b) => a + (b.payments || []).filter((p) => (p.date || '').slice(0, 7) === m).reduce((s, p) => s + num(p.amount) * (num(b.fxRate) || KC.rateOf(S(), b.currency)), 0), 0);
-    let body = '';
-    if (tab === 'suppliers') {
-      body = supTable();
-    } else {
-      const list = (tab === 'open' ? open : K.raw.bills.slice()).sort((a, b) => billDue(a).localeCompare(billDue(b)));
-      body = billsTable(list, tab === 'open' ? '<div class="big">🧾</div>Nothing to pay. 🎉' : 'No bills yet.');
-    }
-    return '<div class="kpis mb">' + kpi('You owe suppliers', F(totalOwedSuppliers()), open.length + ' open bill(s)', true) + kpi('Overdue', F(overdue.reduce((a, b) => a + billX(b).balanceX, 0)), overdue.length + ' bill(s)') + kpi('Paid this month', F(paidMonth)) + '</div>' +
-      '<div class="row wrap mb"><button class="btn pri" data-a="billNew">' + ic('plus') + 'New bill</button><button class="btn" data-a="supNew">' + ic('plus') + 'New supplier</button></div>' +
-      '<div class="chips mb">' + [['open', 'To pay'], ['all', 'All bills'], ['suppliers', 'Suppliers']].map(([k, l]) => '<button class="chip' + (tab === k ? ' on' : '') + '" data-a="supTab" data-v="' + k + '">' + l + '</button>').join('') + '</div>' + body;
+    const words = String(K.ui.billQ || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const hit = (txt) => { const h = txt.toLowerCase(); return words.every((w) => h.includes(w)); };
+    const billTxt = (b) => [supName(b.supplierId), KC.billTxnId(b), b.description, b.notes, b.currency, b.amount, (byId('shipments', b.shipmentId) || {}).name, (byId('shipments', b.shipmentId) || {}).code, ...(b.payments || []).map((p) => p.ref)].filter(Boolean).join(' ');
+    const supTxt = (x) => [x.name, x.type, x.phone, x.notes].filter(Boolean).join(' ');
+    const sets = { open, overdue, all: K.raw.bills, suppliers: K.raw.suppliers };
+    const cnt = (k) => (k === 'suppliers' ? sets.suppliers.filter((x) => hit(supTxt(x))) : sets[k].filter((b) => hit(billTxt(b)))).length;
+    const T = sets[tab] ? tab : 'open';
+    let body;
+    if (T === 'suppliers') body = supTable(K.raw.suppliers.filter((x) => hit(supTxt(x))), words.length ? 'No supplier matches your search.' : '');
+    else body = billsTable(sets[T].filter((b) => hit(billTxt(b))).sort((a, b) => billDue(a).localeCompare(billDue(b))), words.length ? 'No bill matches your search.' : T === 'all' ? 'No bills yet.' : '<div class="big">🧾</div>' + tr('Nothing to pay.') + ' 🎉');
+    return '<div class="row wrap between mb st-top"><div class="row wrap gap6"><button class="btn pri" data-a="billNew">' + ic('plus') + tr('New bill') + '</button><button class="btn" data-a="supNew">' + ic('plus') + tr('New supplier') + '</button></div></div>' +
+      '<div class="kpis mb2">' + kpi(tr('You owe suppliers'), F(totalOwedSuppliers()), fmt(open.length) + ' ' + tr(open.length === 1 ? 'open bill' : 'open bills'), true) + kpi(tr('Overdue'), F(overdue.reduce((a, b) => a + billX(b).balanceX, 0)), fmt(overdue.length) + ' ' + tr(overdue.length === 1 ? 'bill' : 'bills')) + kpi(tr('Paid this month'), F(paidMonth)) + kpi(tr('Suppliers'), fmt(K.raw.suppliers.length)) + '</div>' +
+      '<section class="card mb"><div class="home-card-h"><h2>' + tr(T === 'suppliers' ? 'Suppliers' : 'Bills to pay') + '</h2><span class="hint">' + tr(T === 'suppliers' ? 'Tap a supplier to see their bills.' : 'Tap a bill to pay it or change it.') + '</span></div>' +
+      '<div class="pad row wrap ship-tools"><div class="chips">' + [['open', 'To pay'], ['overdue', 'Overdue'], ['all', 'All bills'], ['suppliers', 'Suppliers']].map(([k, l]) => '<button type="button" class="chip' + (T === k ? ' on' : '') + '" data-a="supTab" data-v="' + k + '">' + esc(tr(l)) + ' <span class="chip-n">' + fmt(cnt(k)) + '</span></button>').join('') + '</div>' +
+      '<div class="search grow">' + ic('search') + '<input class="inp" type="search" autocomplete="off" placeholder="' + esc(tr('Search supplier, bill, container…')) + '" value="' + esc(K.ui.billQ || '') + '" data-i="billQ"></div></div>' + body + '</section>';
   },
 };
+I.billQ = liveSearch('billQ');
 A.supTab = (el) => { K.ui.supTab = el.dataset.v; render(true); };
 function billRow(b) {
   const x = billX(b); const due = billDue(b); const od = x.balance > 0.005 && due < todayStr() && b.status !== 'cancelled';
@@ -475,10 +481,10 @@ function billsTable(list, empty) {
     ],
   });
 }
-function supTable() {
+function supTable(list, empty) {
   const bills = (s) => K.raw.bills.filter((b) => b.supplierId === s.id && b.status !== 'cancelled');
   return dataTable({
-    id: 'supList', rows: K.raw.suppliers.slice().sort((a, b) => supplierOwed(b.id) - supplierOwed(a.id)), noun: 'supplier', empty: 'No suppliers yet.',
+    id: 'supList', rows: (list || K.raw.suppliers).slice().sort((a, b) => supplierOwed(b.id) - supplierOwed(a.id)), noun: 'supplier', empty: empty || 'No suppliers yet.',
     rowAttr: (s) => ' data-a="supOpen" data-id="' + s.id + '"',
     cols: [
       { k: 'name', label: 'Supplier', core: true, v: (s) => s.name, html: (s) => '<b>' + esc(s.name) + '</b>' },
