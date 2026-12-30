@@ -1144,3 +1144,34 @@ test('Container IDs C001… and the batch of a line: P0003-C001', () => {
   assert.equal(KC.batchOf({ code: 'P0003' }, null), '');
   assert.equal(KC.batchOf({}, { code: 'C001' }), '');
 });
+
+test('Stock & categories report: opening, received, sold, turnover, best items, category signals', () => {
+  const raw = base(); raw.settings.lowStock = 3;
+  raw.products.forEach((p, i) => (p.code = 'P000' + (i + 1)));
+  // a second container of oats received in the period (December)
+  raw.shipments.push({ id: 'c2', status: 'received', fxRate: 600, receivedAt: '2026-12-05', costs: [] });
+  raw.lots.push({ id: 'l_oats3', productId: 'oats', qty: 10, unitCost: 10, currency: 'USD', shipmentId: 'c2', purchaseDate: '2026-11-20' });
+  let C = KC.computeAll(raw);
+  const sell = (id, date, pid, q, price) => { raw.sales.push({ id, date, lines: [{ productId: pid, qty: q, unitPrice: price, alloc: KC.allocate(C, raw.lots, pid, q), returns: [] }], payments: [{ id: id + 'p', amount: q * price }] }); C = KC.computeAll(raw); };
+  sell('s1', '2026-11-10', 'oats', 5, 15000);   // before the period: lowers the opening
+  sell('s2', '2026-12-10', 'oats', 22, 17000);  // in the period
+  sell('s3', '2026-12-12', 'tv', 1, 700000);
+  const facts = KC.saleFacts(raw, C, { from: '2026-12-01', to: '2026-12-31' });
+  const R = KC.stockReport(raw, C, { from: '2026-12-01', to: '2026-12-31', facts, highQty: 20, highMargin: 30 });
+  const oats = R.rows.find((r) => r.productId === 'oats'); const tv = R.rows.find((r) => r.productId === 'tv');
+  assert.equal(oats.code, 'P0001');
+  assert.equal(oats.opening, 15); assert.equal(oats.received, 10); assert.equal(oats.sold, 22); assert.equal(oats.closing, 3);
+  assert.equal(oats.closing, C.prodX.oats.available);
+  near(oats.turnover, 22 / 25 * 100); assert.equal(oats.status, 'low');
+  near(oats.revenue, 22 * 17000);
+  assert.ok(oats.margin >= 30); assert.equal(oats.perf, 'best'); // sold ≥ 20 and margin ≥ 30%
+  assert.equal(tv.opening, 2); assert.equal(tv.sold, 1); assert.equal(tv.closing, 1); assert.equal(tv.perf, 'margin');
+  const car = R.rows.find((r) => r.productId === 'car'); assert.equal(car.perf, 'none'); // in stock, not selling
+  const food = R.cats.find((c) => c.category === 'Food & Snacks');
+  assert.equal(food.sold, 22); near(food.turnover, 88);
+  assert.equal(R.signals.turnover.category, 'Food & Snacks');
+  assert.equal(R.totals.sold, 23); assert.equal(R.totals.best, 1);
+  // the period before: nothing received or sold in it counts
+  const nov = KC.stockReport(raw, C, { from: '2026-11-01', to: '2026-11-30', facts: KC.saleFacts(raw, C, { from: '2026-11-01', to: '2026-11-30' }) });
+  const o2 = nov.rows.find((r) => r.productId === 'oats'); assert.equal(o2.opening, 20); assert.equal(o2.sold, 5); assert.equal(o2.received, 0); assert.equal(o2.closing, 15);
+});

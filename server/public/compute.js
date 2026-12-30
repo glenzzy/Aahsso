@@ -1204,6 +1204,41 @@
     });
     return out;
   }
+  /** Stock & categories for a period, item by item (like the workbook's Inventory sheet and its Category dashboard).
+   *  Quantities come from the stock movements: opening = everything before `from`; in the period, purchases put in stock
+   *  are "received", sales minus returns are "sold", the rest (losses, counts, transfers) is "other". Money from sale facts.
+   *  opts: { from, to, loc, facts, highQty, highMargin } → { rows, cats, signals, totals } */
+  function stockReport(raw, C, opts) {
+    const o = opts || {}; const S = raw.settings || {}; const from = o.from || '0000-01-01', to = o.to || '9999-12-31';
+    const hq = num(o.highQty) > 0 ? num(o.highQty) : 20, hm = o.highMargin != null && o.highMargin !== '' ? num(o.highMargin) : 30;
+    const R = {}; const row = (pid) => (R[pid] = R[pid] || { opening: 0, received: 0, sold: 0, other: 0, revenue: 0, cogs: 0, profit: 0 });
+    stockMovements(raw, C).forEach((m) => {
+      if (o.loc && (m.loc || 'main') !== o.loc) return; if (m.date > to) return; const q = num(m.qty) * m.dir; const r = row(m.productId);
+      if (m.date < from) { r.opening += q; return; }
+      if (m.type === 'purchase') r.received += q; else if (m.type === 'sale' || m.type === 'return') r.sold -= q; else r.other += q;
+    });
+    (o.facts || []).forEach((f) => { if (f.productId === 'svc' || f.productId === 'tip') return; const r = row(f.productId); r.revenue += f.revenue; r.cogs += f.cogs; r.profit += f.profit; });
+    const r1 = (v) => Math.round(v * 10000) / 10000;
+    const rows = (raw.products || []).filter((p) => R[p.id] || (!p.archived && ((C.prodX[p.id] || {}).available > 0))).map((p) => {
+      const r = row(p.id); const x = C.prodX[p.id] || {}; const closing = r1(r.opening + r.received - r.sold + r.other); const low = lowAt(p, S);
+      const margin = r.revenue ? (r.profit / r.revenue) * 100 : 0; const base = r.opening + r.received; const turnover = base > 0 ? (r.sold / base) * 100 : 0;
+      const hiS = r.sold >= hq, hiM = r.revenue > 0 && margin >= hm;
+      return { productId: p.id, code: p.code || '', name: p.name, category: p.category || 'Other', opening: r1(r.opening), received: r1(r.received), sold: r1(r.sold), other: r1(r.other), closing,
+        avgCost: x.avgCost || 0, stockValue: Math.max(0, closing) * (x.avgCost || 0), revenue: r.revenue, cogs: r.cogs, profit: r.profit, margin, turnover,
+        status: closing <= 0 ? 'out' : closing <= low ? 'low' : 'ok', perf: hiS && hiM ? 'best' : hiS ? 'sales' : hiM ? 'margin' : r.sold <= 0 && closing > 0 ? 'none' : '' };
+    });
+    const cm = {}; rows.forEach((r) => { const c = (cm[r.category] = cm[r.category] || { category: r.category, items: 0, opening: 0, received: 0, sold: 0, other: 0, closing: 0, stockValue: 0, revenue: 0, cogs: 0, profit: 0 });
+      c.items++; ['opening', 'received', 'sold', 'other', 'closing', 'stockValue', 'revenue', 'cogs', 'profit'].forEach((k) => (c[k] += r[k])); });
+    const cats = Object.values(cm).map((c) => Object.assign(c, { margin: c.revenue ? (c.profit / c.revenue) * 100 : 0, turnover: c.opening + c.received > 0 ? (c.sold / (c.opening + c.received)) * 100 : 0 }))
+      .sort((a, b) => b.revenue - a.revenue || b.sold - a.sold || a.category.localeCompare(b.category));
+    const top = (k, ok) => { const l = cats.filter(ok || ((c) => c[k] > 0)); return l.length ? l.reduce((b, c) => (c[k] > b[k] ? c : b)) : null; };
+    const signals = { turnover: top('turnover'), margin: top('margin', (c) => c.revenue > 0), profit: top('profit') };
+    const sum = (k) => rows.reduce((a, r) => a + r[k], 0);
+    const totals = { opening: sum('opening'), received: sum('received'), sold: sum('sold'), other: sum('other'), closing: sum('closing'), stockValue: sum('stockValue'), revenue: sum('revenue'), cogs: sum('cogs'), profit: sum('profit'),
+      low: rows.filter((r) => r.status !== 'ok').length, best: rows.filter((r) => r.perf === 'best').length, highQty: hq, highMargin: hm };
+    totals.margin = totals.revenue ? (totals.profit / totals.revenue) * 100 : 0; totals.turnover = totals.opening + totals.received > 0 ? (totals.sold / (totals.opening + totals.received)) * 100 : 0;
+    return { rows, cats, signals, totals };
+  }
   function groupBy(facts, keyFn, labelFn) {
     const m = {};
     facts.forEach((f) => { const k = keyFn(f); const o = (m[k] = m[k] || { key: k, label: labelFn ? labelFn(f) : k, qty: 0, revenue: 0, cogs: 0, profit: 0, sales: new Set() }); o.qty += f.qty; o.revenue += f.revenue; o.cogs += f.cogs; o.profit += f.profit; o.sales.add(f.saleId); });
@@ -2528,5 +2563,5 @@
   return { ORDER_SRC, srcName, ASSET_CATS, ASSET_LIFE, ASSET_STATUSES, ASSET_GONE, DEP_METHODS, assetCost, assetStart, assetLife, assetMethod, assetBookOn, assetValue, assetDepreciation, assetTotals, assetSchedule, assetGone, assetCheck,
     PACK_NAMES, packsOf, packText, lineQtyText, STD_UOM, DEFAULT_UNITS, unitsOf, isStdUnit, uomKey, uomBase, uomFactor, uomDecimal, uomPlural, uomsOf, sellUnitsOf, uomAutoPrice, LOSS_CAUSES, lossCause, lossCauseOf, lossCheck, ACT_TYPES, describeChange, rolesWith, rateOf, histRate, fxHistWith, ACC_KINDS, COUNTRY_INFO, COUNTRY_CODES, BUILTIN_IDS, homeCountry, buyCountriesOf, countryOfCurrency, currencyFor, walletServices, normPhone, moneyAccounts, accountPicker, methodOfAccount, accountCheck, moveCheck, moveHome, moneyLedger, openingMoney, accountBalances, closingsOf, lockedThrough, overShort, placeAccounts, LOCK_COLS, lockCheck, closingCheck, netWorth, replacementCost, accLoc, placesOf, mainPlaceName, whereIs, HANDLE_SERVICES, readHandle, RETURN_REASONS, TRANSFER_REASONS, priceFlag, GAP_CAUSES, packPrices, packSplit, packAvail, packFlag, shownLines, trLine, trState, hoOf, branchAccount, branchStock, CURRENCIES, validateTransfer, isWholesale, autoPrice, priceFloor, collectedBy, billTotals, dueDateOf, lotCap, customerBalance, creditLimitOf, num, roundTo, DEFAULT_SETTINGS, DEFAULT_MOMO_FEE_TABLES, CATEGORIES, SOURCE_TYPES, EXPENSE_STAGES, EXPENSE_PHASES, expenseStage, allocTax, sellingPrices, PROMO_TYPES, promoStatus, promoActive, promoCovers, promoPriceOf, localDay, currencySymbolOf, shipPhase, SHIP_STEPS, stepOf, nextCode, batchOf, byCode, codeNum, lowAt, CARGO_CURS, cargoTotals, cargoByCustomer, CONDITIONS, WORKING, DELIVERY_MODES, OUR_DELIVERY, DELIVERY_PAY_WHEN, deliveryRule, handOverBlock, DELIVERY_PAYERS, DELIVERY_STATUSES, deliveryModeLabel, isDelivery, deliveryFeeDue, cleanDelivery, shopCatalog, FEATURES, FEATURE_KEYS, EDITIONS, EDITION_KEYS, editionOf, editionLabel, editionShort, BAR_CATEGORIES, locWord, limitLabel, editionHas, featuresOf, featureOn, anyOn, PERM_FEATURE, permFeatureOn, ROUTE_FEATURE, routeFeatureOn, COLLECTION_FEATURE, HIDDEN_WHEN_OFF, permsWithFeatures, staffIdOf, PAY_TYPES, isWeekKey, weekOf, inPeriod, payEvery, periodOf, LEAVE_TYPES, LEAVE_STATUS, CLOCK, STAFF_DEFAULTS, DEFAULT_SHIFTS, dowOf, shiftsOf, isOvernight, shiftMins, shiftTimes, rotaId, planOf, plannedShift, clockDayFor, staffRules, dayState, clockNext, leaveDates, leavePaid, leaveBalance, leaveOverlaps, staffMonth, payslipDraft, tillMoves, monthDays, datesBetween, shopSlugify, shopSlugError, SHOP_SLUG_RE, publicItem, validateShopOrder, orderHolds, freeUnits, ORDER_HOLDS, imagesOf, MAX_PHOTOS, PAY_METHODS, SALE_PAY_METHODS, PURCHASE_PAY_METHODS, newTxnId, EQUITY_ROLES, LENDER_ROLES, CAPITAL_TYPES, CAPITAL_METHODS, loanSchedule, capitalSummary, openingTotals, capitalInterest, capitalCheck, geoDistance, GEO_MIN_RADIUS, clockPlace, clockWhere, mustClock, isClockedIn, stockCapOf, stockShown, orderOuts, serveBlocked, kitchenOnly, CF_SECTIONS, CF_ROWS, cfRow, accountOf, cashLedger, openingCash, cfPeriods, cashFlow, cashPosition, isMobileMoney, momoNetwork, MOMO_USES, momoAccountsFor, calcMomoFee, validatePayment, saleTxnId, billTxnId, paymentFees, SHIP_STATUSES, COST_CATEGORIES, ADJ_REASONS, EXPENSE_CATS, saleTotals, saleTip, SOCIALS, socialLinks, computeAll, allocate, validateSale, lotCostAt, lotCostChanged, stampSaleCosts,
     servedUnpaid, tabReturned, stockMovements, MOVE_TYPES, orderNoText, venueClock, recipeShort, isBatch, saleUses, takeawayOf, validateTakeaway, takeawayStage, RESTO_FEATURES, VENUE_TYPES, venueLabel, VENUE_PLANS, venueStations, stationOf, MENU_CATS, DRINK_CATS, hhActive, menuPrice, menuUnits, allocUpTo, allocMenu, tabLines, validateMenuOrder, orderState, loyaltyPoints, RESV_STATUSES, menuKind,
-    PERMS, ROLES, permsFor, SELL_UNITS, SIZE_UNITS, convertSize, sizeLabel, saleFacts, groupBy, summarize, inventoryHealth, projections, addDays, daysBetween };
+    PERMS, ROLES, permsFor, SELL_UNITS, SIZE_UNITS, convertSize, sizeLabel, saleFacts, stockReport, groupBy, summarize, inventoryHealth, projections, addDays, daysBetween };
 });

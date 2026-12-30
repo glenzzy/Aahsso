@@ -959,6 +959,8 @@ const DT_STORE = 'aahsso-tables';
 function dtPrefs() { if (!K.ui.dt) { try { K.ui.dt = JSON.parse(localStorage.getItem(DT_STORE) || '{}') || {}; } catch (e) { K.ui.dt = {}; } } return K.ui.dt; }
 function dtSet(id, patch) { const p = dtPrefs(); p[id] = Object.assign({}, p[id], patch); try { localStorage.setItem(DT_STORE, JSON.stringify(p)); } catch (e) { } }
 const dtMode = (id) => (dtPrefs()[id] || {}).mode || 'compact';
+/** 1 line, 2 lines; 1 category, 2 categories */
+const dtPlural = (w, n) => n === 1 ? w : /[^aeiou]y$/.test(w) ? w.slice(0, -1) + 'ies' : w + 's';
 function dataTable(cfg) {
   const { id, rows } = cfg; const pref = dtPrefs()[id] || {};
   const st = isStore(); const mode = cfg.bar === false || st ? 'compact' : dtMode(id); // Aahsso Store: always the short table, no view switch // a plain small table: its key columns only, no view switch
@@ -1003,7 +1005,7 @@ function dataTable(cfg) {
   }).join('');
   const hasFoot = cols.some((c) => c.total);
   const foot = hasFoot ? '<tfoot><tr>' + cols.map((c, i) => '<td class="' + (isNum(c) ? 'n' : '') + '"' + (c.total ? ' data-l="' + esc(c.label || '') + '"' : '') + '>' + (c.total ? c.total(list) : i === 0 ? (cfg.footLabel || 'Total') + ' · ' + (G ? fmt(groups.length) + ' ' + G.noun + (groups.length === 1 ? '' : 's') : fmt(list.length)) : '') + '</td>').join('') + '</tr></tfoot>' : '';
-  const bar = cfg.bar === false ? '' : '<div class="dt-bar"><span class="dt-count">' + (G ? fmt(groups.length) + ' ' + G.noun + (groups.length === 1 ? '' : 's') + ' · ' + fmt(nLines) + ' line' + (nLines === 1 ? '' : 's') + (groups.shown.length < groups.length ? ' · showing first ' + groups.shown.length : '') : fmt(list.length) + ' ' + (cfg.noun || 'row') + (list.length === 1 ? '' : 's') + (list.length > limit ? ' · showing first ' + limit : '')) + '</span>' +
+  const bar = cfg.bar === false ? '' : '<div class="dt-bar"><span class="dt-count">' + (G ? fmt(groups.length) + ' ' + G.noun + (groups.length === 1 ? '' : 's') + ' · ' + fmt(nLines) + ' line' + (nLines === 1 ? '' : 's') + (groups.shown.length < groups.length ? ' · showing first ' + groups.shown.length : '') : fmt(list.length) + ' ' + dtPlural(cfg.noun || 'row', list.length) + (list.length > limit ? ' · showing first ' + limit : '')) + '</span>' +
     (st ? '' : '<span class="dt-cols">') + (st ? '' : hidden ? hidden + ' more column' + (hidden === 1 ? '' : 's') + ' in Full view' : mode === 'full' && allCols.some((c) => !c.core) ? 'All ' + allCols.length + ' columns' : '') + (st ? '' : '</span>') +
     (!st && allCols.some((c) => !c.core) ? '<div class="seg dt-mode" role="group" aria-label="Table view"><button type="button" class="' + (mode === 'compact' ? 'on' : '') + '" data-a="dtMode" data-t="' + id + '" data-v="compact" aria-pressed="' + (mode === 'compact') + '">Compact</button><button type="button" class="' + (mode === 'full' ? 'on' : '') + '" data-a="dtMode" data-t="' + id + '" data-v="full" aria-pressed="' + (mode === 'full') + '">Full view</button></div>' : '') + '</div>';
   return '<div class="card dt dt-' + mode + '" id="' + id + '">' + bar +

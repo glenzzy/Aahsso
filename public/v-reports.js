@@ -1,9 +1,12 @@
 /* Aahsso — reports & analytics */
-const RP = [['today', 'Today'], ['7d', '7 days'], ['30d', '30 days'], ['90d', '90 days'], ['month', 'This month'], ['lastmonth', 'Last month'], ['year', 'This year'], ['all', 'All time'], ['custom', 'Custom']];
+const RP = [['today', 'Today'], ['7d', '7 days'], ['30d', '30 days'], ['90d', '90 days'], ['month', 'This month'], ['lastmonth', 'Last month'], ['quarter', 'This quarter'], ['lastquarter', 'Last quarter'], ['year', 'This year'], ['all', 'All time'], ['custom', 'Custom']];
 function repRange() {
   const t = todayStr(), k = K.ui.rp || '30d'; let from, to = t;
   if (k === 'today') from = t; else if (k === '7d') from = KC.addDays(t, -6); else if (k === '30d') from = KC.addDays(t, -29); else if (k === '90d') from = KC.addDays(t, -89);
   else if (k === 'month') from = t.slice(0, 8) + '01'; else if (k === 'lastmonth') { const d = new Date(); d.setDate(0); to = todayStr(d); from = to.slice(0, 8) + '01'; }
+  else if (k === 'quarter' || k === 'lastquarter') { // Jan–Mar, Apr–Jun, Jul–Sep, Oct–Dec
+    let y = +t.slice(0, 4), q = Math.floor((+t.slice(5, 7) - 1) / 3); if (k === 'lastquarter') { q--; if (q < 0) { q = 3; y--; } }
+    from = y + '-' + String(q * 3 + 1).padStart(2, '0') + '-01'; const end = KC.addDays((q === 3 ? y + 1 : y) + '-' + String(q === 3 ? 1 : q * 3 + 4).padStart(2, '0') + '-01', -1); to = k === 'quarter' && end > t ? t : end; }
   else if (k === 'year') from = t.slice(0, 4) + '-01-01'; else if (k === 'custom') { from = K.ui.rpFrom || KC.addDays(t, -29); to = K.ui.rpTo || t; }
   else from = '0000-01-01';
   const span = from === '0000-01-01' ? 0 : KC.daysBetween(from, to) + 1;
@@ -39,7 +42,7 @@ const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const ST_RTABS = { overview: 'Summary', daily: 'Daily close', items: 'Best sellers', monthly: 'Profit & loss', forecast: 'What to buy' };
 /* Aahsso Bar & Resto: what a bar owner reads */
 const RS_RTABS = { overview: 'Summary', daily: 'Daily close', items: 'Best sellers', timing: 'Peak times', people: 'Customers & staff', suppliers: 'Suppliers', inventory: 'Stock', monthly: 'Profit & loss', forecast: 'What to buy' };
-const RTABS = [['overview', 'Overview'], ['daily', 'Daily close'], ['items', 'Items & categories'], ['timing', 'Best times'], ['people', 'Staff & customers'], ['inventory', 'Fast / slow stock'], ['suppliers', 'Suppliers'], ['forecast', 'Forecast'], ['containers', 'Containers'], ['monthly', 'Profit & loss'], ['expiry', 'Expiry'], ['losses', 'Losses']];
+const RTABS = [['overview', 'Overview'], ['daily', 'Daily close'], ['items', 'Items & categories'], ['stock', 'Stock & categories'], ['timing', 'Best times'], ['people', 'Staff & customers'], ['inventory', 'Fast / slow stock'], ['suppliers', 'Suppliers'], ['forecast', 'Forecast'], ['containers', 'Containers'], ['monthly', 'Profit & loss'], ['expiry', 'Expiry'], ['losses', 'Losses']];
 VIEWS.reports = {
   render() {
     const costTabs = ['monthly', 'losses', 'containers'];
@@ -48,12 +51,12 @@ VIEWS.reports = {
       .map(([k, l]) => [k, (own && own[k]) || l]);
     let tab = own && !K.ui.repPicked ? 'overview' : K.ui.repTab; // a store / bar opens on the summary
     if (!tabs.find((t) => t[0] === tab)) tab = K.ui.repTab = 'overview';
-    const needsRange = ['overview', 'items', 'timing', 'people', 'suppliers'].includes(tab);
+    const needsRange = ['overview', 'items', 'stock', 'timing', 'people', 'suppliers'].includes(tab);
     if (tab === 'daily' && allLocs().length > 1) K._dailyLocSel = true;
     const r = repRange();
     let body = '';
     try {
-      body = ({ overview: repOverview, daily: repDaily, items: repItems, timing: repTiming, people: repPeople, suppliers: repSuppliers, inventory: repInventory, forecast: repForecast, containers: repContainers, monthly: repMonthly, expiry: repExpiry, losses: repLosses })[tab](r);
+      body = ({ overview: repOverview, daily: repDaily, items: repItems, stock: repStock, timing: repTiming, people: repPeople, suppliers: repSuppliers, inventory: repInventory, forecast: repForecast, containers: repContainers, monthly: repMonthly, expiry: repExpiry, losses: repLosses })[tab](r);
     } catch (e) { console.error(e); body = '<div class="alert bad">Report error: ' + esc(e.message) + '</div>'; }
     return '<div class="chips mb">' + tabs.map(([k, l]) => '<button class="chip' + (tab === k ? ' on' : '') + '" data-a="repTab" data-v="' + k + '">' + l + '</button>').join('') + '</div>' +
       (needsRange ? '<div class="row wrap mb"><select class="inp" style="width:auto" data-c="rp">' + RP.map(([k, l]) => '<option value="' + k + '"' + ((K.ui.rp || '30d') === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>' +
@@ -137,7 +140,7 @@ function repItems(r) {
   const lab = g === 'item' ? (x) => x.name : null;
   const rows = KC.groupBy(f, key, lab).sort((a, b) => (m === 'qty' ? b.qty - a.qty : m === 'profit' ? b.profit - a.profit : m === 'margin' ? b.margin - a.margin : b.revenue - a.revenue));
   const M = [['revenue', 'Sales value'], ['qty', 'Units sold']].concat(can('costs') ? [['profit', 'Profit'], ['margin', 'Margin %']] : []);
-  K._repRows = { [g]: rows.map(itemRow) };
+  K._repRows = { [g]: rows.map((x) => g === 'item' ? Object.assign({ 'Product ID': (byId('products', x.key) || {}).code || '' }, itemRow(x)) : itemRow(x)) };
   const fmtM = m === 'margin' ? (v) => pct(v) : m === 'qty' ? fmt : F;
   const lead = rows[0] ? rows[0] : null;
   return (rsx ? '<div class="seg mb">' + [['drinks', '🍺 Drinks'], ['food', '🍽 Food'], ['all', 'Everything']].map(([k, l]) => '<button class="' + (kindF === k ? 'on' : '') + '" data-a="rkind" data-v="' + k + '">' + l + '</button>').join('') + '</div>' : '') +
@@ -147,7 +150,7 @@ function repItems(r) {
     '<div class="grid2 mb" style="align-items:start;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr)"><div class="card pad"><h3 class="mb">Top ' + Math.min(15, rows.length) + '</h3>' + hbars(rows.slice(0, 15), m, fmtM, (x) => fmt(x.qty) + ' sold · ' + F(x.revenue) + (can('costs') ? ' · ' + pct(x.margin) : '')) + '</div>' +
     '<div class="card pad"><h3>Share of sales</h3>' + Charts.donut(rows.map((x) => ({ label: x.label, value: m === 'qty' ? x.qty : x.revenue })), { fmt: m === 'qty' ? fmt : F, centre: m === 'qty' ? 'sold' : baseSym() }) + '</div></div>' +
     '<div class="card tw"><table class="t"><thead><tr><th>' + (g === 'item' ? 'Item' : 'Category') + '</th><th class="r">Units</th><th class="r">Sales</th>' + (can('costs') ? '<th class="r">Profit</th><th class="r">Margin</th>' : '') + '<th class="r">Share</th></tr></thead><tbody>' +
-    (() => { const tot = rows.reduce((a, x) => a + x.revenue, 0) || 1; return rows.map((x) => '<tr><td>' + esc(x.label) + '</td><td class="r">' + fmt(x.qty) + '</td><td class="r money">' + fmt(x.revenue) + '</td>' + (can('costs') ? '<td class="r money" style="color:' + (x.profit < 0 ? 'var(--bad)' : 'var(--ok)') + '">' + fmt(x.profit) + '</td><td class="r">' + pct(x.margin) + '</td>' : '') + '<td class="r">' + pct(x.revenue / tot * 100) + '</td></tr>').join(''); })() + '</tbody></table></div>';
+    (() => { const tot = rows.reduce((a, x) => a + x.revenue, 0) || 1; return rows.map((x) => '<tr><td>' + (g === 'item' && (byId('products', x.key) || {}).code ? '<span class="pid-t">' + esc(byId('products', x.key).code) + '</span> ' : '') + esc(x.label) + '</td><td class="r">' + fmt(x.qty) + '</td><td class="r money">' + fmt(x.revenue) + '</td>' + (can('costs') ? '<td class="r money" style="color:' + (x.profit < 0 ? 'var(--bad)' : 'var(--ok)') + '">' + fmt(x.profit) + '</td><td class="r">' + pct(x.margin) + '</td>' : '') + '<td class="r">' + pct(x.revenue / tot * 100) + '</td></tr>').join(''); })() + '</tbody></table></div>';
 }
 A.rkind = (el) => { K.ui.rkind = el.dataset.v; render(true); };
 A.rgroup = (el) => { K.ui.rgroup = el.dataset.v; render(true); };
@@ -303,7 +306,7 @@ function repDaily() {
     '<div class="card pad mb"><h3 class="mb">Cash & mobile money to reconcile</h3>' + (Object.keys(st.byMethod).length ? Object.entries(st.byMethod).map(([k, v]) => '<div class="row between cl"><span>' + esc(k) + '</span><b class="money">' + F(v) + '</b></div>').join('') : '<div class="muted small">No payments this day.</div>') + '</div>' +
     '<div class="card tw mb"><table class="t"><thead><tr><th>Item</th><th class="r">Qty</th><th class="r">Revenue</th>' + (seeCost() ? '<th class="r">Profit</th>' : '') + '</tr></thead><tbody>' + items.map((i) => '<tr><td>' + esc(i.name) + '</td><td class="r">' + i.qty + '</td><td class="r money">' + fmt(i.rev) + '</td>' + (seeCost() ? '<td class="r money">' + fmt(i.rev - i.cogs) + '</td>' : '') + '</tr>').join('') + '</tbody></table>' + (items.length ? '' : '<div class="empty small">No sales on this day.</div>') + '</div>';
 }
-function saleRow(s) { const x = K.C.saleX[s.id]; return { Receipt: s.no, 'Transaction ID': KC.saleTxnId(s), Date: saleDate(s), 'Order source': s.orderSrc || '', Customer: s.customerName, Phone: s.customerPhone, Items: (s.lines || []).map((l) => l.name + ' x' + l.qty + (itemNote(l) ? ' (' + itemNote(l) + ')' : '')).join('; '), 'Payment mode': Array.from(new Set((s.payments || []).filter((p) => num(p.amount) > 0).map((p) => p.method))).join(', '), 'Payment txn IDs': (s.payments || []).filter((p) => num(p.amount) > 0 && p.ref).map((p) => p.ref).join(', '), ['Total (' + baseSym() + ')']: Math.round(x.net), ['Paid (' + baseSym() + ')']: Math.round(x.paid), ['MoMo charges (' + baseSym() + ')']: Math.round(x.fees || 0), ['Balance (' + baseSym() + ')']: Math.round(x.balance), Status: x.status, 'Collected': KC.isDelivery(s) ? '' : s.delivered ? 'Yes' : 'No — at shop', 'Delivery': KC.isDelivery(s) ? KC.deliveryModeLabel(s.delivery.mode) : 'Pickup', 'Agency': KC.isDelivery(s) ? s.delivery.agency || '' : '', 'Town / area': KC.isDelivery(s) ? s.delivery.destination || '' : '', 'Recipient': KC.isDelivery(s) ? s.delivery.recipientName || '' : '', 'Recipient phone': KC.isDelivery(s) ? s.delivery.recipientPhone || '' : '', ['Delivery fee (' + baseSym() + ')']: KC.isDelivery(s) ? num(s.delivery.fee) : '', 'Delivery paid by': KC.isDelivery(s) ? (KC.DELIVERY_PAYERS.find((y) => y[0] === s.delivery.payer) || [0, ''])[1] : '', 'Delivery status': KC.isDelivery(s) ? (KC.DELIVERY_STATUSES.find((y) => y[0] === s.delivery.status) || [0, ''])[1] : '', 'Agency receipt no': KC.isDelivery(s) ? s.delivery.trackingNo || '' : '', ...(seeCost() ? { ['Profit (' + baseSym() + ')']: Math.round(x.profit) } : {}) }; }
+function saleRow(s) { const x = K.C.saleX[s.id]; return { Receipt: s.no, 'Transaction ID': KC.saleTxnId(s), Date: saleDate(s), 'Order source': s.orderSrc || '', Customer: s.customerName, Phone: s.customerPhone, Items: (s.lines || []).map((l) => l.name + ' x' + l.qty + (itemNote(l) ? ' (' + itemNote(l) + ')' : '')).join('; '), 'Product IDs': [...new Set((s.lines || []).map((l) => (byId('products', l.productId) || {}).code).filter(Boolean))].join(', '), Batches: [...new Set((s.lines || []).flatMap((l) => (l.alloc || []).map((al) => lotBatch(byId('lots', al.lotId)))).filter(Boolean))].join(', '), 'Payment mode': Array.from(new Set((s.payments || []).filter((p) => num(p.amount) > 0).map((p) => p.method))).join(', '), 'Payment txn IDs': (s.payments || []).filter((p) => num(p.amount) > 0 && p.ref).map((p) => p.ref).join(', '), ['Total (' + baseSym() + ')']: Math.round(x.net), ['Paid (' + baseSym() + ')']: Math.round(x.paid), ['MoMo charges (' + baseSym() + ')']: Math.round(x.fees || 0), ['Balance (' + baseSym() + ')']: Math.round(x.balance), Status: x.status, 'Collected': KC.isDelivery(s) ? '' : s.delivered ? 'Yes' : 'No — at shop', 'Delivery': KC.isDelivery(s) ? KC.deliveryModeLabel(s.delivery.mode) : 'Pickup', 'Agency': KC.isDelivery(s) ? s.delivery.agency || '' : '', 'Town / area': KC.isDelivery(s) ? s.delivery.destination || '' : '', 'Recipient': KC.isDelivery(s) ? s.delivery.recipientName || '' : '', 'Recipient phone': KC.isDelivery(s) ? s.delivery.recipientPhone || '' : '', ['Delivery fee (' + baseSym() + ')']: KC.isDelivery(s) ? num(s.delivery.fee) : '', 'Delivery paid by': KC.isDelivery(s) ? (KC.DELIVERY_PAYERS.find((y) => y[0] === s.delivery.payer) || [0, ''])[1] : '', 'Delivery status': KC.isDelivery(s) ? (KC.DELIVERY_STATUSES.find((y) => y[0] === s.delivery.status) || [0, ''])[1] : '', 'Agency receipt no': KC.isDelivery(s) ? s.delivery.trackingNo || '' : '', ...(seeCost() ? { ['Profit (' + baseSym() + ')']: Math.round(x.profit) } : {}) }; }
 A.repCopy = () => copyText(K._repText || '');
 A.repXlsx = (el) => !can('export') ? toast('You do not have permission to download', true) : xlsxDownload(el.dataset.n + '.xlsx', K._repRows || {});
 function repMonthly() {
@@ -378,3 +381,70 @@ function repLosses() {
 
 
 CH.repLoc = (el) => { K.ui.repLoc = el.value; render(true); };
+
+/* ---------- Stock & categories: the workbook's Inventory sheet, Category dashboard and Summary in one tab ---------- */
+const RS_STATUS = { out: ['Out of stock', 'bad'], low: ['Low stock', 'warn'], ok: ['In stock', 'ok'] };
+const RS_PERF = { best: ['High sales + high margin', 'ok'], sales: ['High sales', 'info'], margin: ['High margin', 'brand'], none: ['Not selling', 'warn'] };
+const RS_F = { all: () => true, best: (x) => x.perf === 'best', low: (x) => x.status === 'low', out: (x) => x.status === 'out', none: (x) => x.perf === 'none' };
+function repStock(r) {
+  const S_ = S(); const c = can('costs');
+  const R = KC.stockReport(K.raw, K.C, { from: r.from, to: r.to, loc: K.ui.repLoc || '', facts: facts(r.from, r.to), highQty: S_.highSalesQty, highMargin: S_.highMarginPct });
+  const T = R.totals; const f = K.ui.rsF || 'all'; const n = (k) => R.rows.filter(RS_F[k]).length;
+  const words = (K.ui.rsQ || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const badge = (m, k) => m[k] ? '<span class="badge ' + m[k][1] + '">' + esc(tr(m[k][0])) + '</span>' : '';
+  const chip = (k, l) => '<button type="button" class="chip' + (f === k ? ' on' : '') + '" data-a="rsF" data-v="' + k + '">' + esc(tr(l)) + ' <span class="chip-n">' + fmt(n(k)) + '</span></button>';
+  const P = (v) => pct(v); const U = (v) => fmt(Math.round(v * 100) / 100);
+  const rows = R.rows.filter(RS_F[f]).filter((x) => { if (!words.length) return true; const t = [x.code, x.name, x.category].join(' ').toLowerCase(); return words.every((w) => t.includes(w)); })
+    .sort((a, b) => b.revenue - a.revenue || b.sold - a.sold || (a.code || '').localeCompare(b.code || ''));
+  const sig = (lab, cat, v) => '<div class="card kpi"><div class="l">' + esc(tr(lab)) + '</div><div class="v rs-sig">' + (cat ? esc(cat.category) : '—') + '</div><div class="s">' + (cat ? v(cat) : tr('no sales in this period')) + '</div></div>';
+  const exRow = (x) => Object.assign({ 'Product ID': x.code, Item: x.name, Category: x.category, Opening: x.opening, Received: x.received, Sold: x.sold, 'Other (losses, counts, transfers)': x.other, 'In stock at end': x.closing },
+    c ? { ['Avg landed cost (' + baseSym() + ')']: Math.round(x.avgCost), ['Stock value (' + baseSym() + ')']: Math.round(x.stockValue) } : {}, { ['Revenue (' + baseSym() + ')']: Math.round(x.revenue) },
+    c ? { ['Gross profit (' + baseSym() + ')']: Math.round(x.profit), 'Margin %': Math.round(x.margin * 10) / 10 } : {}, { 'Turnover %': Math.round(x.turnover * 10) / 10, 'Stock status': tr(RS_STATUS[x.status][0]), Performance: x.perf ? tr(RS_PERF[x.perf][0]) : '' });
+  const exCat = (x) => Object.assign({ Category: x.category, Items: x.items, Opening: x.opening, Received: x.received, Sold: x.sold, 'Turnover %': Math.round(x.turnover * 10) / 10, ['Revenue (' + baseSym() + ')']: Math.round(x.revenue) },
+    c ? { ['Gross profit (' + baseSym() + ')']: Math.round(x.profit), 'Margin %': Math.round(x.margin * 10) / 10, ['Stock value (' + baseSym() + ')']: Math.round(x.stockValue) } : {}, { 'In stock at end': x.closing });
+  K._repRows = { Summary: [Object.assign({ From: r.from, To: r.to, 'Units at start': T.opening, 'Units received': T.received, 'Units sold': T.sold, 'Units in stock at end': T.closing, ['Revenue (' + baseSym() + ')']: Math.round(T.revenue) },
+      c ? { ['Gross profit (' + baseSym() + ')']: Math.round(T.profit), 'Margin %': Math.round(T.margin * 10) / 10, ['Stock value (' + baseSym() + ')']: Math.round(T.stockValue) } : {}, { 'Low / out of stock items': T.low, 'High sales + high margin items': T.best })],
+    Inventory: R.rows.slice().sort((a, b) => (a.code || '~').localeCompare(b.code || '~')).map(exRow), Categories: R.cats.map(exCat) };
+  const num_ = (k, l, core, money) => ({ k, label: l, core, num: !money, money, v: (x) => money ? Math.round(x[k]) : x[k], html: money ? undefined : (x) => U(x[k]), total: (rs) => money ? fmt(dtSum(rs, (x) => x[k])) : U(dtSum(rs, (x) => x[k])) });
+  return '<div class="kpis mb">' + kpi(tr('Units at start'), U(T.opening), tr('received') + ' ' + U(T.received)) + kpi(tr('Units sold'), U(T.sold), tr('turnover') + ' ' + P(T.turnover)) + kpi(tr('In stock at the end'), U(T.closing), c ? F(T.stockValue) + ' ' + tr('at cost') : '') +
+      kpi(tr('Revenue'), F(T.revenue), c ? tr('gross profit') + ' ' + F(T.profit) : '') + (c ? kpi(tr('Margin'), P(T.margin), tr('of every 100 sold')) : '') + kpi(tr('Low / out of stock'), fmt(T.low), fmt(T.best) + ' ' + tr('high sales + high margin')) + '</div>' +
+    // the category dashboard
+    '<section class="card mb2"><div class="home-card-h"><h2>' + tr('Categories') + '</h2><span class="hint">' + tr('Turnover = sold ÷ (stock at start + received)') + '</span></div>' +
+      '<div class="pad"><div class="kpis rs-sigs">' + sig('Highest turnover', R.signals.turnover, (x) => P(x.turnover) + ' · ' + U(x.sold) + ' ' + tr('sold')) + (c ? sig('Highest margin', R.signals.margin, (x) => P(x.margin)) + sig('Highest gross profit', R.signals.profit, (x) => F(x.profit)) : '') + '</div></div>' +
+      dataTable({ id: 'repCat', rows: R.cats, noun: 'category', empty: tr('No stock or sales in this period.'), rowAttr: (x) => ' data-a="rsCat" data-v="' + esc(x.category) + '"', cols: [
+        { k: 'category', label: 'Category', core: true, v: (x) => x.category, cls: 'b' },
+        { k: 'items', label: 'Items', num: true, v: (x) => x.items },
+        num_('opening', 'Opening', true), num_('received', 'Received', true), num_('sold', 'Sold', true),
+        { k: 'turnover', label: 'Turnover %', core: true, num: true, v: (x) => x.turnover, html: (x) => '<span class="dt-pct"><i style="width:' + Math.min(100, x.turnover) + '%"></i></span>' + P(x.turnover) },
+        num_('revenue', 'Revenue', true, true),
+        c ? num_('profit', 'Gross profit', true, true) : null,
+        c ? { k: 'margin', label: 'Margin %', core: true, num: true, v: (x) => x.margin, html: (x) => x.revenue ? '<b style="color:' + (x.margin < 0 ? 'var(--bad)' : 'inherit') + '">' + P(x.margin) + '</b>' : dtNil } : null,
+        num_('closing', 'In stock at end', false), c ? num_('stockValue', 'Stock value', false, true) : null,
+      ] }) + '<div class="hint pad">' + tr('Tap a category to see its items below.') + '</div></section>' +
+    // item by item, with Product IDs
+    '<section class="card mb2" id="rsItems"><div class="home-card-h"><h2>' + tr('Inventory by item') + '</h2><span class="hint">' + fmt(R.rows.length) + ' ' + tr('items') + '</span></div>' +
+      '<div class="pad row wrap ship-tools"><div class="chips">' + chip('all', 'All') + chip('best', 'High sales + high margin') + chip('low', 'Low stock') + chip('out', 'Out of stock') + chip('none', 'Not selling') + '</div>' +
+      '<div class="search grow">' + ic('search') + '<input class="inp" type="search" autocomplete="off" placeholder="' + esc(tr('Search Product ID, item, category…')) + '" value="' + esc(K.ui.rsQ || '') + '" data-i="rsQ"></div></div>' +
+      '<div class="pad rs-th tiny muted">' + tr('High sales + high margin: sold at least') + ' <input class="inp" inputmode="numeric" data-c="rsHq" value="' + T.highQty + '"' + (can('settings') ? '' : ' disabled') + ' aria-label="' + esc(tr('High sales: units sold')) + '"> ' + tr('units') + (c ? ' ' + tr('and a margin of at least') + ' <input class="inp" inputmode="decimal" data-c="rsHm" value="' + T.highMargin + '"' + (can('settings') ? '' : ' disabled') + ' aria-label="' + esc(tr('High margin %')) + '"> %' : '') + ' · ' + tr('Low stock uses each item\'s own level.') + '</div>' +
+      dataTable({ id: 'repStock', rows, noun: 'item', limit: 2000, empty: tr('No item matches.'), rowAttr: (x) => ' data-a="itemHistory" data-id="' + x.productId + '"', cols: [
+        { k: 'code', label: 'Product ID', core: true, v: (x) => x.code, cls: 'b nowrap' },
+        { k: 'name', label: 'Item', core: true, v: (x) => x.name },
+        { k: 'category', label: 'Category', v: (x) => x.category, cls: 'mut' },
+        num_('opening', 'Opening', true), num_('received', 'Received', true), num_('sold', 'Sold', true),
+        { k: 'other', label: 'Losses & counts', num: true, v: (x) => x.other || '', html: (x) => x.other ? U(x.other) : dtNil },
+        num_('closing', 'In stock', true),
+        c ? { k: 'avgCost', label: 'Avg landed cost', money: true, v: (x) => Math.round(x.avgCost) } : null,
+        c ? num_('stockValue', 'Stock value', false, true) : null,
+        num_('revenue', 'Revenue', true, true),
+        c ? num_('profit', 'Gross profit', false, true) : null,
+        c ? { k: 'margin', label: 'Margin %', core: true, num: true, v: (x) => x.margin, html: (x) => x.revenue ? P(x.margin) : dtNil } : null,
+        { k: 'turnover', label: 'Turnover %', num: true, v: (x) => x.turnover, html: (x) => P(x.turnover) },
+        { k: 'status', label: 'Stock', core: true, v: (x) => x.status, html: (x) => badge(RS_STATUS, x.status) },
+        { k: 'perf', label: 'Performance', core: true, v: (x) => x.perf, html: (x) => badge(RS_PERF, x.perf) || dtNil },
+      ] }) + '</section>';
+}
+I.rsQ = (el) => { K.ui.rsQ = el.value; clearTimeout(I._rsq); I._rsq = setTimeout(() => dtRefresh('repStock'), 150); };
+A.rsF = (el) => { K.ui.rsF = el.dataset.v; render(true); };
+A.rsCat = (el) => { K.ui.rsQ = el.dataset.v; K.ui.rsF = 'all'; render(true); const s = document.getElementById('rsItems'); if (s) s.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+CH.rsHq = (el) => { const v = Math.max(1, Math.round(num(el.value))); saveSettings({ highSalesQty: v }).then(() => render(true)); };
+CH.rsHm = (el) => { const v = Math.max(0, Math.min(100, num(el.value))); saveSettings({ highMarginPct: v }).then(() => render(true)); };
