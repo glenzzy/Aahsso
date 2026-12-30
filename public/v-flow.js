@@ -1152,7 +1152,7 @@ VIEWS.ship = {
     const waitVal = wait.reduce((a, l) => a + K.C.lotX[l.id].paidX * num(l.qty), 0);
     const nG = cgList().length; const owe = cgList().filter((g) => KC.cargoTotals(g, S()).status === 'open').length;
     const tabs = '<div class="seg mb" role="tablist"><button type="button" role="tab" class="' + (K.ui.shipTab !== 'cargo' ? 'on' : '') + '" data-a="shipTab" data-v="ship">' + ic('ship', 'sm') + tr('Containers') + '</button><button type="button" role="tab" class="' + (K.ui.shipTab === 'cargo' ? 'on' : '') + '" data-a="shipTab" data-v="cargo">' + tr('Customer goods') + (nG ? ' (' + nG + ')' : '') + (owe ? ' <span class="badge warn">' + owe + '</span>' : '') + '</button></div>';
-    if (K.ui.shipTab === 'cargo') return tabs + cargoView();
+    if (K.ui.shipTab === 'cargo') return cargoView(tabs.replace('seg mb', 'seg'));
     const all = active.concat(later);
     const cnt = KC.SHIP_STEPS.map((x, i) => all.filter((s) => KC.stepOf(s.status) === i).length);
     const f = K.ui.shipF === undefined ? (active.length ? 'open' : 'all') : K.ui.shipF;
@@ -1371,16 +1371,25 @@ const usdF = (v) => '$' + (Math.round(num(v) * 100) / 100).toLocaleString('en-US
 const cgShipLab = (sid) => { const s = sid && byId('shipments', sid); return s ? shipName(s.id) + ' · ' + tr(KC.SHIP_STEPS[KC.stepOf(s.status)][1]) : tr('Not loaded yet'); };
 const cgList = () => (K.raw.cargo || []).filter((g) => !g.cancelled);
 function cgBadge(t) { return t.status === 'paid' ? '<span class="badge ok">' + tr('Paid') + '</span>' : t.paidUsd > 0 ? '<span class="badge warn">' + tr('Part paid') + '</span>' : '<span class="badge bad">' + tr('Not paid') + '</span>'; }
-function cargoTable(list, id) {
-  const T = (g) => KC.cargoTotals(g, S());
+const cgGoods = (g) => [g.description, num(g.pieces) ? num(g.pieces) + ' pcs' : '', num(g.weightKg) ? num(g.weightKg) + ' kg' : '', num(g.cbm) ? num(g.cbm) + ' m³' : ''].filter(Boolean).join(' · ');
+/** where a parcel is: not loaded, its container's step, or handed over */
+const cgWhere = (g) => { if (g.handedAt) return [tr('Handed over'), 'ok']; const s = g.shipmentId && byId('shipments', g.shipmentId); if (!s) return [tr('Not loaded yet'), 'acc']; const i = KC.stepOf(s.status); return [tr(KC.SHIP_STEPS[i][1]), i === 3 ? 'warn' : 'info']; };
+function cargoTable(list, id, empty) {
+  const T = (g) => KC.cargoTotals(g, S()); const Sh = (g) => (g.shipmentId && byId('shipments', g.shipmentId)) || {};
   return dataTable({
-    id: id || 'cargoList', rows: list, noun: 'parcel', empty: tr('No customer goods yet. Tap “Customer goods” to record goods a customer sends in your container.'),
+    id: id || 'cargoList', rows: list, noun: 'parcel', empty: empty || tr('No customer goods yet. Tap “Customer goods” to record goods a customer sends in your container.'),
     rowAttr: (g) => ' data-a="cgOpen" data-id="' + g.id + '"',
     cols: [
-      { k: 'no', label: 'No.', core: true, cls: 'mut nowrap', v: (g) => g.no || '' },
-      { k: 'cust', label: 'Customer', core: true, v: (g) => g.customerName || '', html: (g) => '<b>' + esc(g.customerName || '') + '</b>' + (g.phone ? '<span class="dt-sub">' + esc(g.phone) + '</span>' : '') },
-      { k: 'what', label: 'Goods', core: true, wrap: true, v: (g) => [g.description, num(g.pieces) ? num(g.pieces) + ' pcs' : '', num(g.weightKg) ? num(g.weightKg) + ' kg' : '', num(g.cbm) ? num(g.cbm) + ' m³' : ''].filter(Boolean).join(' · ') },
-      { k: 'ship', label: 'Container', core: true, v: (g) => cgShipLab(g.shipmentId) },
+      { k: 'no', label: 'No.', core: true, cls: 'b nowrap', v: (g) => g.no || '' },
+      { k: 'cust', label: 'Customer', core: true, v: (g) => g.customerName || '', html: (g) => '<b>' + esc(g.customerName || '') + '</b>' },
+      { k: 'phone', label: 'Phone', core: true, v: (g) => g.phone || '', cls: 'mut nowrap' },
+      { k: 'what', label: 'Goods', core: true, wrap: true, v: (g) => g.description || '' },
+      { k: 'pcs', label: 'Pieces', num: true, v: (g) => num(g.pieces) || '' },
+      { k: 'kg', label: 'Weight (kg)', num: true, v: (g) => num(g.weightKg) || '' },
+      { k: 'cbm', label: 'Volume (m³)', num: true, v: (g) => num(g.cbm) || '' },
+      { k: 'cid', label: 'Container ID', core: true, cls: 'nowrap', v: (g) => Sh(g).code || '', html: (g) => Sh(g).code ? esc(Sh(g).code) : '<span class="faint">—</span>' },
+      { k: 'ship', label: 'Container', v: (g) => Sh(g).name || '' , cls: 'mut' },
+      { k: 'where', label: 'Where', core: true, v: (g) => cgWhere(g)[0], html: (g) => { const w = cgWhere(g); return '<span class="badge ' + w[1] + '">' + esc(w[0]) + '</span>'; } },
       { k: 'inv', label: 'Invoice (USD)', core: true, num: true, v: (g) => T(g).invoice, html: (g) => usdF(T(g).invoice), total: (rows) => usdF(dtSum(rows, (g) => T(g).invoice)) },
       { k: 'paid', label: 'Paid (USD)', core: true, num: true, v: (g) => T(g).paidUsd, html: (g) => usdF(T(g).paidUsd), total: (rows) => usdF(dtSum(rows, (g) => T(g).paidUsd)) },
       { k: 'bal', label: 'Balance (USD)', core: true, num: true, cls: 'b', v: (g) => Math.max(0, T(g).balance), html: (g) => T(g).balance > 0.005 ? usdF(T(g).balance) : dtNil, total: (rows) => usdF(dtSum(rows, (g) => Math.max(0, T(g).balance))) },
@@ -1389,20 +1398,49 @@ function cargoTable(list, id) {
       { k: 'first', label: 'First payment', v: (g) => T(g).first, html: (g) => dtDate(T(g).first) },
       { k: 'final', label: 'Final payment', v: (g) => T(g).final, html: (g) => dtDate(T(g).final) },
       { k: 'hand', label: 'Handed over', v: (g) => g.handedAt || '', html: (g) => g.handedAt ? dtDate(g.handedAt) : dtNil },
+      { k: 'by', label: 'Recorded by', v: (g) => g.by || '', cls: 'mut' },
     ],
   });
 }
-function cargoView() {
+const CG_F = { open: (g, t) => t.status === 'open', ready: (g, t) => t.status === 'paid' && !g.handedAt, hand: (g) => !!g.handedAt, notl: (g) => !g.shipmentId && !g.handedAt, all: () => true };
+function cargoView(tabs) {
   const list = cgList().sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
-  const T = list.map((g) => KC.cargoTotals(g, S())); const inv = T.reduce((a, t) => a + t.invoice, 0), paid = T.reduce((a, t) => a + t.paidUsd, 0), owed = T.reduce((a, t) => a + Math.max(0, t.balance), 0);
-  const rate = KC.cargoTotals({}, S()).rate; const byC = KC.cargoByCustomer(list, S());
-  return '<div class="kpis mb2">' + kpi(tr('Invoiced'), usdF(inv), list.length + ' ' + tr(list.length === 1 ? 'parcel' : 'parcels')) + kpi(tr('Paid'), usdF(paid), T.filter((t) => t.status === 'paid').length + ' ' + tr('fully paid')) + kpi(tr('Still owed'), usdF(owed), '≈ ' + F(owed * rate) + ' · 1 USD = ' + fmt(rate) + ' ' + baseSym(), true) + '</div>' +
-    (cgCan() ? '<div class="toolbar mb"><button class="btn pri" data-a="cgNew">' + ic('plus') + tr('Customer goods') + '</button></div>' : '') +
-    cargoTable(list) +
-    (byC.length ? '<h2 class="sec-t mt2">' + tr('By customer') + '</h2><div class="card tw"><table class="t"><thead><tr><th>' + tr('Customer') + '</th><th class="r">' + tr('Parcels') + '</th><th class="r">' + tr('Invoiced') + '</th><th class="r">' + tr('Paid') + '</th><th class="r">' + tr('Still owed') + '</th><th class="r">' + tr('Paid / open') + '</th></tr></thead><tbody>' +
-      byC.map((c) => '<tr><td><b>' + esc(c.name) + '</b>' + (c.phone ? '<div class="tiny muted">' + esc(c.phone) + '</div>' : '') + '</td><td class="r">' + c.n + '</td><td class="r">' + usdF(c.invoiced) + '</td><td class="r">' + usdF(c.paid) + '</td><td class="r b">' + (c.owed > 0.005 ? usdF(c.owed) : '—') + '</td><td class="r">' + c.paidN + ' / ' + c.openN + '</td></tr>').join('') + '</tbody></table></div>' : '') +
+  const TT = new Map(list.map((g) => [g.id, KC.cargoTotals(g, S())])); const T = [...TT.values()];
+  const inv = T.reduce((a, t) => a + t.invoice, 0), paid = T.reduce((a, t) => a + t.paidUsd, 0), owed = T.reduce((a, t) => a + Math.max(0, t.balance), 0);
+  const rate = KC.cargoTotals({}, S()).rate;
+  const n = (k) => list.filter((g) => CG_F[k](g, TT.get(g.id))).length;
+  const f = K.ui.cgF || (n('open') ? 'open' : 'all');
+  const words = (K.ui.cgQ || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const find = (g) => { const s = (g.shipmentId && byId('shipments', g.shipmentId)) || {}; return [g.no, g.customerName, g.phone, g.description, g.notes, s.code, s.name, s.containerNo].filter(Boolean).join(' ').toLowerCase(); };
+  const rows = list.filter((g) => CG_F[f](g, TT.get(g.id))).filter((g) => { if (!words.length) return true; const t = find(g); return words.every((w) => t.includes(w)); });
+  const chip = (k, l) => '<button type="button" class="chip' + (f === k ? ' on' : '') + '" data-a="cgF" data-v="' + k + '">' + esc(l) + ' <span class="chip-n">' + fmt(n(k)) + '</span></button>';
+  const pcs = list.reduce((a, g) => a + num(g.pieces), 0), kg = list.reduce((a, g) => a + num(g.weightKg), 0);
+  const byC = KC.cargoByCustomer(list.filter((g) => { if (!words.length) return true; const t = find(g); return words.every((w) => t.includes(w)); }), S());
+  return '<div class="row wrap between mb">' + tabs + (cgCan() ? '<button class="btn pri" data-a="cgNew">' + ic('plus') + tr('Customer goods') + '</button>' : '') + '</div>' +
+    '<div class="kpis mb2">' + kpi(tr('Parcels'), fmt(list.length), [pcs ? fmt(pcs) + ' pcs' : '', kg ? fmt(kg) + ' kg' : ''].filter(Boolean).join(' · ') || tr('recorded')) +
+      kpi(tr('Invoiced'), usdF(inv), '≈ ' + F(inv * rate)) + kpi(tr('Paid'), usdF(paid), fmt(T.filter((t) => t.status === 'paid').length) + ' ' + tr('fully paid')) +
+      kpi(tr('Still owed'), usdF(owed), fmt(n('open')) + ' ' + tr('not fully paid') + ' · ≈ ' + F(owed * rate), true) +
+      kpi(tr('To hand over'), fmt(list.filter((g) => !g.handedAt).length), fmt(n('ready')) + ' ' + tr('paid, waiting for the customer')) + '</div>' +
+    '<section class="card mb2"><div class="home-card-h"><h2>' + tr('Parcels') + '</h2><span class="hint">1 USD = ' + fmt(rate) + ' ' + baseSym() + '</span></div>' +
+      '<div class="pad row wrap ship-tools"><div class="chips">' + chip('open', tr('Still owing')) + chip('ready', tr('Paid · to hand over')) + chip('notl', tr('Not loaded yet')) + chip('hand', tr('Handed over')) + chip('all', tr('All')) + '</div>' +
+      '<div class="search grow">' + ic('search') + '<input class="inp" type="search" placeholder="' + esc(tr('Search CG no., customer, phone, goods, container…')) + '" value="' + esc(K.ui.cgQ || '') + '" data-i="cgQ"></div></div>' +
+      cargoTable(rows, 'cargoList', list.length ? '<div class="big">🔎</div>' + tr('No parcel matches.') + ' <a href="#" data-a="cgF" data-v="all">' + tr('Show all') + '</a>' : null) + '</section>' +
+    (byC.length ? '<section class="card"><div class="home-card-h"><h2>' + tr('By customer') + '</h2><span class="hint">' + fmt(byC.length) + '</span></div>' + dataTable({ id: 'cargoCust', rows: byC, noun: 'customer',
+      rowAttr: (c) => ' data-a="cgCust" data-v="' + esc(c.name) + '"',
+      cols: [
+        { k: 'name', label: 'Customer', core: true, v: (c) => c.name, html: (c) => '<b>' + esc(c.name) + '</b>' },
+        { k: 'phone', label: 'Phone', core: true, v: (c) => c.phone || '', cls: 'mut nowrap' },
+        { k: 'n', label: 'Parcels', core: true, num: true, v: (c) => c.n },
+        { k: 'inv', label: 'Invoiced', core: true, num: true, v: (c) => c.invoiced, html: (c) => usdF(c.invoiced), total: (rs) => usdF(dtSum(rs, (c) => c.invoiced)) },
+        { k: 'paid', label: 'Paid', core: true, num: true, v: (c) => c.paid, html: (c) => usdF(c.paid), total: (rs) => usdF(dtSum(rs, (c) => c.paid)) },
+        { k: 'owed', label: 'Still owed', core: true, num: true, cls: 'b', v: (c) => c.owed, html: (c) => c.owed > 0.005 ? usdF(c.owed) : dtNil, total: (rs) => usdF(dtSum(rs, (c) => c.owed)) },
+        { k: 'po', label: 'Paid / open', core: true, v: (c) => c.paidN + ' / ' + c.openN, cls: 'nowrap' },
+      ] }) + '<div class="hint pad">' + tr('Tap a customer to see only their parcels.') + '</div></section>' : '') +
     '<p class="hint mt2">' + tr('Invoices are in USD. Each payment can be in USD or in francs: it is converted at the rate of its day (Settings → exchange rates), and goes into your money like any payment received.') + '</p>';
 }
+I.cgQ = (el) => { K.ui.cgQ = el.value; clearTimeout(I._cq); I._cq = setTimeout(() => { dtRefresh('cargoList'); if (document.getElementById('cargoCust')) dtRefresh('cargoCust'); }, 150); };
+A.cgF = (el) => { K.ui.cgF = el.dataset.v; if (el.dataset.v === 'all') K.ui.cgQ = ''; render(true); };
+A.cgCust = (el) => { K.ui.cgQ = el.dataset.v; K.ui.cgF = 'all'; render(true); window.scrollTo({ top: 0, behavior: 'smooth' }); };
 /** in a container's window: its customer goods */
 function cargoShipTab(s) {
   const list = cgList().filter((g) => g.shipmentId === s.id);
