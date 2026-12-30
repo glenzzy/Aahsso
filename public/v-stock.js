@@ -1743,3 +1743,117 @@ A.packEdit = (el) => {
   if ($('#pkDel', sh)) $('#pkDel', sh).onclick = async () => { if (!(await confirmBox('Delete this pack?', 'Delete', true))) return; if (await remove('packs', id)) { closeSheet(); scheduleRender(); } };
   if ($('#pkHide', sh)) $('#pkHide', sh).onclick = async () => { if (await save('packs', Object.assign({}, pk0, { archived: !pk0.archived }))) { closeSheet(); scheduleRender(); } };
 };
+
+/* ================= PRODUCTS: the list of every product the business has or ever had =================
+ * The same items Buy, Stock and Sell use (one Product ID each), laid out like the workbook's Products sheet.
+ * Adding a product here adds no stock: stock comes only from a purchase. */
+const prodUsdRate = () => (typeof puRateSet === 'function' ? puRateSet('USD') : 0) || num((S().fxRates || {}).USD) || num(S().fxRate);
+/** its last price paid in USD (what the list shows, faint, when no cost price was typed) */
+const prodLastUsd = (p) => { const l = K.raw.lots.filter((x) => x.productId === p.id && (x.currency || 'USD') === 'USD' && num(x.unitCost) > 0).sort((a, b) => String(b.purchaseDate || '').localeCompare(String(a.purchaseDate || '')))[0]; return l ? num(l.unitCost) : 0; };
+const prodLastVendor = (p) => { const l = K.raw.lots.filter((x) => x.productId === p.id && x.vendor).sort((a, b) => String(b.purchaseDate || '').localeCompare(String(a.purchaseDate || '')))[0]; return l ? l.vendor : ''; };
+const prodBought = (p) => K.raw.lots.some((l) => l.productId === p.id);
+const PL_F = { all: (p) => !p.archived, bought: (p) => !p.archived && prodBought(p), never: (p) => !p.archived && !prodBought(p), archived: (p) => !!p.archived };
+const prodText = (p) => [p.code, p.name, p.category, p.subcategory, p.unit, p.supplier, p.notes, p.brand, p.model, p.barcode].filter(Boolean).join(' ').toLowerCase();
+VIEWS.products = {
+  render() {
+    const f = PL_F[K.ui.plF] ? K.ui.plF : 'all';
+    const words = String(K.ui.plQ || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const hit = (p) => { const t = prodText(p); return words.every((w) => t.includes(w)); };
+    const all = K.raw.products.filter((p) => !KC.kitchenOnly(p));
+    const list = all.filter(PL_F[f]).filter(hit).sort((a, b) => KC.codeNum(a.code) - KC.codeNum(b.code) || String(a.name).localeCompare(b.name));
+    const live = all.filter((p) => !p.archived);
+    const cats = new Set(live.map((p) => p.category).filter(Boolean)), sups = new Set(live.map((p) => p.supplier || prodLastVendor(p)).filter(Boolean));
+    const nB = live.filter(prodBought).length;
+    const chip = (k, l) => '<button type="button" class="chip' + (f === k ? ' on' : '') + '" data-a="plF" data-v="' + k + '">' + esc(tr(l)) + ' <span class="chip-n">' + fmt(all.filter(PL_F[k]).filter(hit).length) + '</span></button>';
+    return '<div class="row wrap between mb st-top"><div class="row wrap gap6">' + (can('stockEdit') ? '<button class="btn pri" data-a="plNew">' + ic('plus') + tr('New product') + '</button>' : '') + '</div>' +
+      (can('export') ? '<div class="row wrap gap6"><button class="btn ghost" data-a="plXlsx">' + ic('dl') + 'Excel</button></div>' : '') + '</div>' +
+      '<div class="kpis mb2">' + kpi(tr('Products'), fmt(live.length), all.length > live.length ? fmt(all.length - live.length) + ' ' + tr('archived') : '', true) + kpi(tr('Categories'), fmt(cats.size)) + kpi(tr('Suppliers'), fmt(sups.size)) +
+        kpi(tr('Bought before'), fmt(nB), fmt(live.length - nB) + ' ' + tr('never bought yet')) + '</div>' +
+      '<section class="card mb"><div class="home-card-h"><h2>' + tr('Product list') + '</h2><span class="hint">' + tr('Every product you have or ever had. Adding one here adds no stock.') + '</span></div>' +
+      '<div class="pad row wrap ship-tools"><div class="chips">' + chip('all', 'All') + chip('bought', 'Bought before') + chip('never', 'Never bought') + chip('archived', 'Archived') + '</div>' +
+      '<div class="search grow">' + ic('search') + '<input class="inp" type="search" autocomplete="off" placeholder="' + esc(tr('Search Product ID, name, category, supplier…')) + '" value="' + esc(K.ui.plQ || '') + '" data-i="plQ"></div></div>' +
+      prodListTable(list, words.length ? 'No product matches your search.' : 'No products yet. Add your first one with New product.') +
+      '<div class="hint pad">' + tr('Tap a product to change it.') + ' ' + tr('Grey, slanted values come from its last purchase: type your own to replace them.') + '</div></section>';
+  },
+};
+function prodListTable(list, empty) {
+  const cost = seeCost(); const r = prodUsdRate();
+  const usd = (p) => num(p.costUsd) || 0;
+  return dataTable({
+    id: 'prodList', rows: list, noun: 'product', empty,
+    rowAttr: (p) => ' data-a="plEdit" data-id="' + p.id + '"', rowClass: (p) => p.archived ? 'cx' : '',
+    cols: [
+      { k: 'code', label: 'Product ID', core: true, v: (p) => p.code || '', html: (p) => p.code ? '<span class="pid-t">' + esc(p.code) + '</span>' : '—' },
+      { k: 'name', label: 'Product name', core: true, wrap: true, v: (p) => p.name, html: (p) => '<b>' + esc(p.name) + '</b>' },
+      { k: 'cat', label: 'Category', core: true, v: (p) => p.category || '' },
+      { k: 'unit', label: 'Unit', core: true, v: (p) => p.unit || 'piece' },
+      cost ? { k: 'cu', label: 'Cost price USD', core: true, num: true, v: (p) => usd(p) || prodLastUsd(p) || '', html: (p) => usd(p) ? money(usd(p), 'USD') : prodLastUsd(p) ? '<span class="pl-last" title="' + esc(tr('Last price paid (no cost price typed)')) + '">' + money(prodLastUsd(p), 'USD') + '</span>' : '—' } : null,
+      cost ? { k: 'cb', label: 'Cost price ' + baseCode(), core: true, money: true, v: (p) => Math.round((usd(p) || prodLastUsd(p)) * r) || '', html: (p) => { const v = Math.round((usd(p) || prodLastUsd(p)) * r); return v ? (usd(p) ? fmt(v) : '<span class="pl-last">' + fmt(v) + '</span>') : '—'; } } : null,
+      { k: 'sp', label: 'Target sell price ' + baseCode(), core: true, money: true, v: (p) => num(p.priceMax) || '', html: (p) => num(p.priceMax) ? fmt(p.priceMax) : '—' },
+      { k: 'low', label: 'Low stock level', num: true, v: (p) => p.lowStock ?? '', html: (p) => p.lowStock != null && p.lowStock !== '' ? fmt(p.lowStock) : '<span class="faint">' + fmt(KC.lowAt(p, S())) + '</span>' },
+      { k: 'moq', label: 'MOQ', num: true, v: (p) => num(p.moq) || '', html: (p) => num(p.moq) ? fmt(p.moq) : '—' },
+      { k: 'sup', label: 'Supplier', core: true, v: (p) => p.supplier || prodLastVendor(p), html: (p) => p.supplier ? esc(p.supplier) : prodLastVendor(p) ? '<span class="pl-last" title="' + esc(tr('Last bought from (no supplier typed)')) + '">' + esc(prodLastVendor(p)) + '</span>' : '—' },
+      { k: 'notes', label: 'Notes', wrap: true, v: (p) => p.notes || '', cls: 'mut' },
+    ].filter(Boolean),
+  });
+}
+A.plF = (el) => { K.ui.plF = el.dataset.v; render(true); };
+I.plQ = liveSearch('plQ');
+A.plNew = () => prodListForm(null);
+A.plEdit = (el) => prodListForm(el.dataset.id);
+A.plXlsx = () => {
+  const r = prodUsdRate();
+  const rows = K.raw.products.filter((p) => !KC.kitchenOnly(p)).sort((a, b) => KC.codeNum(a.code) - KC.codeNum(b.code)).map((p) => Object.assign({ 'Product ID': p.code || '', 'Product Name': p.name, Category: p.category || '', Unit: p.unit || 'piece' },
+    seeCost() ? { 'Cost Price USD': num(p.costUsd) || '', ['Cost Price ' + baseCode()]: num(p.costUsd) ? Math.round(num(p.costUsd) * r) : '', 'Last Paid USD': prodLastUsd(p) || '' } : {},
+    { ['Target Sell Price ' + baseCode()]: num(p.priceMax) || '', 'Low Stock Level': p.lowStock ?? '', MOQ: num(p.moq) || '', Supplier: p.supplier || '', Notes: p.notes || '', Archived: p.archived ? 'Yes' : '' }));
+  xlsxDownload('Products-' + todayStr() + '.xlsx', { Products: rows });
+};
+/** add or change a product: the workbook's columns, nothing else (photos, barcode, markups: "More settings") */
+function prodListForm(id) {
+  const p = id ? byId('products', id) : { unit: 'piece', category: catOpts()[0] || 'Other' }; if (!p) return;
+  const ro = !can('stockEdit'); const cost = seeCost(); const r = prodUsdRate();
+  const sups = [...new Set(K.raw.products.map((o) => o.supplier).concat(K.raw.lots.map((l) => l.vendor)).filter(Boolean))].slice(0, 200);
+  const cats = catOpts(); if (p.category && !cats.includes(p.category)) cats.unshift(p.category);
+  const last = id ? prodLastUsd(p) : 0;
+  const sh = openSheet({
+    title: id ? (p.code ? p.code + ' · ' : '') + p.name : tr('New product'),
+    body: '<div class="col">' +
+      (id ? '' : '<div class="alert info mb">' + ic('info', 'sm') + '<div>' + tr('This adds the product to your list only. Its stock comes when you buy it (Buy).') + '</div></div>') +
+      '<div class="grid2">' + field(tr('Product ID'), inp('code', p.code || '', 'maxlength="24" autocapitalize="characters" autocomplete="off" placeholder="' + esc(KC.nextCode(K.raw.products)) + '"') + '<span class="hint">' + tr('Leave empty: the next free ID is given.') + '</span>') +
+        field(tr('Product name'), inp('name', p.name || '', 'autocomplete="off" placeholder="e.g. Dawn Platinum Advanced Power"')) + '</div>' +
+      '<div class="grid2">' + field(tr('Category'), sel('category', cats, p.category)) + field(tr('Unit'), sel('unit', unitChoices(p.unit), p.unit || 'piece')) + '</div>' +
+      (cost ? '<div class="grid2">' + field(tr('Cost price (USD)'), inp('costUsd', p.costUsd ?? '', 'inputmode="decimal" id="plCost" placeholder="' + (last ? esc(tr('Last paid') + ' ' + last) : 'e.g. 13') + '"') + '<span class="hint" id="plCostB"></span>') +
+        field(tr('Target sell price') + ' (' + baseSym() + ')', inp('priceMax', p.priceMax || '', 'inputmode="numeric" placeholder="e.g. 12500"')) + '</div>'
+        : '<div class="grid2">' + field(tr('Target sell price') + ' (' + baseSym() + ')', inp('priceMax', p.priceMax || '', 'inputmode="numeric"')) + '<div></div></div>') +
+      '<div class="grid3">' + field(tr('Low stock level'), inp('lowStock', p.lowStock ?? '', 'inputmode="numeric" placeholder="' + esc(tr('Default') + ' ' + (num(S().lowStock) || 3)) + '"')) +
+        field(tr('MOQ'), inp('moq', p.moq ?? '', 'inputmode="numeric" placeholder="' + esc(tr('Optional')) + '"')) +
+        field(tr('Supplier'), inp('supplier', p.supplier || '', 'list="plSupL" placeholder="e.g. Costco"') + '<datalist id="plSupL">' + sups.map((n) => '<option value="' + esc(n) + '">').join('') + '</datalist>') + '</div>' +
+      field(tr('Notes'), '<textarea class="inp" name="notes" rows="2">' + esc(p.notes || '') + '</textarea>') +
+      (id ? '<label class="toggle"><input type="checkbox" name="archived"' + (p.archived ? ' checked' : '') + '>' + tr('Archive (we no longer carry it)') + '</label>' : '') + '</div>',
+    foot: ro ? '<button class="btn grow" data-a="sheetClose">' + tr('Close') + '</button>' :
+      (id && !prodUsed(id) ? '<button class="btn danger" id="plDel" title="' + esc(tr('Delete')) + '">' + ic('trash') + '</button>' : '') +
+      (id ? '<button class="btn" id="plMore">' + tr('More settings') + '</button>' : '') + '<button class="btn grow" data-a="sheetClose">' + tr('Cancel') + '</button><button class="btn pri grow" id="plSave">' + tr('Save') + '</button>',
+  });
+  if (ro) { $$('input,select,textarea', sh).forEach((i) => (i.disabled = true)); return; }
+  const cb = $('#plCost', sh), cbl = $('#plCostB', sh);
+  const showB = () => { if (!cb) return; const v = num(cb.value) || (!cb.value && last) || 0; cbl.textContent = v && r ? '= ' + F(Math.round(v * r)) + (cb.value ? '' : ' (' + tr('last paid') + ')') : ''; };
+  if (cb) { cb.oninput = showB; showB(); }
+  if ($('#plMore', sh)) $('#plMore', sh).onclick = () => { closeSheet(); editProduct(id); };
+  if ($('#plDel', sh)) $('#plDel', sh).onclick = async () => { if (await confirmBox(tr('Delete') + ' ' + p.name + '?', tr('Delete'), true)) { await remove('products', id); closeSheet(); scheduleRender(); } };
+  $('#plSave', sh).onclick = async () => {
+    const v = formVals(sh); v.name = String(v.name || '').trim(); if (!v.name) return toast(tr('Enter the product name'), true);
+    v.code = String(v.code || '').toUpperCase().replace(/[\s-]+/g, '') || p.code || '';
+    const others = K.raw.products.filter((q) => q.id !== id);
+    { const o = v.code && KC.byCode(others, v.code); if (o) return toast(tr('Product ID') + ' ' + v.code + ' ' + tr('is already used by') + ' ' + o.name, true); }
+    const same = others.find((q) => String(q.name).trim().toLowerCase() === v.name.toLowerCase());
+    if (same && !(await confirmBox(tr('You already have a product with this name') + ': ' + (same.code ? same.code + ' · ' : '') + same.name + '. ' + tr('Save another one?'), tr('Save')))) return;
+    if ('costUsd' in v) v.costUsd = v.costUsd === '' ? null : Math.max(0, num(v.costUsd));
+    v.priceMax = v.priceMax === '' ? null : Math.max(0, num(v.priceMax));
+    v.lowStock = v.lowStock === '' ? null : Math.max(0, num(v.lowStock)); v.moq = v.moq === '' ? null : Math.max(0, num(v.moq));
+    v.supplier = String(v.supplier || '').trim(); v.notes = String(v.notes || '').trim(); if (id) v.archived = !!v.archived;
+    const np = Object.assign({}, p, v, { id: id || uid('pr_') }, id ? {} : { condition: 'New', subcategory: (subOpts(v.category) || [])[0] || '', markup: null, minMarkup: null, priceMin: null, barcode: '', size: null, packs: [] });
+    if (await save('products', id ? withPriceLog(p, np, 'Product list') : np)) { closeSheet(); scheduleRender(); toast(id ? tr('Saved') : (np.code || '') + ' ' + tr('added to your products')); }
+  };
+}
+/** a product any record points to cannot be deleted (archive it instead) */
+const prodUsed = (id) => K.raw.lots.some((l) => l.productId === id) || K.raw.sales.some((s) => (s.lines || []).some((l) => l.productId === id)) || (K.raw.menu || []).some((m) => (m.uses || []).some((u) => u.productId === id)) || (K.raw.promos || []).some((x) => JSON.stringify(x).includes('"' + id + '"'));

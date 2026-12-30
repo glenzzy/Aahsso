@@ -616,7 +616,7 @@ function xlsxDownload(filename, sheets, formulas) { // sheets: {name: rows[]}; f
 const NAV = [
   ['home', 'Home', 'home', () => true], ['sell', 'Sell', 'sell', () => can('sell')], ['sales', 'Sales', 'sales', () => can('sell') || can('salesAll') || can('payments')], ['pos', 'POS', 'sell', () => can('sell')],
   ['orders', 'Online orders', 'sell', () => can('sell') || can('payments'), () => (K.raw.orders || []).filter((o) => o.status === 'new').length],
-  ['stock', 'Stock & prices', 'stock', () => can('stockView') || can('stockEdit')], ['buy', 'Buy', 'buy', () => can('purchases')], ['ship', 'Ship', 'ship', () => can('containers')], ['receive', 'Receive', 'check', () => can('containers')],
+  ['stock', 'Stock & prices', 'stock', () => can('stockView') || can('stockEdit')], ['products', 'Products', 'tag', () => !isStore() && !(typeof isResto === 'function' && isResto()) && (can('stockView') || can('stockEdit'))], ['buy', 'Buy', 'buy', () => can('purchases')], ['ship', 'Ship', 'ship', () => can('containers')], ['receive', 'Receive', 'check', () => can('containers')],
   ['customers', 'Customers', 'users', () => can('customers') || can('sell')], ['reports', 'Reports', 'chart', () => can('reports')], ['expenses', 'Expenses', 'wallet', () => can('expenses')],
   ['cash', 'Cash handover', 'wallet', () => can('payments') || can('handover'), () => (K.raw.tills || []).filter((t) => t.toId === K.me.id && t.status === 'pending').length], ['suppliers', 'Suppliers & bills', 'buy', () => can('suppliers')], ['reminders', 'Debt reminders', 'wa', () => can('reminders')],
   ['assets', 'Assets', 'truck', () => can('assets')],
@@ -655,6 +655,7 @@ const SECTIONS = [
   ['pos', 'POS', 'card', ['pos']],
   ['sell', 'Sell', 'sell', ['sales', 'orders']],
   ['stock', 'Stock', 'stock', ['stock', 'promos', 'packs', 'audit', 'losses', 'transfers']],
+  ['products', 'Products', 'tag', ['products']],
   ['customers', 'Customers', 'users', ['customers', 'reminders']],
   ['finance', 'Financials', 'chart', ['finance']],
   ['money', 'Money', 'wallet', ['expenses', 'cash', 'suppliers', 'claims', 'reports', 'assets']],
@@ -694,7 +695,7 @@ const RESTO_SECTIONS = [
 const sections = () => (K.info && K.info.edition === 'resto' ? RESTO_SECTIONS : isStore() ? STORE_SECTIONS : SECTIONS);
 /** the extra tools a Store business has (from its plan and permissions) */
 const storeTools = () => STORE_SECTIONS.find((x) => x[0] === 'tools')[3].slice(1).filter((r) => navOk(r) && (r !== 'transfers' || allLocs().length > 1));
-const TAB_LABEL = { floor: 'Tables', bookings: 'Reservations', tickets: 'Orders', kds: 'Kitchen screen', barscreen: 'Bar screen', rstats: 'Waiters & tables', sales: 'Sales', orders: 'Online orders', stock: 'Stock & prices', promos: 'Promotions', transfers: 'Branch transfers', audit: 'Stock count', losses: 'Losses', claims: 'Returns & claims', customers: 'Customers', reminders: 'Debt reminders', expenses: 'Expenses', cash: 'Cash handover', suppliers: 'Bills to pay', reports: 'Reports', assets: 'Assets', settings: 'Business', team: 'Team', activity: 'Activity log', staff: 'Attendance', leave: 'Leave', payroll: 'Payroll', employees: 'Employees' };
+const TAB_LABEL = { floor: 'Tables', bookings: 'Reservations', tickets: 'Orders', kds: 'Kitchen screen', barscreen: 'Bar screen', rstats: 'Waiters & tables', sales: 'Sales', orders: 'Online orders', stock: 'Stock & prices', products: 'Products', promos: 'Promotions', transfers: 'Branch transfers', audit: 'Stock count', losses: 'Losses', claims: 'Returns & claims', customers: 'Customers', reminders: 'Debt reminders', expenses: 'Expenses', cash: 'Cash handover', suppliers: 'Bills to pay', reports: 'Reports', assets: 'Assets', settings: 'Business', team: 'Team', activity: 'Activity log', staff: 'Attendance', leave: 'Leave', payroll: 'Payroll', employees: 'Employees' };
 /** Routes of a section this person can open (transfers only when there is more than one branch). */
 const secRoutes = (sec) => sec[0] === 'tools' ? (storeTools().length ? ['tools'].concat(storeTools()) : []) : sec[3].filter((r) => navOk(r) && (r !== 'transfers' || allLocs().length > 1));
 const secOf = (r) => sections().find((x) => x[3].includes(r)) || sections()[0];

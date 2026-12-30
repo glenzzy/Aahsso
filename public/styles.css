@@ -4135,3 +4135,4 @@ button.cost-tile:hover{border-color:var(--brand)}
 .pe-f b{font-weight:500;font-size:13px;overflow:hidden;text-overflow:ellipsis}
 .pe-f b.big{font-size:17px;font-weight:600}
 .pe-f b.ok-t{color:var(--ok)}
+.pl-last,.pl-last *{color:var(--ink3)!important;font-style:italic}
