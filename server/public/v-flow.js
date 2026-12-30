@@ -36,7 +36,11 @@ VIEWS.buy = {
     const here = K.raw.lots.filter(lotAtPlace); // with several places: the purchases for the place picked at the top
     const lots = here.filter((l) => f === 'all' || K.C.lotX[l.id].stage === f);
     let groups = purchaseGroups(lots);
-    if (q) groups = groups.filter((g) => (g.vendor + ' ' + g.po + ' ' + g.txnId + ' ' + g.source + ' ' + (g.first.vendorPhone || '') + ' ' + g.lots.map((l) => ((byId('products', l.productId) || {}).name || '') + ' ' + (l.lotNumber || '')).join(' ') + ' ' + (g.bill ? (g.bill.payments || []).map((p) => p.ref || '').join(' ') : '')).toLowerCase().includes(q));
+    const words = q.trim().split(/\s+/).filter(Boolean);
+    // a seller, receipt or txn ID keeps the whole purchase; an item, Product ID or batch keeps just its lines
+    const gText = (g) => [g.vendor, g.po, g.txnId, g.source, g.first.vendorPhone].concat(g.bill ? (g.bill.payments || []).map((p) => p.ref) : []).filter(Boolean).join(' ').toLowerCase();
+    const lText = (l) => { const p = byId('products', l.productId) || {}; return [p.name, p.code, p.category, p.subcategory, l.vendor, l.poNumber, l.lotNumber, lotBatch(l), l.shipmentId ? shipName(l.shipmentId) : ''].filter(Boolean).join(' ').toLowerCase(); };
+    if (words.length) groups = purchaseGroups(groups.flatMap((g) => { const gt = gText(g); return g.lots.filter((l) => { const t = gt + ' ' + lText(l); return words.every((w) => t.includes(w)); }); }));
     K._buyGroups = groups;
     const m = monthStr(); const mLots = here.filter((l) => !l.opening && (l.purchaseDate || '').slice(0, 7) === m); // starting stock was not bought this month
     const spent = mLots.reduce((a, l) => a + K.C.lotX[l.id].paidX * num(l.qty), 0), tax = mLots.reduce((a, l) => a + K.C.lotX[l.id].taxX * num(l.qty), 0);
@@ -50,14 +54,20 @@ VIEWS.buy = {
           (can('purchases') ? '<button class="btn ghost" data-a="tplShare" title="The Excel sheet to fill, and a link to send to whoever does your buying">' + ic('dl') + 'Template</button><button class="btn ghost" data-a="rpScan" title="Find items on more than one line and purchases entered twice">' + ic('check') + 'Check for repeats</button>' : '') + (can('export') ? '<button class="btn ghost" data-a="exportPurch" title="Download as Excel">' + ic('dl') + 'Excel</button>' : '') + '</div>' +
         buyBySeg() + buyList(groups);
     }
-    return '' +
-      '<div class="kpis mb2">' + kpi('Bought this month', F(spent), 'tax included') + kpi('Tax this month', F(tax), spent ? pct(tax / Math.max(1, spent - tax) * 100) + ' on average' : '') + kpi('Owed to sellers', F(owed), 'unpaid or part paid') +
-        '<div class="card kpi"><div class="l">Waiting to ship</div><div class="v">' + fmt(waitU) + ' <span class="hint">units</span></div><div class="s">' + (waitU && can('containers') ? '<a href="#ship">Put them in a shipment →</a>' : 'bought, not shipped yet') + '</div></div></div>' +
-      puqBanner() + '<div class="toolbar mb"><button class="btn pri" data-a="newPurchase">' + ic('plus') + 'New purchase</button>' + (K.info && K.info.receiptScan && has('receiptScan') ? '<button class="btn" data-a="scanPurchase">' + ic('cam') + 'Scan a receipt</button>' : '') +
-        '<div class="search grow">' + ic('search') + '<input class="inp" placeholder="Search seller, item, receipt or txn ID" value="' + esc(K.ui.buyQ || '') + '" data-i="buyQ" type="search" autocomplete="off"></div>' +
-        (can('purchases') ? '<button class="btn ghost" data-a="tplShare" title="The Excel sheet to fill, and a link to send to whoever does your buying">' + ic('dl') + 'Template</button><button class="btn ghost" data-a="rpScan" title="Find items on more than one line and purchases entered twice">' + ic('check') + 'Check for repeats</button>' : '') + (can('export') ? '<button class="btn ghost" data-a="exportPurch" title="Download as Excel">' + ic('dl') + 'Excel</button>' : '') + '</div>' +
-      '<div class="row wrap between mb buy-bar"><div class="chips">' + [['all', 'All'], ['us', 'Waiting to ship'], ['transit', 'Shipping'], ['warehouse', 'In stock']].map(([k, l]) => '<button class="chip' + (f === k ? ' on' : '') + '" data-a="buyF" data-v="' + k + '">' + l + '</button>').join('') + '</div>' + buyBySeg(true) + '</div>' +
-      buyList(groups);
+    const nMonth = purchaseGroups(mLots).length; const nOwe = purchaseGroups(here).filter((g) => g.bx && g.bill.status !== 'cancelled' && g.bx.balanceX > 0.5).length;
+    const ship = here.filter((l) => K.C.lotX[l.id].stage === 'transit').reduce((a, l) => a + num(l.qty), 0);
+    const cnt = (k) => here.filter((l) => k === 'all' || K.C.lotX[l.id].stage === k).length;
+    const ghost = (can('purchases') ? '<button class="btn ghost" data-a="tplShare" title="The Excel sheet to fill, and a link to send to whoever does your buying">' + ic('dl') + tr('Template') + '</button><button class="btn ghost" data-a="rpScan" title="Find items on more than one line and purchases entered twice">' + ic('check') + tr('Check for repeats') + '</button>' : '') + (can('export') ? '<button class="btn ghost" data-a="exportPurch" title="Download as Excel">' + ic('dl') + 'Excel</button>' : '');
+    return '<div class="row wrap between mb st-top"><div class="row wrap gap6"><button class="btn pri" data-a="newPurchase">' + ic('plus') + tr('New purchase') + '</button>' + (K.info && K.info.receiptScan && has('receiptScan') ? '<button class="btn" data-a="scanPurchase">' + ic('cam') + tr('Scan a receipt') + '</button>' : '') + '</div>' + (ghost ? '<div class="row wrap gap6">' + ghost + '</div>' : '') + '</div>' +
+      '<div class="kpis mb2">' + kpi(tr('Bought this month'), F(spent), fmt(nMonth) + ' ' + tr(nMonth === 1 ? 'purchase' : 'purchases') + (tax ? ' · ' + tr('tax') + ' ' + F(tax) : '')) +
+        kpi(tr('Owed to sellers'), F(owed), nOwe ? fmt(nOwe) + ' ' + tr(nOwe === 1 ? 'purchase not fully paid' : 'purchases not fully paid') : tr('all paid')) +
+        kpi(tr('Waiting to ship'), fmt(waitU) + ' <span class="hint">' + tr('units') + '</span>', waitU && can('containers') ? '<a href="#ship">' + tr('Put them in a container') + ' →</a>' : tr('bought, not shipped yet')) +
+        kpi(tr('Shipping'), fmt(ship) + ' <span class="hint">' + tr('units') + '</span>', hasAny('receive') ? '<a href="#receive">' + tr('On the way or arrived') + ' →</a>' : tr('on the way or arrived')) + '</div>' +
+      puqBanner() +
+      '<section class="card"><div class="home-card-h"><h2>' + tr('Purchases') + '</h2><span class="hint">' + fmt(purchaseGroups(here).length) + ' ' + tr('purchases') + ' · ' + fmt(here.length) + ' ' + tr('lines') + '</span></div>' +
+        '<div class="pad row wrap between ship-tools"><div class="chips">' + [['all', 'All'], ['us', 'Waiting to ship'], ['transit', 'Shipping'], ['warehouse', 'In stock']].map(([k, l]) => '<button class="chip' + (f === k ? ' on' : '') + '" data-a="buyF" data-v="' + k + '">' + tr(l) + ' <span class="chip-n">' + fmt(cnt(k)) + '</span></button>').join('') + '</div>' + buyBySeg(true) + '</div>' +
+        '<div class="pad row wrap ship-tools"><div class="search grow">' + ic('search') + '<input class="inp" placeholder="' + esc(tr('Search seller, item, Product ID, batch, receipt or txn ID…')) + '" value="' + esc(K.ui.buyQ || '') + '" data-i="buyQ" type="search" autocomplete="off"></div></div>' +
+        buyList(groups) + '<div class="hint pad">' + tr('Tap a purchase to open it: its items, payment, receipt and where each line is now.') + '</div></section>';
   },
 };
 
