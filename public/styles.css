@@ -4072,3 +4072,24 @@ select.pm-to{font-weight:600;border-color:var(--brand)}
   .src-bar{grid-column:1/-1;order:5}
   .src-n{display:none}
 }
+
+/* ---------- Brocan: 4 container steps, cost boxes, Product ID ---------- */
+.ssteps.s4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.ssteps.s4 .ss-l{font-size:12px}
+.ssteps.s4 li.done .ss-l{color:var(--ink2)}
+.ship-next{white-space:nowrap}
+.ship-next.mt{margin-top:12px}
+.cost-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.cost-tile{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;padding:10px 12px;border:1px dashed var(--line2);border-radius:12px;background:#fff;font:inherit;color:inherit;min-width:0}
+button.cost-tile{cursor:pointer}
+button.cost-tile:hover{border-color:var(--brand)}
+.cost-tile.has{border-style:solid;border-color:var(--line)}
+.cost-tile .ct-l{font-size:11.5px;color:var(--ink3);font-weight:500}
+.cost-tile b{font-size:15px;white-space:nowrap}
+.cost-tiles.two{grid-template-columns:repeat(2,minmax(0,1fr));max-width:520px}
+.cost-tile .ct-s{font-size:11px;color:var(--ink3);display:flex;align-items:center;gap:3px}
+.cost-tile:not(.has) b{color:var(--ink3)}
+@media (max-width:600px){.cost-tiles{grid-template-columns:1fr 1fr}}
+.pid-f{flex:0 0 118px}
+.pid-f .inp{text-transform:uppercase}
+.recv-card .pad .ssteps{margin-top:4px}

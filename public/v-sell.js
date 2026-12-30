@@ -51,7 +51,7 @@ function posProducts() {
   const q = K.ui.posQ.toLowerCase(), cat = K.ui.posCat;
   return K.raw.products.filter((p) => !p.archived && !KC.kitchenOnly(p) && (availFor(p.id) > 0 || cartQty(p.id) > 0))
     .filter((p) => !cat || p.category === cat)
-    .filter((p) => !q || (p.name + ' ' + (p.subcategory || '') + ' ' + (p.barcode || '') + ' ' + (p.category || '')).toLowerCase().includes(q))
+    .filter((p) => !q || ((p.code || '') + ' ' + p.name + ' ' + (p.subcategory || '') + ' ' + (p.barcode || '') + ' ' + (p.category || '')).toLowerCase().includes(q))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 function gridHTML() {

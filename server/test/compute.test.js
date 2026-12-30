@@ -420,8 +420,8 @@ test('promotions: lower the price and the floor while running; ignored when ende
 });
 
 test('expense phases: each step belongs to a phase; older expenses are day-to-day', () => {
-  assert.deepEqual(KC.expenseStage({ stage: 'loading' }), ['loading', 'Loading', 'Ship']);
-  assert.deepEqual(KC.expenseStage({ stage: 'cleared' }).slice(1), ['Customs cleared', 'Receive']);
+  assert.deepEqual(KC.expenseStage({ stage: 'loading' }).slice(0, 3), ['loading', 'Loading', 'Ship']); // an in-between step of older shipments
+  assert.deepEqual(KC.expenseStage({ stage: 'cleared' }).slice(1, 3), ['Arrived · clearing', 'Receive']);
   assert.equal(KC.expenseStage({ stage: 'closed' })[2], 'Sell');
   assert.equal(KC.expenseStage({ stage: 'buy' })[2], 'Buy');
   assert.equal(KC.expenseStage({})[2], 'Day-to-day');
@@ -1090,4 +1090,47 @@ test('each place on its own: a branch has its own till; its money is what went t
   assert.ok(m.lines.every((x) => x.accId !== 'till_yde')); assert.ok(m.AP.list.every((a) => a.id !== 'till_yde'));
   // a branch with a cash account of its own gets no extra till
   assert.ok(!KC.moneyAccounts(Object.assign({}, raw, { accounts: [{ id: 'yc', name: 'Yaoundé cash', kind: 'cash', locationId: 'yde' }] }), raw.settings).some((a) => a.id === 'till_yde'));
+});
+
+test('a container goes through 4 steps; older in-between steps belong to one of them', () => {
+  assert.deepEqual(KC.SHIP_STEPS.map((x) => x[1]), ['Loading', 'On the way', 'Arrived · clearing', 'Received · in stock']);
+  assert.deepEqual(['planning', 'loading', 'in_transit', 'at_port', 'cleared', 'received', 'closed'].map(KC.stepOf), [0, 0, 1, 2, 2, 3, 3]);
+  assert.equal(KC.shipPhase('received'), 'sell'); assert.equal(KC.shipPhase('cleared'), 'receive');
+  // stock follows the container as a whole: not sellable until it is received
+  const raw = (st) => ({ settings: {}, products: [{ id: 'p' }], shipments: [{ id: 's', status: st, costs: [] }], lots: [{ id: 'a', productId: 'p', shipmentId: 's', qty: 4, unitCost: 1, currency: 'USD' }, { id: 'b', productId: 'p', shipmentId: 's', qty: 6, unitCost: 1, currency: 'USD' }], sales: [] });
+  assert.equal(KC.computeAll(raw('cleared')).prodX.p.available, 0);
+  assert.equal(KC.computeAll(raw('received')).prodX.p.available, 10);
+});
+
+test('container costs are shared over its items by purchase value', () => {
+  const raw = { settings: { fxRates: { USD: 600 } }, products: [{ id: 'cheap' }, { id: 'dear' }], sales: [],
+    shipments: [{ id: 's', status: 'at_port', costs: [{ id: 'f', side: 'US', category: 'Ocean freight', amount: 100, currency: 'USD' }, { id: 'c', side: 'CM', category: 'Customs duties – goods', amount: 60000, currency: 'XAF' }] }],
+    lots: [{ id: 'a', productId: 'cheap', shipmentId: 's', qty: 10, unitCost: 1, currency: 'USD' }, { id: 'b', productId: 'dear', shipmentId: 's', qty: 10, unitCost: 3, currency: 'USD' }] };
+  const C = KC.computeAll(raw); const all = 100 * 600 + 60000;
+  assert.equal(Math.round(C.lotX.a.alloc), all / 4); assert.equal(Math.round(C.lotX.b.alloc), all * 3 / 4);
+});
+
+test('Product IDs: the next free one, found whatever the case, low-stock level per item', () => {
+  assert.equal(KC.nextCode([]), 'P0001');
+  assert.equal(KC.nextCode([{ code: 'P0009' }, { code: 'p0012' }, { code: 'X7' }, {}]), 'P0013');
+  assert.equal(KC.nextCode([{ code: 'P9999' }]), 'P10000');
+  const ps = [{ id: 'a', code: 'P0003', name: 'Soap' }];
+  assert.equal(KC.byCode(ps, ' p0003 ').id, 'a'); assert.equal(KC.byCode(ps, 'P0004'), null); assert.equal(KC.byCode(ps, ''), null);
+  assert.equal(KC.lowAt({ lowStock: 8 }, { lowStock: 3 }), 8); assert.equal(KC.lowAt({}, { lowStock: 5 }), 5); assert.equal(KC.lowAt({}, {}), 3);
+});
+
+test('customer goods: invoice in USD, payments in USD or francs at their own rate; balance, first and final payment', () => {
+  const S = { currency: 'XAF', fxRates: { USD: 600 } };
+  const g = { invoiceUsd: 500, payments: [{ id: '2', date: '2026-03-10', amount: 60000, currency: '', rate: 600 }, { id: '1', date: '2026-03-01', amount: 200, currency: 'USD', rate: 610 }] };
+  let t = KC.cargoTotals(g, S);
+  assert.equal(t.paidUsd, 300); assert.equal(t.balance, 200); assert.equal(t.status, 'open'); assert.equal(t.first, '2026-03-01'); assert.equal(t.final, '');
+  assert.equal(t.pays[0].home, 200 * 610); assert.equal(t.balanceHome, 200 * 600);
+  t = KC.cargoTotals(Object.assign({}, g, { payments: g.payments.concat([{ id: '3', date: '2026-04-02', amount: 200, currency: 'USD' }]) }), S);
+  assert.equal(t.status, 'paid'); assert.equal(t.final, '2026-04-02'); assert.equal(t.balance, 0);
+  const by = KC.cargoByCustomer([Object.assign({ customerName: 'Ama' }, g), { customerName: 'ama', invoiceUsd: 100, payments: [{ date: '2026-01-01', amount: 100, currency: 'USD' }] }, { customerName: 'Ama', invoiceUsd: 50, cancelled: true }], S);
+  assert.equal(by.length, 1); assert.equal(by[0].n, 2); assert.equal(by[0].owed, 200); assert.equal(by[0].paidN, 1); assert.equal(by[0].openN, 1);
+  // the money comes in: one line per payment, in francs
+  const L = KC.moneyLedger({ settings: S, cargo: [Object.assign({ id: 'g', customerName: 'Ama', no: 'CG-0001' }, g)] }, S).lines.filter((x) => x.key === 'cargo');
+  assert.deepEqual(L.map((x) => x.amount).sort((a, b) => a - b), [60000, 122000]);
+  assert.equal(KC.cfRow('cargo')[0], 'in');
 });

@@ -3,16 +3,16 @@
  * Column names are the ones the importer reads (in English, or in French: the app reads them back). */
 (function () {
   // what to fill, in the order of a line of New purchase in the app; Total, Line Tax and Line Total fill themselves
-  const MAIN = ['Description', 'Supplier', 'Date', 'Bought From', 'Receipt', 'Quantity', 'Pack Of', 'Weight (kg)', 'Price Each', 'Tax %', 'Total', 'Line Tax', 'Line Total'];
+  const MAIN = ['Product ID', 'Description', 'Supplier', 'Date', 'Bought From', 'Receipt', 'Quantity', 'Pack Of', 'Weight (kg)', 'Price Each', 'Tax %', 'Total', 'Line Tax', 'Line Total'];
   // only when the person has it
   const MORE = ['Receipt Tax', 'Category', 'Condition', 'Barcode', 'Expiry Date', 'Notes'];
   const FROM = ['Store', 'Online', 'Auction', 'Black market', 'Individual', 'Local (Cameroon)']; // Bought From: one of these
   const HEAD = MAIN.concat(MORE);
-  const WIDTH = { Receipt: 11, Date: 12, Supplier: 16, 'Bought From': 13, Description: 36, Quantity: 10, 'Price Each': 11, 'Tax %': 8, Total: 11, 'Line Tax': 10, 'Line Total': 11, 'Receipt Tax': 12, Category: 18, Condition: 12, 'Pack Of': 9, 'Weight (kg)': 11, Barcode: 15, 'Expiry Date': 12, Notes: 30, Column: 26, 'How to fill it': 110 };
+  const WIDTH = { 'Product ID': 11, Receipt: 11, Date: 12, Supplier: 16, 'Bought From': 13, Description: 36, Quantity: 10, 'Price Each': 11, 'Tax %': 8, Total: 11, 'Line Tax': 10, 'Line Total': 11, 'Receipt Tax': 12, Category: 18, Condition: 12, 'Pack Of': 9, 'Weight (kg)': 11, Barcode: 15, 'Expiry Date': 12, Notes: 30, Column: 26, 'How to fill it': 110 };
   // the French of this file (the same words as fr.js, so the importer reads them back)
   const FR = {
     Purchases: 'Achats', 'How to fill': 'Comment remplir', Column: 'Colonne', 'How to fill it': 'Comment le remplir',
-    Receipt: 'Reçu', Date: 'Date', Supplier: 'Fournisseur', Description: 'Description', Quantity: 'Quantité', 'Price Each': 'Prix unitaire', 'Tax %': 'Taxe %', Total: 'Total',
+    'Product ID': 'ID produit', Receipt: 'Reçu', Date: 'Date', Supplier: 'Fournisseur', Description: 'Description', Quantity: 'Quantité', 'Price Each': 'Prix unitaire', 'Tax %': 'Taxe %', Total: 'Total',
     'Line Tax': 'Taxe de la ligne', 'Line Total': 'Total de la ligne', 'Receipt Tax': 'Taxe du reçu', Category: 'Catégorie', Condition: 'État', 'Pack Of': 'Paquet de', 'Weight (kg)': 'Poids (kg)',
     'Bought From': 'Acheté chez', Store: 'Magasin', Online: 'En ligne', Auction: 'Vente aux enchères', 'Black market': 'Marché noir', Individual: 'Particulier', 'Local (Cameroon)': 'Local (Cameroun)',
     Barcode: 'Code-barres', 'Expiry Date': "Date d'expiration", Notes: 'Notes', New: 'Nouveau', 'Open box': 'Boîte ouverte', 'Food & Snacks': 'Alimentation et snacks', Electronics: 'Électronique', Household: 'Entretien ménager',
@@ -20,6 +20,8 @@
   const HOW = [
     ['One row per item', 'Rows with the same Receipt number are one receipt (one purchase), even when their Supplier or Date differ. No Receipt number: rows with the same Date and Supplier are one receipt.',
       'Une ligne par article', 'Les lignes avec le même numéro de Reçu forment un seul reçu (un achat), même si leur Fournisseur ou leur Date diffèrent. Sans numéro : les lignes avec la même Date et le même Fournisseur forment un reçu.'],
+    ['Product ID, Description', 'The item\'s Product ID in the app (e.g. P0003) — then the Description can stay empty. A new item: leave Product ID empty and describe it; the app gives it the next ID.',
+      'ID produit, Description', 'L\'ID produit de l\'article dans l\'application (ex. P0003) — la Description peut alors rester vide. Un nouvel article : laissez l\'ID produit vide et décrivez-le ; l\'application lui donne le prochain ID.'],
     ['Supplier, Date', 'Where and when this item was bought.', 'Fournisseur, Date', 'Où et quand cet article a été acheté.'],
     ['Bought From', 'How it was bought: Store, Online, Auction, Black market, Individual or Local (Cameroon). Empty = Store.',
       'Acheté chez', 'Comment il a été acheté : Magasin, En ligne, Vente aux enchères, Marché noir, Particulier ou Local (Cameroun). Vide = Magasin.'],

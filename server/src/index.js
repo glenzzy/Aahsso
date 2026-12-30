@@ -34,7 +34,7 @@ const PORT = process.env.PORT || 8080;
 const SECRET = process.env.JWT_SECRET;
 if (!SECRET || SECRET.length < 16) { console.error('Set JWT_SECRET (16+ chars) in .env'); process.exit(1); }
 
-const COLLECTIONS = ['settings', 'packs', 'products', 'lots', 'shipments', 'customers', 'sales', 'adjustments', 'expenses', 'locations', 'transfers', 'handovers', 'suppliers', 'bills', 'reminders', 'audits', 'assets', 'funders', 'loans', 'capital', 'orders', 'promos', 'staff', 'attendance', 'rota', 'leaves', 'payroll', 'tills', 'losses', 'claims', 'menu', 'areas', 'tables', 'tabs', 'rorders', 'reservations', 'accounts', 'moves', 'closings'];
+const COLLECTIONS = ['settings', 'packs', 'products', 'lots', 'shipments', 'customers', 'sales', 'adjustments', 'expenses', 'locations', 'transfers', 'handovers', 'suppliers', 'bills', 'reminders', 'audits', 'assets', 'funders', 'loans', 'capital', 'orders', 'promos', 'staff', 'attendance', 'rota', 'leaves', 'payroll', 'tills', 'losses', 'claims', 'menu', 'areas', 'tables', 'tabs', 'rorders', 'reservations', 'accounts', 'moves', 'closings', 'cargo'];
 // Which permissions allow writing each collection (any one of them). Permission model lives in compute.js.
 const WRITE_PERMS = {
   settings: ['settings'], products: ['stockEdit', 'purchases'], lots: ['purchases', 'containers'], shipments: ['containers'],
@@ -48,6 +48,7 @@ const WRITE_PERMS = {
   staff: ['hr', 'payroll'], rota: ['hr'], payroll: ['payroll'], tills: ['payments', 'handover'],
   losses: ['lossReport', 'stockEdit'], // staff report losses; a manager approves them (checked below)
   claims: ['suppliers', 'purchases', 'containers', 'stockEdit'], // returns to suppliers and claims: money owed back
+  cargo: ['containers', 'payments'], // customer goods shipped in our containers, and what the customers pay for it
   attendance: null, leaves: null, // everyone clocks in and asks for leave for themselves (checked below)
   // Bar & Resto
   menu: ['menu'], areas: ['tables'], tables: ['tables', 'serve', 'bills'], tabs: ['serve', 'bills'], rorders: ['serve', 'bills', 'kds'], reservations: ['reservations'],
@@ -55,7 +56,7 @@ const WRITE_PERMS = {
   accounts: ['settings', 'capital'], moves: ['capital', 'handover'],
   closings: ['payments', 'handover', 'capital'], // closing the day (counted, locked); only the owner reopens one
 };
-const DELETE_PERMS = { packs: ['stockEdit'], accounts: ['settings', 'capital'], moves: ['capital', 'handover'], rota: ['hr'], menu: ['menu'], areas: ['tables'], tables: ['tables'], reservations: ['reservations'], products: ['stockEdit'], lots: ['purchases'], shipments: ['containers'], adjustments: ['stockEdit'], expenses: ['expenses'], customers: ['customers'], bills: ['suppliers'], suppliers: ['suppliers'], assets: ['assets'], funders: ['capital'], loans: ['capital'], capital: ['capital'], orders: ['cancel'], promos: ['stockEdit'], staff: ['hr'], attendance: ['hr'], leaves: ['hr'], payroll: ['payroll'] };
+const DELETE_PERMS = { cargo: ['containers'], packs: ['stockEdit'], accounts: ['settings', 'capital'], moves: ['capital', 'handover'], rota: ['hr'], menu: ['menu'], areas: ['tables'], tables: ['tables'], reservations: ['reservations'], products: ['stockEdit'], lots: ['purchases'], shipments: ['containers'], adjustments: ['stockEdit'], expenses: ['expenses'], customers: ['customers'], bills: ['suppliers'], suppliers: ['suppliers'], assets: ['assets'], funders: ['capital'], loans: ['capital'], capital: ['capital'], orders: ['cancel'], promos: ['stockEdit'], staff: ['hr'], attendance: ['hr'], leaves: ['hr'], payroll: ['payroll'] };
 const grp = (n) => String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ','); // 25,000
 const perms = (u) => {
   const f = u.features || {};
@@ -491,8 +492,28 @@ async function docsFor(u, col, rows, ctx) {
   if (col === 'losses' && !P.costs) docs = docs.map((d) => Object.assign({}, d, { lines: (d.lines || []).map((l) => Object.assign({}, l, { unitCost: 0 })) }));
   return docs;
 }
+/* ---------- Product IDs: every item of a business has its own code — P0001, P0002… (numbered in the order the items were added) ---------- */
+const CODE_FILL_SQL = `WITH mx AS (SELECT COALESCE(MAX((substring(data->>'code' from '^[Pp]([0-9]{1,9})$'))::bigint), 0) AS m FROM documents WHERE tenant_id=$1 AND collection='products'),
+  n AS (SELECT id, row_number() OVER (ORDER BY COALESCE(data->>'createdAt', ''), id) AS rn FROM documents WHERE tenant_id=$1 AND collection='products' AND COALESCE(btrim(data->>'code'), '') = '')
+  UPDATE documents d SET data = d.data || jsonb_build_object('code', 'P' || CASE WHEN mx.m + n.rn < 10000 THEN lpad((mx.m + n.rn)::text, 4, '0') ELSE (mx.m + n.rn)::text END)
+  FROM n, mx WHERE d.tenant_id=$1 AND d.collection='products' AND d.id=n.id`;
+/** gives a code to every item that has none (items added before Product IDs, a backup import, a demo seed) */
+async function fillCodes(tid, c) {
+  const run = async (k) => {
+    if (!(await k.query("SELECT 1 FROM documents WHERE tenant_id=$1 AND collection='products' AND COALESCE(btrim(data->>'code'), '') = '' LIMIT 1", [tid])).rows.length) return 0;
+    await k.query('SELECT pg_advisory_xact_lock(hashtext($1))', [tid]);
+    return (await k.query(CODE_FILL_SQL, [tid])).rowCount;
+  };
+  return c ? run(c) : tx(run);
+}
+/** the next free code: one more than the highest P-number in use */
+async function nextCode(c, tid) {
+  const m = (await c.query("SELECT COALESCE(MAX((substring(data->>'code' from '^[Pp]([0-9]{1,9})$'))::bigint), 0) AS m FROM documents WHERE tenant_id=$1 AND collection='products'", [tid])).rows[0].m;
+  const n = Number(m) + 1; return 'P' + (n < 10000 ? String(n).padStart(4, '0') : String(n));
+}
 app.get('/api/data/:col', auth, colOk, wrap(async (req, res) => {
   const u = req.user, col = req.params.col;
+  if (col === 'products') await fillCodes(u.tenant_id);
   const r = await q('SELECT id, data FROM documents WHERE tenant_id=$1 AND collection=$2', [u.tenant_id, col]);
   res.json({ docs: await docsFor(u, col, r.rows, {}) });
 }));
@@ -501,6 +522,7 @@ app.get('/api/data/:col', auth, colOk, wrap(async (req, res) => {
 app.get('/api/data', auth, wrap(async (req, res) => {
   const u = req.user; const cols = [...new Set(String(req.query.cols || '').split(',').filter((c) => COLLECTIONS.includes(c)))];
   if (!cols.length) return err(res, 400, 'Which collections?');
+  if (cols.includes('products')) await fillCodes(u.tenant_id);
   const r = await q('SELECT collection, id, data FROM documents WHERE tenant_id=$1 AND collection = ANY($2)', [u.tenant_id, cols]);
   const by = {}; cols.forEach((c) => (by[c] = [])); r.rows.forEach((x) => by[x.collection].push(x));
   const ctx = {}; const out = {};
@@ -729,7 +751,7 @@ async function cached(key, fn) {
 }
 const forgetTenant = (tid) => { roleCache.delete(tid); for (const k of pageCache.keys()) if (k.endsWith(':' + tid)) pageCache.delete(k); };
 /** the money side of a business (closing the day, locked days) */
-const MONEY_COLS = ['settings', 'accounts', 'locations', 'sales', 'bills', 'expenses', 'claims', 'assets', 'capital', 'moves', 'closings'];
+const MONEY_COLS = ['settings', 'accounts', 'locations', 'sales', 'bills', 'expenses', 'claims', 'cargo', 'assets', 'capital', 'moves', 'closings'];
 async function loadMoney(c, tid) {
   const r = await c.query('SELECT collection, id, data FROM documents WHERE tenant_id=$1 AND collection = ANY($2)', [tid, MONEY_COLS]);
   const raw = { settings: {} }; MONEY_COLS.forEach((k) => { if (k !== 'settings') raw[k] = []; });
@@ -774,7 +796,17 @@ app.put('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, res) 
   const also = []; // other collections this write changed (to refresh the other phones)
   try { result = await tx(async (c) => {
     // Serialize stock-affecting writes per tenant so two cashiers can't sell the same last item.
-    if (['sales', 'adjustments', 'lots', 'shipments', 'transfers'].includes(col)) await c.query('SELECT pg_advisory_xact_lock(hashtext($1))', [u.tenant_id]);
+    if (['sales', 'adjustments', 'lots', 'shipments', 'transfers', 'products', 'cargo'].includes(col)) await c.query('SELECT pg_advisory_xact_lock(hashtext($1))', [u.tenant_id]);
+    if (col === 'products') {
+      // its Product ID: kept from before when none is sent; a new item gets the next free one; two items never share one
+      const old = (await c.query('SELECT data FROM documents WHERE tenant_id=$1 AND collection=$2 AND id=$3', [u.tenant_id, col, id])).rows[0];
+      let code = String(body.code == null ? '' : body.code).trim().toUpperCase().slice(0, 24);
+      if (!code && old && old.data.code) code = String(old.data.code);
+      const taken = code ? (await c.query("SELECT data->>'name' AS name FROM documents WHERE tenant_id=$1 AND collection='products' AND id<>$2 AND upper(btrim(data->>'code'))=$3 LIMIT 1", [u.tenant_id, id, code])).rows[0] : null;
+      if (taken && old && String(old.data.code || '').toUpperCase() !== code) return { status: 409, error: 'Product ID ' + code + ' is already used by ' + (taken.name || 'another item') + '. Choose another one.' };
+      if (!code || taken) code = await nextCode(c, u.tenant_id); // a new item (or one saved offline at the same time as another): the next free code
+      body.code = code;
+    }
     const prev = (await c.query('SELECT data FROM documents WHERE tenant_id=$1 AND collection=$2 AND id=$3 FOR UPDATE', [u.tenant_id, col, id])).rows[0];
     if (col !== 'attendance' && col !== 'leaves') { const g = await clockGate(c, u); if (g) return { status: 403, error: g }; } // not clocked in: nothing but clocking in
     // a closed day stays as it was counted: nothing dated on or before it changes until the owner reopens it
@@ -825,6 +857,21 @@ app.put('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, res) 
     if (col === 'rorders') { if (prev && prev.data.nos) { body.no = prev.data.no; body.nos = prev.data.nos; } else if (!prev) Object.assign(body, await orderNos(c, u.tenant_id, body.lines)); }
     if (col === 'audits') { const why = auditRules(u, P, body, prev ? prev.data : null); if (why) return why; }
     if (col === 'losses') { const why = lossRules(u, P, body, prev ? prev.data : null); if (why) return why; }
+    if (col === 'cargo') {
+      // customer goods: an invoice in dollars, payments in dollars or francs. Payments already recorded never change
+      // (only someone who may take payments adds one); the number is given here, once.
+      const o = prev ? prev.data : null;
+      if (!String(body.customerName || '').trim()) return { status: 400, error: 'Type the customer\'s name' };
+      if (!(Number(body.invoiceUsd) >= 0)) return { status: 400, error: 'Type the invoice total in USD' };
+      const pays = Array.isArray(body.payments) ? body.payments : []; const oldP = new Map(((o && o.payments) || []).map((x) => [x.id, x]));
+      if (pays.some((x) => !oldP.has(x.id)) && !P.payments && !P.containers) return { status: 403, error: 'You cannot record payments' };
+      for (const x of pays) if (!oldP.has(x.id) && (!(Number(x.amount) > 0) || !/^\d{4}-\d{2}-\d{2}$/.test(String(x.date || '')))) return { status: 400, error: 'Each payment needs an amount and a date' };
+      body.payments = pays.map((x) => oldP.get(x.id) || Object.assign({}, x, { amount: Math.round(Number(x.amount) * 100) / 100, currency: x.currency === 'USD' ? 'USD' : '', by: u.name, byId: u.id }));
+      if (o) Object.assign(body, { no: o.no, by: o.by, byId: o.byId }); else {
+        const n = (await c.query("SELECT count(*)::int AS n FROM documents WHERE tenant_id=$1 AND collection='cargo'", [u.tenant_id])).rows[0].n + 1;
+        Object.assign(body, { no: 'CG-' + String(n).padStart(4, '0'), by: u.name, byId: u.id });
+      }
+    }
     if (col === 'claims') {
       const o = prev ? prev.data : null;
       if (o && o.status === 'closed') return { status: 409, error: 'This return or claim is closed' };
@@ -1211,6 +1258,7 @@ app.post('/api/purchases/scan', auth, requireActive, requireFeature('receiptScan
 app.post('/api/import', auth, requireActive, requirePerm('settings'), wrap(async (req, res) => {
   const b = req.body; if (!b || !['aahsso', 'kargo'].includes(b.app) || !b.data) return err(res, 400, 'Not an Aahsso backup file');
   const n = await importBackup(req.user.tenant_id, req.user.id, b);
+  await fillCodes(req.user.tenant_id);
   COLLECTIONS.forEach((c) => broadcast(req.user.tenant_id, c));
   res.json({ ok: true, imported: n });
 }));

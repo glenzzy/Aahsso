@@ -2,7 +2,7 @@
 const { num } = KC;
 const K = {
   store: null, info: { role: 'admin' }, me: { id: 'local', name: '' }, member: { role: 'owner' }, perms: {}, route: 'home', pending: false, sheets: [],
-  raw: { packs: [], funders: [], loans: [], capital: [], audits: [], settings: {}, products: [], lots: [], shipments: [], customers: [], sales: [], adjustments: [], expenses: [], members: [], requests: [], locations: [], transfers: [], handovers: [], suppliers: [], bills: [], reminders: [], assets: [], staff: [], attendance: [], rota: [], leaves: [], payroll: [], tills: [], losses: [], claims: [], menu: [], areas: [], tables: [], tabs: [], rorders: [], reservations: [], accounts: [], moves: [] },
+  raw: { cargo: [], packs: [], funders: [], loans: [], capital: [], audits: [], settings: {}, products: [], lots: [], shipments: [], customers: [], sales: [], adjustments: [], expenses: [], members: [], requests: [], locations: [], transfers: [], handovers: [], suppliers: [], bills: [], reminders: [], assets: [], staff: [], attendance: [], rota: [], leaves: [], payroll: [], tills: [], losses: [], claims: [], menu: [], areas: [], tables: [], tabs: [], rorders: [], reservations: [], accounts: [], moves: [] },
   outbox: [], failed: [], loc: 'main',
   loaded: {}, C: null, sync: 'loading',
   ui: { stockFilter: 'all', stockCat: '', stockQ: '', salesRange: 'today', salesStatus: 'all', salesQ: '', posQ: '', posCat: '', buyQ: '', custQ: '', repTab: 'daily', repDate: '', repMonth: '', expanded: {} },
@@ -193,6 +193,7 @@ function placeRaw() {
     capital: R.capital.filter((c) => c.id !== 'opening' && c.accountId ? !!accAt[c.accountId] : atHo(c.locationId)),
     loans: R.loans.filter(() => loc === ho), funders: R.funders.filter(() => loc === ho), orders: (R.orders || []).filter(() => loc === ho),
     claims: R.claims.filter((x) => atHo(x.locationId)),
+    cargo: (R.cargo || []).filter((x) => atHo(x.locationId)),
     assets: R.assets.filter((x) => at(x.locationId)),
     audits: R.audits.filter((x) => at(x.locationId)), losses: R.losses.filter((x) => at(x.locationId)),
     handovers: R.handovers.filter((x) => at(x.locationId)), tills: R.tills.filter((x) => at(x.locationId)),
@@ -388,6 +389,7 @@ async function save(col, obj) {
   if (prev !== obj && KC.LOCK_COLS.includes(col)) { const lk = KC.lockCheck(col, obj, prevCopy, K.raw, S()); if (lk) { toast(lk, true); return false; } } // a closed day stays as counted
   obj.updatedAt = new Date().toISOString();
   if (!obj.createdAt) obj.createdAt = obj.updatedAt;
+  if (col === 'products' && !String(obj.code || '').trim()) obj.code = KC.nextCode(K.raw.products); // its Product ID (the server makes sure no other item has it)
   const logIt = (off) => logActivity(col, prevCopy, JSON.parse(JSON.stringify(obj)), off);
   if (col !== 'settings') { const arr = K.raw[col]; const i = arr.findIndex((x) => x.id === obj.id); if (i >= 0) arr[i] = obj; else arr.push(obj); if (!K._bulk) recompute(); } // many saves at once (a purchase): worked out once at the end
   const copy = JSON.parse(JSON.stringify(obj)); copy._at = K.loc || 'main'; // the place this was done at (the server checks each side does its own part; it is not stored)

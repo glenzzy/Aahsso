@@ -60,7 +60,8 @@ function finSummary() {
   const at = mode === 'all' ? { depreciation: 0, gain: 0 } : KC.assetTotals(K.raw.assets, S(), r.from, r.to);
   const interest = KC.capitalInterest(K.raw, r.from, r.to);
   const ovs = KC.overShort(K.raw, S(), mode === 'all' ? '' : r.from, mode === 'all' ? '' : r.to);
-  const net = st.profit - expT - losses - at.depreciation + at.gain - interest + ovs; const seeC = seeCost();
+  const cg = cargoIncome(mode === 'all' ? '' : r.from, mode === 'all' ? '' : r.to); // customer goods shipped: what customers paid for it
+  const net = st.profit + cg - expT - losses - at.depreciation + at.gain - interest + ovs; const seeC = seeCost();
   const cashIn = live.filter((x) => x.section === 'in').reduce((a, x) => a + x.amount, 0), cashOut = live.filter((x) => x.section === 'out').reduce((a, x) => a + x.amount, 0);
   const realL = L.filter((x) => x.section !== 'mv'); // moving money between your own accounts is neither in nor out
   const pos = KC.cashPosition(K.raw, S()); const last = L.length ? L[L.length - 1].date : '';
@@ -97,15 +98,19 @@ function finSummary() {
     rpCard('Money in and out', Charts.combo(flow, { fmt: F, aLabel: 'Money in', bLabel: 'Money out', maxLabels: 12, empty: 'No money moved in this period.' })) +
     rpCard('Where the money went', Charts.hbar(Object.entries(byCat).map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value), { fmt: F, max: 8, empty: 'Nothing paid out in this period.' })) +
     rpCard('Where the money came from', Charts.donut(Object.entries(bySrc).map(([label, value]) => ({ label, value })), { fmt: F, empty: 'No money in for this period.' })) +
-    (seeC ? rpCard('Profit for the period', finMiniPL(st, expT, losses, at, interest, net, ovs)) : '') + '</div>';
+    (seeC ? rpCard('Profit for the period', finMiniPL(st, expT, losses, at, interest, net, ovs, cg)) : '') + '</div>';
   return h;
 }
 /** how customers pay: the three channels shown everywhere in Financials */
 const FIN_CHANNELS = [['Cash', 'Cash', 'emerald'], ['MTN MoMo', 'MTN MoMo', 'mtn'], ['Orange Money', 'Orange Money', 'om']];
 const finCard = (l, v, s, tone, icon) => '<div class="fin-card t-' + tone + '"><div class="fin-ci">' + ic(icon, 'sm') + '</div><div class="fin-cl">' + l + '</div><div class="fin-cv money">' + v + '</div><div class="fin-cs">' + s + '</div></div>';
 const finAccCls = (k, a) => ({ Cash: 'a-cash', 'MTN MoMo': 'a-mtn', 'Orange Money': 'a-om', Bank: 'a-bank' })[k] || (a && { cash: 'a-cash', bank: 'a-bank', mobile: a.provider === 'MTN MoMo' ? 'a-mtn' : a.provider === 'Orange Money' ? 'a-om' : 'a-other' }[a.kind]) || 'a-other';
-function finMiniPL(st, expT, losses, at, interest, net, ovs) {
-  return [['Sales', st.revenue], ['− Cost of goods sold', -(st.cogs - (st.cooked || 0))], ...(st.cooked ? [['− Ingredients cooked', -st.cooked]] : []), ['= Gross profit', st.profit, 1], ['− Expenses', -expT], ['− Stock losses', -losses], ...(at.depreciation ? [['− Depreciation', -at.depreciation]] : []), ...(at.gain ? [['+ Gain on equipment sold', at.gain]] : []), ...(interest ? [['− Loan interest', -interest]] : []), ...(Math.round(ovs || 0) ? [[(ovs > 0 ? '+ Cash over' : '− Cash short') + ' at closing', ovs]] : []), ['= Net profit', net, 1]]
+/** what customers paid for their goods shipped in our containers, between two days (home currency; '' = no limit) */
+function cargoIncome(from, to) {
+  return (K.raw.cargo || []).filter((g) => !g.cancelled).reduce((a, g) => a + KC.cargoTotals(g, S()).pays.filter((p) => (!from || p.date >= from) && (!to || p.date <= to)).reduce((t, p) => t + p.home, 0), 0);
+}
+function finMiniPL(st, expT, losses, at, interest, net, ovs, cg) {
+  return [['Sales', st.revenue], ['− Cost of goods sold', -(st.cogs - (st.cooked || 0))], ...(st.cooked ? [['− Ingredients cooked', -st.cooked]] : []), ['= Gross profit', st.profit, 1], ...(Math.round(cg || 0) ? [['+ ' + tr('Customer goods shipped'), cg]] : []), ['− Expenses', -expT], ['− Stock losses', -losses], ...(at.depreciation ? [['− Depreciation', -at.depreciation]] : []), ...(at.gain ? [['+ Gain on equipment sold', at.gain]] : []), ...(interest ? [['− Loan interest', -interest]] : []), ...(Math.round(ovs || 0) ? [[(ovs > 0 ? '+ Cash over' : '− Cash short') + ' at closing', ovs]] : []), ['= Net profit', net, 1]]
     .map(([l, v, b]) => '<div class="row between cl' + (b ? ' b' : '') + '"><span>' + l + '</span><span class="money' + (b && v < 0 ? ' f-neg' : '') + '">' + F(v) + '</span></div>').join('');
 }
 

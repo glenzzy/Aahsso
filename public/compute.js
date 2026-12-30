@@ -93,8 +93,8 @@
   /* Where in the flow an expense belongs: Buy, the Ship steps, the Receive steps, Sell — or day-to-day running costs. */
   const EXPENSE_STAGES = [
     ['general', 'Day-to-day', 'Day-to-day'], ['buy', 'Buy', 'Buy'],
-    ['planning', 'Consolidating', 'Ship'], ['loading', 'Loading', 'Ship'], ['in_transit', 'On the way', 'Ship'],
-    ['at_port', 'Arrived in Cameroon', 'Receive'], ['cleared', 'Customs cleared', 'Receive'], ['received', 'In warehouse', 'Receive'],
+    ['planning', 'Loading', 'Ship'], ['loading', 'Loading', 'Ship', 'old'], ['in_transit', 'On the way', 'Ship'],
+    ['at_port', 'Arrived · clearing', 'Receive'], ['cleared', 'Arrived · clearing', 'Receive', 'old'], ['received', 'Received · in stock', 'Receive'],
     ['closed', 'Ready to sell', 'Sell'],
   ];
   const EXPENSE_PHASES = ['Buy', 'Ship', 'Receive', 'Sell', 'Day-to-day'];
@@ -191,13 +191,48 @@
     return b.id ? 'PU-' + String(b.id).replace(/^b_/, '').toUpperCase() : '';
   }
   function paymentFees(s) { return ((s && s.payments) || []).reduce((a, p) => a + Math.max(0, num(p.fee)), 0); }
-  /* One shipment moves through the 4 phases: Ship (consolidating → loading → on the way), Receive (arrived →
-   * customs cleared → in warehouse), then Sell (ready to sell). Items become sellable once in the warehouse. */
+  /* A shipment (container) goes through 4 steps, as a whole: Loading → On the way → Arrived · clearing (customs and
+   * clearing are paid for the container) → Received · in stock (counted; its items are sellable). Older shipments may
+   * still carry the in-between keys (loading, cleared, closed): each belongs to one of the 4 steps. */
+  const SHIP_STEPS = [['planning', 'Loading'], ['in_transit', 'On the way'], ['at_port', 'Arrived · clearing'], ['received', 'Received · in stock']];
   const SHIP_STATUSES = [
-    ['planning', 'Consolidating'], ['loading', 'Loading'], ['in_transit', 'On the way'], ['at_port', 'Arrived in Cameroon'],
-    ['cleared', 'Customs cleared'], ['received', 'In warehouse'], ['closed', 'Ready to sell'],
+    ['planning', 'Loading'], ['loading', 'Loading'], ['in_transit', 'On the way'], ['at_port', 'Arrived · clearing'],
+    ['cleared', 'Arrived · clearing'], ['received', 'Received · in stock'], ['closed', 'Received · in stock'],
   ];
-  const shipPhase = (st) => (['at_port', 'cleared', 'received'].includes(st) ? 'receive' : st === 'closed' ? 'sell' : 'ship');
+  /** 0–3: which of the 4 steps a shipment is at */
+  const stepOf = (st) => ({ planning: 0, loading: 0, in_transit: 1, at_port: 2, cleared: 2, received: 3, closed: 3 })[st] ?? 0;
+  const shipPhase = (st) => (['at_port', 'cleared'].includes(st) ? 'receive' : ['received', 'closed'].includes(st) ? 'sell' : 'ship');
+  /* ---------- Product IDs: P0001, P0002… one per item of the business ---------- */
+  const codeNum = (c) => { const m = /^P(\d{1,9})$/i.exec(String(c || '').trim()); return m ? Number(m[1]) : 0; };
+  const fmtCode = (n) => 'P' + (n < 10000 ? String(n).padStart(4, '0') : String(n));
+  /** the next free Product ID: one more than the highest in use */
+  const nextCode = (products) => fmtCode((products || []).reduce((a, p) => Math.max(a, codeNum(p.code)), 0) + 1);
+  /** the item a typed Product ID points to (case and spaces ignored) */
+  const byCode = (products, code) => { const c = String(code || '').trim().toUpperCase(); return c ? (products || []).find((p) => String(p.code || '').trim().toUpperCase() === c) || null : null; };
+  /** an item's own low-stock level, else the business's */
+  const lowAt = (p, S) => (num(p && p.lowStock) > 0 ? num(p.lowStock) : num(S && S.lowStock) || 3);
+  /* ---------- customer goods (consolidation): other people's goods shipped in your containers ----------
+   * An invoice in USD; payments in USD or in the home currency, each converted at the rate of its day (kept on it). */
+  const CARGO_CURS = ['USD'];
+  /** {invoice, paidUsd, balance, status 'paid'|'open', first, final (date it became fully paid), pays: [{…, usd, home}]} */
+  function cargoTotals(g, S) {
+    const base = (S && S.currency) || 'XAF'; const live = num(((S && S.fxRates) || {}).USD) || num(S && S.fxRate) || 600;
+    const inv = Math.max(0, num(g && g.invoiceUsd)); let run = 0, final = '';
+    const pays = ((g && g.payments) || []).slice().sort((a, b) => String(a.date || '').localeCompare(String(b.date || ''))).map((p) => {
+      const r = num(p.rate) || live; const amt = Math.max(0, num(p.amount)); const usd = p.currency === 'USD' ? amt : amt / r; const home = p.currency === 'USD' ? amt * r : amt;
+      run += usd; if (!final && inv > 0 && run >= inv - 0.005) final = p.date || ''; return Object.assign({}, p, { usd, home });
+    });
+    const paidUsd = Math.round(run * 100) / 100; const balance = Math.round((inv - run) * 100) / 100;
+    return { invoice: inv, paidUsd, balance, balanceHome: Math.max(0, balance) * live, rate: live, base, status: inv > 0 && balance <= 0.005 ? 'paid' : 'open', first: pays.length ? pays[0].date || '' : '', final: inv > 0 && balance <= 0.005 ? final : '', pays };
+  }
+  /** each customer: goods count, invoiced, paid, owed (USD), paid / open invoices */
+  function cargoByCustomer(list, S) {
+    const m = new Map();
+    (list || []).filter((g) => !g.cancelled).forEach((g) => { const k = g.customerId || 'n:' + String(g.customerName || '').trim().toLowerCase(); const t = cargoTotals(g, S);
+      const o = m.get(k) || { key: k, customerId: g.customerId || '', name: g.customerName || '', phone: g.phone || '', n: 0, invoiced: 0, paid: 0, owed: 0, paidN: 0, openN: 0 };
+      o.n++; o.invoiced += t.invoice; o.paid += t.paidUsd; o.owed += Math.max(0, t.balance); if (t.status === 'paid') o.paidN++; else o.openN++; m.set(k, o); });
+    return [...m.values()].sort((a, b) => b.owed - a.owed || a.name.localeCompare(b.name));
+  }
   const COST_CATEGORIES = [
     // side 'US' = Ship phase costs (before arrival); side 'CM' = Receive phase costs (in Cameroon)
     ['US', 'Consolidation / storage'], ['US', 'Trucking / drayage'], ['US', 'Loading labor'], ['US', 'Ocean freight'],
@@ -492,12 +527,12 @@
     floor: ['tables'], kds: ['kds'], barscreen: ['kds'], bookings: ['reservations'], menu: ['tables', 'payFirst', 'qrOrders'], tickets: ['tables', 'payFirst', 'qrOrders'] };
   const routeFeatureOn = (features, route) => !ROUTE_FEATURE[route] || anyOn(features, ROUTE_FEATURE[route]);
   // which feature each kind of record belongs to (writes are refused when all of them are off)
-  const COLLECTION_FEATURE = { lots: ['buy', 'ship', 'receive'], shipments: ['ship', 'receive'], sales: ['sell'], customers: ['customers'], orders: ['onlineShop'], promos: ['promos'],
+  const COLLECTION_FEATURE = { lots: ['buy', 'ship', 'receive'], shipments: ['ship', 'receive'], cargo: ['ship', 'receive'], sales: ['sell'], customers: ['customers'], orders: ['onlineShop'], promos: ['promos'],
     audits: ['stockCount'], transfers: ['transfers'], expenses: ['expenses'], handovers: ['cashHandover'], tills: ['tills'], suppliers: ['suppliers'], bills: ['suppliers'], assets: ['assets'], funders: ['capital'], loans: ['capital'], capital: ['capital'],
     attendance: ['attendance'], rota: ['attendance'], leaves: ['leave'], payroll: ['payroll'], staff: ['attendance', 'leave', 'payroll'], reminders: ['reminders'],
     tables: ['tables'], areas: ['tables'], reservations: ['reservations'], menu: ['tables', 'payFirst', 'qrOrders'], tabs: ['tables', 'payFirst', 'qrOrders'], rorders: ['tables', 'payFirst', 'qrOrders'] };
   // records hidden entirely when their feature is off (the core ones — items, stock, sales — are still needed to compute stock)
-  const HIDDEN_WHEN_OFF = ['orders', 'promos', 'audits', 'transfers', 'expenses', 'handovers', 'tills', 'suppliers', 'bills', 'assets', 'funders', 'loans', 'capital', 'attendance', 'rota', 'leaves', 'payroll', 'staff', 'reminders', 'reservations'];
+  const HIDDEN_WHEN_OFF = ['cargo', 'orders', 'promos', 'audits', 'transfers', 'expenses', 'handovers', 'tills', 'suppliers', 'bills', 'assets', 'funders', 'loans', 'capital', 'attendance', 'rota', 'leaves', 'payroll', 'staff', 'reminders', 'reservations'];
   /** permissions after the plan: a permission whose feature is off is false */
   function permsWithFeatures(perms, features) { const out = Object.assign({}, perms); Object.keys(out).forEach((p) => { if (out[p] && !permFeatureOn(features, p)) out[p] = false; }); return out; }
 
@@ -1808,7 +1843,7 @@
     ['in', 'Cash in — operations'], ['out', 'Cash out — operations'], ['inv', 'Investing (equipment)'], ['fin', 'Financing (owners & loans)'], ['mv', 'Between your accounts'],
   ];
   const CF_ROWS = {
-    sales: ['in', 'Sales collected'], tips: ['in', 'Tips collected (for staff)'], claims: ['in', 'Refunds from suppliers'],
+    sales: ['in', 'Sales collected'], tips: ['in', 'Tips collected (for staff)'], claims: ['in', 'Refunds from suppliers'], cargo: ['in', 'Customer goods shipped'],
     stock: ['out', 'Stock & goods bought'], fees: ['out', 'Mobile money charges'], refunds: ['out', 'Refunds to customers'], interest: ['out', 'Loan interest'],
     assetBuy: ['inv', 'Equipment bought'], assetSell: ['inv', 'Equipment sold'],
     injection: ['fin', 'Capital injections'], loan: ['fin', 'Loan proceeds'], drawing: ['fin', 'Withdrawals by owners'], principal: ['fin', 'Loan principal repaid'],
@@ -1869,6 +1904,10 @@
     });
     // supplier claims: money given back
     (raw.claims || []).forEach((c) => (c.received || []).forEach((r) => push(r.date, 'claims', 1, r.amount, { method: r.method, accountId: r.accountId || '', ref: r.ref || '', who: c.supplierName || supName(c.supplierId), label: 'Claim refund', src: 'claims', id: c.id })));
+    // customer goods shipped in our containers: what the customers paid (in dollars or francs)
+    (raw.cargo || []).forEach((g) => { if (g.cancelled) return; cargoTotals(g, S).pays.forEach((p) => { if (!(p.home > 0)) return;
+      const ac = AP.pick(p.accountId, p.method, p.currency || base, p.date, g.locationId || 'main');
+      push(p.date, 'cargo', 1, Math.round(p.home), { acc: ac, camt: p.currency && p.currency !== base && ac.currency === p.currency ? num(p.amount) : undefined, method: p.method, ref: p.ref || '', who: g.customerName || '', label: 'Customer goods' + (g.no ? ' ' + g.no : ''), src: 'cargo', id: g.id, pay: p.id, locationId: g.locationId || 'main' }); }); });
     // equipment paid on the spot (on credit it is a bill) and equipment sold
     (raw.assets || []).forEach((a) => {
       const onBill = (raw.bills || []).some((b) => b.assetId === a.id);
@@ -1923,7 +1962,7 @@
     AB = AB || accountBalances(raw, S);
     return AB.rows.filter((a) => a.used && !a.archived && accLoc(a) === place && (a.kind !== 'bank' || (a.locationId !== undefined && a.locationId !== null && a.locationId !== '')));
   }
-  const LOCK_COLS = ['sales', 'expenses', 'bills', 'capital', 'moves', 'assets', 'claims'];
+  const LOCK_COLS = ['sales', 'expenses', 'bills', 'capital', 'moves', 'assets', 'claims', 'cargo'];
   const saleDay = (s) => String((s && (s.date || s.createdAt)) || '').slice(0, 10);
   /** a change that would alter a closed (locked) day: the error to show, or null. next = the record after the change
    *  (null when deleted), prev = before it (null when new). Money lines on or before the place's last closed day must
@@ -2152,7 +2191,7 @@
       money, cash, moneyT, stock, transit, receivables, equipment, payables, payT, loans, assets, liabilities, net, where,
       exchange: { total: exchange, money: unrealMoney, bills: unrealBills, loans: unrealLoans, realized, lines: ML.realized }, since, start, profit, owners: ownersIn, other };
   }
-  const ACT_TYPES = { sales: 'Sales', payments: 'Payments', lots: 'Purchases', products: 'Items & prices', shipments: 'Containers', adjustments: 'Stock & losses', losses: 'Stock & losses', claims: 'Returns & claims', transfers: 'Transfers', audits: 'Stock counts', customers: 'Customers', handovers: 'Cash handover', bills: 'Suppliers & bills', suppliers: 'Suppliers & bills', expenses: 'Expenses', settings: 'Settings & team', members: 'Settings & team', locations: 'Settings & team', reminders: 'Reminders', assets: 'Assets', funders: 'Capital & loans', loans: 'Capital & loans', capital: 'Capital & loans', staff: 'Staff', attendance: 'Attendance', leaves: 'Leave', payroll: 'Payroll', tills: 'Cash handover' };
+  const ACT_TYPES = { sales: 'Sales', payments: 'Payments', lots: 'Purchases', products: 'Items & prices', shipments: 'Containers', adjustments: 'Stock & losses', losses: 'Stock & losses', claims: 'Returns & claims', cargo: 'Customer goods', transfers: 'Transfers', audits: 'Stock counts', customers: 'Customers', handovers: 'Cash handover', bills: 'Suppliers & bills', suppliers: 'Suppliers & bills', expenses: 'Expenses', settings: 'Settings & team', members: 'Settings & team', locations: 'Settings & team', reminders: 'Reminders', assets: 'Assets', funders: 'Capital & loans', loans: 'Capital & loans', capital: 'Capital & loans', staff: 'Staff', attendance: 'Attendance', leaves: 'Leave', payroll: 'Payroll', tills: 'Cash handover' };
   /** L = lookups {product(id), customer(id), loc(id), ship(id), F(amount), money(v,cur)} → [{type, text, reason, amount, ref}] (one change can produce several lines) */
   function describeChange(col, b, a, L) {
     const out = []; const type = ACT_TYPES[col] || col; const push = (text, extra) => out.push(Object.assign({ type, text }, extra || {}));
@@ -2187,6 +2226,16 @@
       const d = a || b; const who = (d.party && d.party.name) || ''; const m = (v) => (L.F ? L.F(v) : v);
       if (!b) push((d.kind === 'return' ? 'Sent back to ' : 'Claim against ') + who + ': ' + (d.lines || []).map((l) => n(l.qty) + ' × ' + L.product(l.productId)).join(', ') + ' — ' + m(n(d.amount)) + ' owed', { ref: d.no, reason: d.reason || '' });
       else if (a) { const got = (x) => (x.received || []).reduce((s, r) => s + n(r.amount), 0); if (got(a) > got(b)) push('Received ' + m(got(a) - got(b)) + ' from ' + who, { ref: d.no }); if (a.status === 'closed' && b.status !== 'closed') push((a.outcome === 'writtenOff' ? 'Wrote off ' : 'Settled ') + (d.no || '') + ' with ' + who, { ref: d.no, reason: a.writeOffNote || '' }); }
+      return out;
+    }
+    if (col === 'cargo') {
+      const d = a || b; const who = d.customerName || 'a customer'; const paid = (x) => ((x && x.payments) || []).length;
+      if (!b) push('Customer goods ' + (d.no || '') + ' for ' + who + ': ' + (d.description || '') + (n(d.invoiceUsd) ? ' — invoice $' + n(d.invoiceUsd) : ''), { ref: d.no });
+      else if (!a) push('Deleted customer goods ' + (d.no || '') + ' of ' + who, { ref: d.no });
+      else { if (paid(a) > paid(b)) { const p = a.payments[a.payments.length - 1]; push('Payment from ' + who + ': ' + (p.currency === 'USD' ? '$' + n(p.amount) : (L.F ? L.F(n(p.amount)) : n(p.amount))) + ' · ' + (d.no || ''), { ref: d.no }); }
+        if ((b.shipmentId || '') !== (a.shipmentId || '')) push((d.no || 'Customer goods') + (a.shipmentId ? ' put in ' + L.ship(a.shipmentId) : ' taken out of ' + L.ship(b.shipmentId)), { ref: d.no });
+        if (!b.handedAt && a.handedAt) push((d.no || 'Customer goods') + ' handed over to ' + who, { ref: d.no });
+        if (n(b.invoiceUsd) !== n(a.invoiceUsd)) push((d.no || 'Customer goods') + ': invoice $' + n(b.invoiceUsd) + ' → $' + n(a.invoiceUsd), { ref: d.no }); }
       return out;
     }
     if (col === 'losses') {
@@ -2475,7 +2524,7 @@
   function creditLimitOf(S, c) { if (!c) return null; const v = c.creditLimit; if (v !== undefined && v !== null && v !== '') return num(v); const d = S.defaultCreditLimit; return d !== undefined && d !== null && d !== '' ? num(d) : null; }
 
   return { ORDER_SRC, srcName, ASSET_CATS, ASSET_LIFE, ASSET_STATUSES, ASSET_GONE, DEP_METHODS, assetCost, assetStart, assetLife, assetMethod, assetBookOn, assetValue, assetDepreciation, assetTotals, assetSchedule, assetGone, assetCheck,
-    PACK_NAMES, packsOf, packText, lineQtyText, STD_UOM, DEFAULT_UNITS, unitsOf, isStdUnit, uomKey, uomBase, uomFactor, uomDecimal, uomPlural, uomsOf, sellUnitsOf, uomAutoPrice, LOSS_CAUSES, lossCause, lossCauseOf, lossCheck, ACT_TYPES, describeChange, rolesWith, rateOf, histRate, fxHistWith, ACC_KINDS, COUNTRY_INFO, COUNTRY_CODES, BUILTIN_IDS, homeCountry, buyCountriesOf, countryOfCurrency, currencyFor, walletServices, normPhone, moneyAccounts, accountPicker, methodOfAccount, accountCheck, moveCheck, moveHome, moneyLedger, openingMoney, accountBalances, closingsOf, lockedThrough, overShort, placeAccounts, LOCK_COLS, lockCheck, closingCheck, netWorth, replacementCost, accLoc, placesOf, mainPlaceName, whereIs, HANDLE_SERVICES, readHandle, RETURN_REASONS, TRANSFER_REASONS, priceFlag, GAP_CAUSES, packPrices, packSplit, packAvail, packFlag, shownLines, trLine, trState, hoOf, branchAccount, branchStock, CURRENCIES, validateTransfer, isWholesale, autoPrice, priceFloor, collectedBy, billTotals, dueDateOf, lotCap, customerBalance, creditLimitOf, num, roundTo, DEFAULT_SETTINGS, DEFAULT_MOMO_FEE_TABLES, CATEGORIES, SOURCE_TYPES, EXPENSE_STAGES, EXPENSE_PHASES, expenseStage, allocTax, sellingPrices, PROMO_TYPES, promoStatus, promoActive, promoCovers, promoPriceOf, localDay, currencySymbolOf, shipPhase, CONDITIONS, WORKING, DELIVERY_MODES, OUR_DELIVERY, DELIVERY_PAY_WHEN, deliveryRule, handOverBlock, DELIVERY_PAYERS, DELIVERY_STATUSES, deliveryModeLabel, isDelivery, deliveryFeeDue, cleanDelivery, shopCatalog, FEATURES, FEATURE_KEYS, EDITIONS, EDITION_KEYS, editionOf, editionLabel, editionShort, BAR_CATEGORIES, locWord, limitLabel, editionHas, featuresOf, featureOn, anyOn, PERM_FEATURE, permFeatureOn, ROUTE_FEATURE, routeFeatureOn, COLLECTION_FEATURE, HIDDEN_WHEN_OFF, permsWithFeatures, staffIdOf, PAY_TYPES, isWeekKey, weekOf, inPeriod, payEvery, periodOf, LEAVE_TYPES, LEAVE_STATUS, CLOCK, STAFF_DEFAULTS, DEFAULT_SHIFTS, dowOf, shiftsOf, isOvernight, shiftMins, shiftTimes, rotaId, planOf, plannedShift, clockDayFor, staffRules, dayState, clockNext, leaveDates, leavePaid, leaveBalance, leaveOverlaps, staffMonth, payslipDraft, tillMoves, monthDays, datesBetween, shopSlugify, shopSlugError, SHOP_SLUG_RE, publicItem, validateShopOrder, orderHolds, freeUnits, ORDER_HOLDS, imagesOf, MAX_PHOTOS, PAY_METHODS, SALE_PAY_METHODS, PURCHASE_PAY_METHODS, newTxnId, EQUITY_ROLES, LENDER_ROLES, CAPITAL_TYPES, CAPITAL_METHODS, loanSchedule, capitalSummary, openingTotals, capitalInterest, capitalCheck, geoDistance, GEO_MIN_RADIUS, clockPlace, clockWhere, mustClock, isClockedIn, stockCapOf, stockShown, orderOuts, serveBlocked, kitchenOnly, CF_SECTIONS, CF_ROWS, cfRow, accountOf, cashLedger, openingCash, cfPeriods, cashFlow, cashPosition, isMobileMoney, momoNetwork, MOMO_USES, momoAccountsFor, calcMomoFee, validatePayment, saleTxnId, billTxnId, paymentFees, SHIP_STATUSES, COST_CATEGORIES, ADJ_REASONS, EXPENSE_CATS, saleTotals, saleTip, SOCIALS, socialLinks, computeAll, allocate, validateSale, lotCostAt, lotCostChanged, stampSaleCosts,
+    PACK_NAMES, packsOf, packText, lineQtyText, STD_UOM, DEFAULT_UNITS, unitsOf, isStdUnit, uomKey, uomBase, uomFactor, uomDecimal, uomPlural, uomsOf, sellUnitsOf, uomAutoPrice, LOSS_CAUSES, lossCause, lossCauseOf, lossCheck, ACT_TYPES, describeChange, rolesWith, rateOf, histRate, fxHistWith, ACC_KINDS, COUNTRY_INFO, COUNTRY_CODES, BUILTIN_IDS, homeCountry, buyCountriesOf, countryOfCurrency, currencyFor, walletServices, normPhone, moneyAccounts, accountPicker, methodOfAccount, accountCheck, moveCheck, moveHome, moneyLedger, openingMoney, accountBalances, closingsOf, lockedThrough, overShort, placeAccounts, LOCK_COLS, lockCheck, closingCheck, netWorth, replacementCost, accLoc, placesOf, mainPlaceName, whereIs, HANDLE_SERVICES, readHandle, RETURN_REASONS, TRANSFER_REASONS, priceFlag, GAP_CAUSES, packPrices, packSplit, packAvail, packFlag, shownLines, trLine, trState, hoOf, branchAccount, branchStock, CURRENCIES, validateTransfer, isWholesale, autoPrice, priceFloor, collectedBy, billTotals, dueDateOf, lotCap, customerBalance, creditLimitOf, num, roundTo, DEFAULT_SETTINGS, DEFAULT_MOMO_FEE_TABLES, CATEGORIES, SOURCE_TYPES, EXPENSE_STAGES, EXPENSE_PHASES, expenseStage, allocTax, sellingPrices, PROMO_TYPES, promoStatus, promoActive, promoCovers, promoPriceOf, localDay, currencySymbolOf, shipPhase, SHIP_STEPS, stepOf, nextCode, byCode, codeNum, lowAt, CARGO_CURS, cargoTotals, cargoByCustomer, CONDITIONS, WORKING, DELIVERY_MODES, OUR_DELIVERY, DELIVERY_PAY_WHEN, deliveryRule, handOverBlock, DELIVERY_PAYERS, DELIVERY_STATUSES, deliveryModeLabel, isDelivery, deliveryFeeDue, cleanDelivery, shopCatalog, FEATURES, FEATURE_KEYS, EDITIONS, EDITION_KEYS, editionOf, editionLabel, editionShort, BAR_CATEGORIES, locWord, limitLabel, editionHas, featuresOf, featureOn, anyOn, PERM_FEATURE, permFeatureOn, ROUTE_FEATURE, routeFeatureOn, COLLECTION_FEATURE, HIDDEN_WHEN_OFF, permsWithFeatures, staffIdOf, PAY_TYPES, isWeekKey, weekOf, inPeriod, payEvery, periodOf, LEAVE_TYPES, LEAVE_STATUS, CLOCK, STAFF_DEFAULTS, DEFAULT_SHIFTS, dowOf, shiftsOf, isOvernight, shiftMins, shiftTimes, rotaId, planOf, plannedShift, clockDayFor, staffRules, dayState, clockNext, leaveDates, leavePaid, leaveBalance, leaveOverlaps, staffMonth, payslipDraft, tillMoves, monthDays, datesBetween, shopSlugify, shopSlugError, SHOP_SLUG_RE, publicItem, validateShopOrder, orderHolds, freeUnits, ORDER_HOLDS, imagesOf, MAX_PHOTOS, PAY_METHODS, SALE_PAY_METHODS, PURCHASE_PAY_METHODS, newTxnId, EQUITY_ROLES, LENDER_ROLES, CAPITAL_TYPES, CAPITAL_METHODS, loanSchedule, capitalSummary, openingTotals, capitalInterest, capitalCheck, geoDistance, GEO_MIN_RADIUS, clockPlace, clockWhere, mustClock, isClockedIn, stockCapOf, stockShown, orderOuts, serveBlocked, kitchenOnly, CF_SECTIONS, CF_ROWS, cfRow, accountOf, cashLedger, openingCash, cfPeriods, cashFlow, cashPosition, isMobileMoney, momoNetwork, MOMO_USES, momoAccountsFor, calcMomoFee, validatePayment, saleTxnId, billTxnId, paymentFees, SHIP_STATUSES, COST_CATEGORIES, ADJ_REASONS, EXPENSE_CATS, saleTotals, saleTip, SOCIALS, socialLinks, computeAll, allocate, validateSale, lotCostAt, lotCostChanged, stampSaleCosts,
     servedUnpaid, tabReturned, stockMovements, MOVE_TYPES, orderNoText, venueClock, recipeShort, isBatch, saleUses, takeawayOf, validateTakeaway, takeawayStage, RESTO_FEATURES, VENUE_TYPES, venueLabel, VENUE_PLANS, venueStations, stationOf, MENU_CATS, DRINK_CATS, hhActive, menuPrice, menuUnits, allocUpTo, allocMenu, tabLines, validateMenuOrder, orderState, loyaltyPoints, RESV_STATUSES, menuKind,
     PERMS, ROLES, permsFor, SELL_UNITS, SIZE_UNITS, convertSize, sizeLabel, saleFacts, groupBy, summarize, inventoryHealth, projections, addDays, daysBetween };
 });

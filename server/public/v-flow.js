@@ -494,7 +494,7 @@ function purchaseForm(pre) {
       return { kitchen: typeof isResto === 'function' && isResto() ? puKitchen(r) : undefined, name: r.name.trim(), brand: String(r.brand || '').trim(), model: String(r.model || '').trim(), category: r.category, subcategory: r.subcategory || subOpts(r.category)[0] || '', condition: r.condition, working: r.working, unit: st ? puBase(r) : r.unit, unitEq: st && puAskEq(r) && puUnitFactor(r) ? { [KC.uomKey(r.unit)]: Math.round(puUnitFactor(r) * 1e6) / 1e6 } : null, size: r.size, sizeUnit: r.sizeUnit,
         regularPrice: num(r.regularPrice) ? num(r.regularPrice) / pack / uf : null, sellPrice: st && num(r.sellPrice) > 0 ? num(r.sellPrice) / uf : null, unitCost: num(r.unitCost) / pack / uf, unitTax: qty ? shares[i] / qty : 0, qty, weightKg: num(r.weight) ? num(r.weight) / pack : null, boughtQty: Math.floor(num(r.qty)), weightEach: num(r.weight) || 0, pack, packName: pack > 1 ? r.packName || '' : '', unitName: r.unitName || '',
         vendor: r.src ? r.src.vendor || '' : '', purchaseDate: lineDate(r), poNumber: lineRcpt(r), sourceType: st ? undefined : lineSrc(r), srcLabel: r.src ? r.src.label : '',
-        expiry: r.expiry, barcode: r.barcode, reservedFor: r.reservedFor || '', notes: [r.notes, pack > 1 ? 'Bought ' + Math.floor(num(r.qty)) + ' ' + (r.packName ? plural3(r.packName, Math.floor(num(r.qty))) : 'pack(s)') + ' of ' + pack : ''].filter(Boolean).join(' · '), photo: r.photo };
+        code: r.code || '', expiry: r.expiry, barcode: r.barcode, reservedFor: r.reservedFor || '', notes: [r.notes, pack > 1 ? 'Bought ' + Math.floor(num(r.qty)) + ' ' + (r.packName ? plural3(r.packName, Math.floor(num(r.qty))) : 'pack(s)') + ' of ' + pack : ''].filter(Boolean).join(' · '), photo: r.photo };
     });
     // saves the purchase; false if part of it could not be saved (calling it again saves only what is missing, same purchase)
     const go = async ({ pay, credit, paid, payBy, progress }) => {
@@ -535,8 +535,9 @@ function itemSuggest(sh) {
   const left = (p) => Math.max(0, Math.floor((K.C.prodX[p.id] || {}).available || 0));
   function build(q) {
     const words = N(q).split(' ').filter(Boolean); const hit = (t) => words.every((w) => t.includes(w));
-    const mine = K.raw.products.filter((p) => !p.archived && hit(N(p.name + ' ' + (p.category || '')))).sort((a, b) => (left(b) > 0) - (left(a) > 0) || a.name.localeCompare(b.name)).slice(0, words.length ? 6 : 8)
-      .map((p) => ({ name: p.name, sub: [p.category, p.subcategory].filter(Boolean).join(' · '), right: left(p) ? left(p) + ' in stock' : 'none in stock', mine: true }));
+    const code = KC.byCode(K.raw.products.filter((p) => !p.archived), q); // typed a Product ID: that item first
+    const mine = K.raw.products.filter((p) => !p.archived && (p === code || hit(N((p.code || '') + ' ' + p.name + ' ' + (p.category || ''))))).sort((a, b) => (b === code) - (a === code) || (left(b) > 0) - (left(a) > 0) || a.name.localeCompare(b.name)).slice(0, words.length ? 6 : 8)
+      .map((p) => ({ name: p.name, sub: [p.code, p.category, p.subcategory].filter(Boolean).join(' · '), right: left(p) ? left(p) + ' in stock' : 'none in stock', mine: true }));
     const have = new Set(K.raw.products.map((p) => N(p.name)));
     const cat = typeof isResto === 'function' && isResto() && Drinks.ready() && words.length ? Drinks.find(q).filter((d) => !have.has(d._n)).slice(0, 8)
       .map((d) => ({ name: d.name, sub: Drinks.metaLine(d), right: d.perCase > 1 ? (d.returnable ? 'crate' : 'case') + ' of ' + d.perCase : '' })) : [];
@@ -545,7 +546,7 @@ function itemSuggest(sh) {
     if (mine.length) out.push({ head: 'In your stock' }, ...mine);
     if (ing.length) out.push({ head: 'Ingredients list' }, ...ing);
     if (cat.length) out.push({ head: 'Drinks list' }, ...cat);
-    const exact = words.length && [...mine, ...ing, ...cat].some((o) => N(o.name) === N(q));
+    const exact = words.length && (code || [...mine, ...ing, ...cat].some((o) => N(o.name) === N(q)));
     if (words.length && !exact) out.push({ own: true, name: q.trim() });
     if (!words.length && typeof isResto === 'function' && isResto()) out.push({ tip: 'Type to search ' + (Drinks.ready() ? Drinks.ready().items.length + ' drinks' : 'the drinks list') + ' — e.g. Castel, 33 Export, Hennessy' });
     return out;
@@ -581,7 +582,7 @@ function itemSuggest(sh) {
   sh.addEventListener('focusin', (e) => { if (e.target.matches && e.target.matches('#puRows [data-f=name]')) open(e.target); });
   sh.addEventListener('click', (e) => { if (e.target.matches && e.target.matches('#puRows [data-f=name]') && pop.hidden) open(e.target); }); // tapped again after closing
   sh.addEventListener('input', (e) => { if (e.target === inp) { hi = 0; draw(); } });
-  sh.addEventListener('focusout', (e) => { if (e.target === inp) setTimeout(() => { if (document.activeElement !== inp) close(); }, 120); });
+  sh.addEventListener('focusout', (e) => { if (e.target === inp) { const el = inp; const p = KC.byCode(K.raw.products.filter((x) => !x.archived), el.value); if (p && el.value.trim().toUpperCase() !== p.name.toUpperCase()) { el.value = p.name; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); } setTimeout(() => { if (document.activeElement !== el) close(); }, 120); } });
   sh.addEventListener('keydown', (e) => {
     if (e.target !== inp || pop.hidden) return; const n = opts.filter((o) => o.name !== undefined).length;
     if (e.key === 'ArrowDown') { e.preventDefault(); hi = (hi + 1) % n; draw(); }
@@ -615,7 +616,8 @@ A.puSpread = (el) => {
 function parsePurchaseRows(rows) {
   const lines = rows.map((r0) => { const r = 'Line Tax' in r0 && 'Line Total' in r0 ? Object.fromEntries(Object.entries(r0).filter(([k]) => k !== 'Line Total')) : r0; return { // the template's Line Total = Total + Line Tax: never read as the Total
     purchaseDate: xlDate(pickCol(r, ['Date', 'Purchase Date'])), sourceType: String(pickCol(r, ['Source', 'Bought From'])), vendor: String(pickCol(r, ['Supplier', 'Seller', 'Store', 'Vendor'])).trim(), poNumber: String(pickCol(r, ['Order No', 'Receipt', 'PO', 'Order'])),
-    name: String(pickCol(r, ['Description', 'Item Description', 'Product Name', 'Title', 'Item', 'Name'])).trim(), brand: String(pickCol(r, ['Brand', 'Make', 'Manufacturer'])).trim(), model: String(pickCol(r, ['Model', 'Model No', 'Model Number', 'MPN'])).trim(), category: String(pickCol(r, ['Category', 'Department'])), subcategory: String(pickCol(r, ['Subcategory', 'Sub Category', 'Class'])),
+    code: String(pickCol(r, ['Product ID', 'ID produit', 'Product Code', 'Item ID', 'SKU'])).trim().toUpperCase(),
+    name: String(pickCol(r, ['Description', 'Item Description', 'Product Name', 'Title', 'Item', 'Name'])).trim() || ((KC.byCode(K.raw.products, pickCol(r, ['Product ID', 'ID produit', 'Product Code', 'Item ID', 'SKU'])) || {}).name || ''), brand: String(pickCol(r, ['Brand', 'Make', 'Manufacturer'])).trim(), model: String(pickCol(r, ['Model', 'Model No', 'Model Number', 'MPN'])).trim(), category: String(pickCol(r, ['Category', 'Department'])), subcategory: String(pickCol(r, ['Subcategory', 'Sub Category', 'Class'])),
     condition: (() => { const c = String(pickCol(r, ['Condition', 'Grade'])).toLowerCase(); return !c ? 'New' : /open|box|ouvert/.test(c) ? 'Open box' : /refurb|recondition/.test(c) ? 'Refurbished' : /damag|part|salvage|endommag|pi[eè]ce/.test(c) ? 'Damaged / Parts' : /used|return|occasion|usag/.test(c) ? 'Used' : 'New'; })(),
     regularPrice: num(pickCol(r, ['Regular Price', 'Shelf Price', 'Retail Price', 'MSRP', 'Unit Retail', 'Ext Retail'])) || '', unitCost: pickCol(r, ['Price Paid', 'Price Each', 'Unit Cost', 'Unit Price', 'Cost', 'Price'], /shelf|retail|regular|msrp|total|tax|ext|amount|sell/i), sellPrice: num(pickCol(r, ['Selling Price', 'Sell Price', 'Sell At', 'Resale Price'])) || '', qty: Math.floor(num(pickCol(r, ['Quantity', 'Qty', 'Units']))) || 1,
     expiry: xlDate(pickCol(r, ['Expiry Date', 'Expiry', 'Expiration'])), barcode: String(pickCol(r, ['Barcode', 'UPC', 'EAN'])), notes: String(pickCol(r, ['Notes'])),
@@ -1116,7 +1118,7 @@ function puFill(sh, lines, intro, opts) {
   const rates = [...new Set(lines.map((l) => l.taxPct).filter((t) => t !== ''))];
   const perLine = rates.length > 1 || (mixed && rates.length > 0); // different rates on different lines (or receipts): each line keeps its own
   if (!perLine && rates.length && num(rates[0]) > 0 && !$('#puTax', sh).value) { if (sh._taxMode !== 'amt') A.puTaxMode($('#puTaxMode [data-v=amt]', sh)); $('#puTax', sh).value = String(Math.round(lines.reduce((a, l) => a + num(l.unitCost) * num(l.qty), 0) * num(rates[0])) / 100); } // a rate from the file: its amount
-  sh._rows = sh._rows.filter((r) => r.name.trim()).concat(lines.map((l) => puRow({ taxFix: perLine && l.taxFix != null ? l.taxFix : null, fixKey: perLine && l.taxFix != null ? [l.qty, num(l.unitCost), l.taxPct || '0'].join('|') : '', src: { vendor: l.vendor || '', purchaseDate: l.purchaseDate || '', poNumber: l.poNumber || '', sourceType: KC.SOURCE_TYPES.includes(l.sourceType) ? l.sourceType : /b-?stock|auction/i.test(l.vendor || '') ? 'Auction' : '', label: l._label || receiptLabel([l]) }, srcOn: true, name: l.name, brand: l.brand, model: l.model, taxPct: perLine ? l.taxPct || '0' : '', check: l.check, category: l.category, subcategory: l.subcategory, qty: String(l.qty), unitCost: l.unitCost === '' ? '' : String(num(l.unitCost)), condition: l.condition, regularPrice: l.regularPrice === '' ? '' : String(l.regularPrice), sellPrice: num(l.sellPrice) > 0 ? String(num(l.sellPrice)) : '', weight: l.weight === '' ? '' : String(l.weight), packOf: String(l.packOf), expiry: l.expiry, barcode: l.barcode, notes: l.notes, unit: l.unit, size: l.size, sizeUnit: l.sizeUnit })));
+  sh._rows = sh._rows.filter((r) => r.name.trim()).concat(lines.map((l) => puRow({ taxFix: perLine && l.taxFix != null ? l.taxFix : null, fixKey: perLine && l.taxFix != null ? [l.qty, num(l.unitCost), l.taxPct || '0'].join('|') : '', src: { vendor: l.vendor || '', purchaseDate: l.purchaseDate || '', poNumber: l.poNumber || '', sourceType: KC.SOURCE_TYPES.includes(l.sourceType) ? l.sourceType : /b-?stock|auction/i.test(l.vendor || '') ? 'Auction' : '', label: l._label || receiptLabel([l]) }, srcOn: true, code: l.code || '', name: l.name, brand: l.brand, model: l.model, taxPct: perLine ? l.taxPct || '0' : '', check: l.check, category: l.category, subcategory: l.subcategory, qty: String(l.qty), unitCost: l.unitCost === '' ? '' : String(num(l.unitCost)), condition: l.condition, regularPrice: l.regularPrice === '' ? '' : String(l.regularPrice), sellPrice: num(l.sellPrice) > 0 ? String(num(l.sellPrice)) : '', weight: l.weight === '' ? '' : String(l.weight), packOf: String(l.packOf), expiry: l.expiry, barcode: l.barcode, notes: l.notes, unit: l.unit, size: l.size, sizeUnit: l.sizeUnit })));
   sh._draw();
   const noPrice = lines.filter((l) => l.unitCost === '').length;
   const checks = lines.filter((l) => l.check).length;
@@ -1148,7 +1150,10 @@ VIEWS.ship = {
     const active = shipsIn('ship').sort((a, b) => stIdx(b.status) - stIdx(a.status) || (b.createdAt || '').localeCompare(a.createdAt || ''));
     const later = K.raw.shipments.filter((s) => KC.shipPhase(s.status) !== 'ship' && shipAtPlace(s)).sort((a, b) => (b.receivedAt || b.arrivedAt || b.createdAt || '').localeCompare(a.receivedAt || a.arrivedAt || a.createdAt || ''));
     const waitVal = wait.reduce((a, l) => a + K.C.lotX[l.id].paidX * num(l.qty), 0);
-    return '' +
+    const nG = cgList().length; const owe = cgList().filter((g) => KC.cargoTotals(g, S()).status === 'open').length;
+    const tabs = '<div class="seg mb" role="tablist"><button type="button" role="tab" class="' + (K.ui.shipTab !== 'cargo' ? 'on' : '') + '" data-a="shipTab" data-v="ship">' + ic('ship', 'sm') + tr('Containers') + '</button><button type="button" role="tab" class="' + (K.ui.shipTab === 'cargo' ? 'on' : '') + '" data-a="shipTab" data-v="cargo">' + tr('Customer goods') + (nG ? ' (' + nG + ')' : '') + (owe ? ' <span class="badge warn">' + owe + '</span>' : '') + '</button></div>';
+    if (K.ui.shipTab === 'cargo') return tabs + cargoView();
+    return tabs +
       (wait.length ? '' : '<div class="toolbar mb"><button class="btn pri" data-a="newShip">' + ic('plus') + 'Start a shipment</button></div>') +
       '<section class="card flow-card mb2"><div class="home-card-h"><h2>Waiting to ship</h2><span class="hint">' + (waitU ? fmt(waitU) + ' units · ' + wait.length + ' line' + (wait.length === 1 ? '' : 's') + (seeCost() ? ' · ' + F(waitVal) : '') : '') + '</span></div>' +
         (wait.length ? '<div class="mini-list">' + wait.slice(0, 6).map((l) => { const p = byId('products', l.productId) || {}; return '<div class="mini"><div class="grow"><div class="mini-t">' + esc(p.name || '?') + '</div><div class="mini-d">' + esc([l.vendor, fmtDate(l.purchaseDate)].filter(Boolean).join(' · ')) + '</div></div><div class="mini-v">×' + fmt(l.qty) + '</div></div>'; }).join('') + (wait.length > 6 ? '<div class="hint pad-x">…and ' + (wait.length - 6) + ' more</div>' : '') + '</div>' +
@@ -1159,49 +1164,36 @@ VIEWS.ship = {
   },
 };
 
-/* ================= 3 · RECEIVE ================= */
-const RECV_STEPS = [
-  ['at_port', 'Arrived in Cameroon', 'The container is at the port.'],
-  ['cleared', 'Customs & clearing paid', 'Duties, clearing agent, port storage…'],
-  ['received', 'Unloaded in the warehouse', 'Offload and count what arrived.'],
-  ['closed', 'Prepared for sale', 'Check prices, print labels, arrange the storage.'],
-];
+/* ================= 3 · RECEIVE =================
+ * A container that has arrived: pay its customs and clearing (once, for the whole container), then count it and put
+ * it in stock — one button. Received containers stay below for prices and labels. */
 function recvCard(s) {
-  const x = K.C.shipX[s.id]; const i = stIdx(s.status); const cm = (s.costs || []).filter((c) => c.side === 'CM');
-  const cmTot = x ? x.cmX : 0; const lots = K.raw.lots.filter((l) => l.shipmentId === s.id);
+  const x = K.C.shipX[s.id]; const i = KC.stepOf(s.status); const lots = K.raw.lots.filter((l) => l.shipmentId === s.id);
   const missing = lots.reduce((a, l) => a + num(l.recvMissing) + num(l.recvDamaged), 0);
-  const step = (k, n, title, hint) => {
-    const si = stIdx(k); const done = i >= si; const now = !done && i === si - 1;
-    let act = '';
-    if (k === 'at_port' && now) act = '<button class="btn sm pri" data-a="rcvSet" data-id="' + s.id + '" data-v="at_port">Mark arrived</button>';
-    if (k === 'cleared') act = '<button class="btn sm" data-a="shCost" data-s="' + s.id + '" data-side="CM">' + ic('plus', 'sm') + 'Add a cost</button>' + (now ? '<button class="btn sm pri" data-a="rcvSet" data-id="' + s.id + '" data-v="cleared">Mark cleared</button>' : '');
-    if (k === 'received' && (now || done)) act = '<button class="btn sm' + (now ? ' pri' : '') + '" data-a="rcvCount" data-id="' + s.id + '">' + (done ? 'See counts' : 'Count & unload') + '</button>';
-    if (k === 'closed' && i >= stIdx('received')) act = '<button class="btn sm" data-a="pricing" data-ship="' + s.id + '">' + ic('tag', 'sm') + 'Check prices</button><button class="btn sm" data-a="rcvLabels" data-id="' + s.id + '">' + ic('barcode', 'sm') + 'Labels</button>' + (now ? '<button class="btn sm pri" data-a="rcvSet" data-id="' + s.id + '" data-v="closed">Ready to sell</button>' : '');
-    const info = k === 'at_port' && s.arrivedAt ? fmtDate(s.arrivedAt) : k === 'cleared' ? (cm.length ? F(cmTot) + ' · ' + cm.length + ' cost' + (cm.length === 1 ? '' : 's') : 'No costs yet') + (s.clearedAt ? ' · ' + fmtDate(s.clearedAt) : '') : k === 'received' && done ? (s.receivedAt ? fmtDate(s.receivedAt) : '') + (missing ? ' · ' + missing + ' missing or damaged' : ' · all there') : k === 'closed' && s.readyAt ? fmtDate(s.readyAt) : '';
-    return '<li class="rstep' + (done ? ' done' : now ? ' now' : '') + '"><span class="rs-dot">' + (done ? ic('check', 'sm') : n) + '</span><div class="grow"><div class="rs-t">' + title + '</div><div class="hint">' + esc(info || hint) + '</div></div><div class="row wrap gap6 rs-a">' + act + '</div></li>';
-  };
-  return '<section class="card recv-card"><div class="recv-h" data-a="openShipD" data-id="' + s.id + '" role="button" tabindex="0"><div class="grow"><b>' + esc(s.name || 'Shipment') + '</b><div class="hint">' + esc([s.containerNo, fmt(x ? x.units : 0) + ' units', s.agent ? 'agent ' + s.agent : ''].filter(Boolean).join(' · ')) + '</div></div><span class="badge ' + (s.status === 'received' ? 'ok' : 'info') + '">' + esc(KC.SHIP_STATUSES[i][1]) + '</span>' + ic('chev', 'sm') + '</div>' +
+  const goods = (K.raw.cargo || []).filter((g) => g.shipmentId === s.id && !g.cancelled); const owe = goods.filter((g) => KC.cargoTotals(g, S()).status === 'open').length;
+  return '<section class="card recv-card"><div class="recv-h" data-a="openShipD" data-id="' + s.id + '" role="button" tabindex="0"><div class="grow"><b>' + esc(s.name || 'Shipment') + '</b><div class="hint">' + esc([s.containerNo, fmt(x ? x.units : 0) + ' units', s.arrivedAt ? tr('arrived') + ' ' + fmtDate(s.arrivedAt) : '', s.agent ? 'agent ' + s.agent : ''].filter(Boolean).join(' · ')) + '</div></div><span class="badge ' + (i === 3 ? 'ok' : 'info') + '">' + esc(tr(KC.SHIP_STEPS[i][1])) + '</span>' + ic('chev', 'sm') + '</div>' +
     (lots.length ? '' : '<div class="alert bad recv-empty">' + ic('alert', 'sm') + '<div><b>This shipment is empty.</b> Put the items you bought in it' + (waitingLots().length ? ' — ' + waitingLots().length + ' line' + (waitingLots().length === 1 ? ' is' : 's are') + ' waiting to ship.' : '.') + '</div>' + (waitingLots().length ? '<button class="btn sm pri" data-a="shAddItems" data-id="' + s.id + '">Add items</button>' : '') + '</div>') +
-    '<ol class="rsteps">' + RECV_STEPS.map(([k, t, h], j) => step(k, j + 1, t, h)).join('') + '</ol></section>';
+    '<div class="pad">' + shipSteps(i) +
+    (i < 3 && seeCost() ? '<div class="ph-sub mt">' + tr('Customs & clearing for the whole container') + '</div>' + costTiles(s, 'CM') : '') +
+    (goods.length ? '<div class="hint mt">' + goods.length + ' ' + tr(goods.length === 1 ? 'customer parcel' : 'customer parcels') + (owe ? ' · <b>' + owe + ' ' + tr('not fully paid') + '</b>' : ' · ' + tr('all paid')) + ' — <a href="#" data-a="shTabOpen" data-id="' + s.id + '" data-v="cargo">' + tr('see') + '</a></div>' : '') +
+    '<div class="row wrap gap6 mt">' + (i < 3 ? (can('containers') ? shipNextBtn(s) : '') : '<button class="btn sm" data-a="rcvCount" data-id="' + s.id + '">' + tr('See counts') + (missing ? ' · ' + fmt(missing) + ' ' + tr('missing or damaged') : '') + '</button><button class="btn sm" data-a="pricing" data-ship="' + s.id + '">' + ic('tag', 'sm') + 'Check prices</button><button class="btn sm" data-a="rcvLabels" data-id="' + s.id + '">' + ic('barcode', 'sm') + 'Labels</button>') + '</div></div></section>';
 }
 VIEWS.receive = {
   render() {
-    const rec = shipsIn('receive').sort((a, b) => stIdx(a.status) - stIdx(b.status));
-    const coming = K.raw.shipments.filter((s) => s.status === 'in_transit' && shipAtPlace(s));
+    const rec = shipsIn('receive').sort((a, b) => (a.arrivedAt || '').localeCompare(b.arrivedAt || ''));
+    const coming = K.raw.shipments.filter((s) => KC.stepOf(s.status) === 1 && shipAtPlace(s));
+    const done = K.raw.shipments.filter((s) => KC.stepOf(s.status) === 3 && shipAtPlace(s)).sort((a, b) => (b.receivedAt || '').localeCompare(a.receivedAt || '')).slice(0, 6);
     return '' +
       (rec.length ? '<div class="recv-list">' + rec.map(recvCard).join('') + '</div>'
-        : '<div class="card pad2 center"><div class="big">' + ic('check') + '</div><h2>Nothing to receive</h2><p class="hint">Shipments appear here when they arrive in Cameroon. Then pay customs and clearing, unload, count and prepare the goods for sale.</p></div>') +
-      (coming.length ? '<h2 class="sec-t mt2">Coming next</h2><section class="card"><div class="mini-list">' + coming.map((s) => '<div class="mini"><div class="grow"><div class="mini-t">' + esc(s.name || s.containerNo || 'Shipment') + '</div><div class="mini-d">' + fmt((K.C.shipX[s.id] || {}).units || 0) + ' units' + (s.arrivedAt ? ' · ETA ' + fmtDate(s.arrivedAt) : '') + '</div></div><button class="btn sm" data-a="rcvSet" data-id="' + s.id + '" data-v="at_port">Mark arrived</button></div>').join('') + '</div></section>' : '') +
+        : '<div class="card pad2 center"><div class="big">' + ic('check') + '</div><h2>Nothing to receive</h2><p class="hint">' + tr('A container appears here when it arrives in Cameroon. Pay its customs and clearing, then count it and put it in stock — all its items at once.') + '</p></div>') +
+      (coming.length ? '<h2 class="sec-t mt2">Coming next</h2><section class="card"><div class="mini-list">' + coming.map((s) => '<div class="mini"><div class="grow"><div class="mini-t">' + esc(s.name || s.containerNo || 'Shipment') + '</div><div class="mini-d">' + fmt((K.C.shipX[s.id] || {}).units || 0) + ' units' + (s.eta ? ' · ETA ' + fmtDate(s.eta) : '') + '</div></div>' + (can('containers') ? shipNextBtn(s, 'sm') : '') + '</div>').join('') + '</div></section>' : '') +
+      (done.length ? '<details class="fold mt2"><summary>' + tr('Received recently') + ' (' + done.length + ')</summary><div class="fold-body recv-list">' + done.map(recvCard).join('') + '</div></details>' : '') +
       '<p class="hint mt2">Bought in Cameroon? Record it in <a href="#buy">Buy</a> with “In Cameroon — straight to stock”; it skips shipping and receiving.</p>';
   },
 };
-A.rcvSet = async (el) => {
-  const s = byId('shipments', el.dataset.id); const to = el.dataset.v;
-  if (needsItems(s)) return;
-  if (to === 'received') return A.rcvCount(el);
-  const dk = { at_port: 'arrivedAt', cleared: 'clearedAt', closed: 'readyAt' }[to];
-  const o = Object.assign({}, s, { status: to }); if (dk) o[dk] = todayStr();
-  if (await save('shipments', o)) { refreshSheets(); scheduleRender(); toast((s.name || 'Shipment') + ': ' + KC.SHIP_STATUSES[stIdx(to)][1].toLowerCase()); }
+A.shTabOpen = (el) => openShip(el.dataset.id, el.dataset.v);
+A.rcvSet = async (el) => { // older links: one step on, the same as the container's Next button
+  const s = byId('shipments', el.dataset.id); if (!s) return; if (el.dataset.v === 'received') return A.rcvCount(el); return A.shAdvance({ dataset: { id: s.id }, closest: () => null });
 };
 A.rcvCount = (el) => openShip(el.dataset.id, 'recv');
 A.rcvLabels = (el) => { const ids = [...new Set(K.raw.lots.filter((l) => l.shipmentId === el.dataset.id).map((l) => l.productId))]; if (!ids.length) return toast('No items in this shipment', true); labelsSheet(ids); };
@@ -1274,3 +1266,114 @@ function pvBusy(pv, on) {
   if (on) { b.dataset.txt = b.dataset.txt || b.innerHTML; b.innerHTML = '<span class="pv-spin" aria-hidden="true"></span><span id="pvProg">Saving…</span><span class="pv-bar"><i id="pvBar"></i></span>'; const m = $('#pvMsg', pv); if (m) m.innerHTML = ''; }
 }
 function pvProgress(pv, n, t, ln, lt) { const p = $('#pvProg', pv), bar = $('#pvBar', pv); if (p && lt) p.textContent = !ln && n < t - lt ? 'Preparing the new items…' : 'Saving ' + Math.min(ln, lt) + ' of ' + lt + ' items…'; if (bar && t) bar.style.width = Math.round(Math.min(n, t) / t * 100) + '%'; }
+
+/* ================= Customer goods (consolidation) =================
+ * Other people's goods shipped in your containers. Each has an invoice in USD; the customer pays a deposit and then
+ * installments, in USD or in francs (each converted at the rate of its day). The balance, the first and the final
+ * payment dates work themselves out. Payments go into your money (cash, MoMo, bank) like any money received. */
+const CG_METHODS = ['Cash', 'MTN MoMo', 'Orange Money', 'Bank transfer'];
+const cgCan = () => can('containers') || can('payments');
+const usdF = (v) => '$' + (Math.round(num(v) * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+const cgShipLab = (sid) => { const s = sid && byId('shipments', sid); return s ? (s.name || 'Shipment') + ' · ' + tr(KC.SHIP_STEPS[KC.stepOf(s.status)][1]) : tr('Not loaded yet'); };
+const cgList = () => (K.raw.cargo || []).filter((g) => !g.cancelled);
+function cgBadge(t) { return t.status === 'paid' ? '<span class="badge ok">' + tr('Paid') + '</span>' : t.paidUsd > 0 ? '<span class="badge warn">' + tr('Part paid') + '</span>' : '<span class="badge bad">' + tr('Not paid') + '</span>'; }
+function cargoTable(list, id) {
+  const T = (g) => KC.cargoTotals(g, S());
+  return dataTable({
+    id: id || 'cargoList', rows: list, noun: 'parcel', empty: tr('No customer goods yet. Tap “Customer goods” to record goods a customer sends in your container.'),
+    rowAttr: (g) => ' data-a="cgOpen" data-id="' + g.id + '"',
+    cols: [
+      { k: 'no', label: 'No.', core: true, cls: 'mut nowrap', v: (g) => g.no || '' },
+      { k: 'cust', label: 'Customer', core: true, v: (g) => g.customerName || '', html: (g) => '<b>' + esc(g.customerName || '') + '</b>' + (g.phone ? '<span class="dt-sub">' + esc(g.phone) + '</span>' : '') },
+      { k: 'what', label: 'Goods', core: true, wrap: true, v: (g) => [g.description, num(g.pieces) ? num(g.pieces) + ' pcs' : '', num(g.weightKg) ? num(g.weightKg) + ' kg' : '', num(g.cbm) ? num(g.cbm) + ' m³' : ''].filter(Boolean).join(' · ') },
+      { k: 'ship', label: 'Container', core: true, v: (g) => cgShipLab(g.shipmentId) },
+      { k: 'inv', label: 'Invoice (USD)', core: true, num: true, v: (g) => T(g).invoice, html: (g) => usdF(T(g).invoice), total: (rows) => usdF(dtSum(rows, (g) => T(g).invoice)) },
+      { k: 'paid', label: 'Paid (USD)', core: true, num: true, v: (g) => T(g).paidUsd, html: (g) => usdF(T(g).paidUsd), total: (rows) => usdF(dtSum(rows, (g) => T(g).paidUsd)) },
+      { k: 'bal', label: 'Balance (USD)', core: true, num: true, cls: 'b', v: (g) => Math.max(0, T(g).balance), html: (g) => T(g).balance > 0.005 ? usdF(T(g).balance) : dtNil, total: (rows) => usdF(dtSum(rows, (g) => Math.max(0, T(g).balance))) },
+      { k: 'balX', label: 'Balance (' + baseSym() + ')', money: true, v: (g) => Math.round(T(g).balanceHome) || '' },
+      { k: 'st', label: 'Status', core: true, v: (g) => T(g).status, html: (g) => cgBadge(T(g)) },
+      { k: 'first', label: 'First payment', v: (g) => T(g).first, html: (g) => dtDate(T(g).first) },
+      { k: 'final', label: 'Final payment', v: (g) => T(g).final, html: (g) => dtDate(T(g).final) },
+      { k: 'hand', label: 'Handed over', v: (g) => g.handedAt || '', html: (g) => g.handedAt ? dtDate(g.handedAt) : dtNil },
+    ],
+  });
+}
+function cargoView() {
+  const list = cgList().sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+  const T = list.map((g) => KC.cargoTotals(g, S())); const inv = T.reduce((a, t) => a + t.invoice, 0), paid = T.reduce((a, t) => a + t.paidUsd, 0), owed = T.reduce((a, t) => a + Math.max(0, t.balance), 0);
+  const rate = KC.cargoTotals({}, S()).rate; const byC = KC.cargoByCustomer(list, S());
+  return '<div class="kpis mb2">' + kpi(tr('Invoiced'), usdF(inv), list.length + ' ' + tr(list.length === 1 ? 'parcel' : 'parcels')) + kpi(tr('Paid'), usdF(paid), T.filter((t) => t.status === 'paid').length + ' ' + tr('fully paid')) + kpi(tr('Still owed'), usdF(owed), '≈ ' + F(owed * rate) + ' · 1 USD = ' + fmt(rate) + ' ' + baseSym(), true) + '</div>' +
+    (cgCan() ? '<div class="toolbar mb"><button class="btn pri" data-a="cgNew">' + ic('plus') + tr('Customer goods') + '</button></div>' : '') +
+    cargoTable(list) +
+    (byC.length ? '<h2 class="sec-t mt2">' + tr('By customer') + '</h2><div class="card tw"><table class="t"><thead><tr><th>' + tr('Customer') + '</th><th class="r">' + tr('Parcels') + '</th><th class="r">' + tr('Invoiced') + '</th><th class="r">' + tr('Paid') + '</th><th class="r">' + tr('Still owed') + '</th><th class="r">' + tr('Paid / open') + '</th></tr></thead><tbody>' +
+      byC.map((c) => '<tr><td><b>' + esc(c.name) + '</b>' + (c.phone ? '<div class="tiny muted">' + esc(c.phone) + '</div>' : '') + '</td><td class="r">' + c.n + '</td><td class="r">' + usdF(c.invoiced) + '</td><td class="r">' + usdF(c.paid) + '</td><td class="r b">' + (c.owed > 0.005 ? usdF(c.owed) : '—') + '</td><td class="r">' + c.paidN + ' / ' + c.openN + '</td></tr>').join('') + '</tbody></table></div>' : '') +
+    '<p class="hint mt2">' + tr('Invoices are in USD. Each payment can be in USD or in francs: it is converted at the rate of its day (Settings → exchange rates), and goes into your money like any payment received.') + '</p>';
+}
+/** in a container's window: its customer goods */
+function cargoShipTab(s) {
+  const list = cgList().filter((g) => g.shipmentId === s.id);
+  return (cgCan() ? '<div class="row wrap mb"><button class="btn pri" data-a="cgNew" data-ship="' + s.id + '">' + ic('plus') + tr('Customer goods') + '</button></div>' : '') + cargoTable(list, 'cargoShip');
+}
+A.shipTab = (el) => { K.ui.shipTab = el.dataset.v; render(true); };
+A.cgNew = (el) => cgForm(null, el && el.dataset.ship);
+A.cgOpen = (el) => cgOpen(el.dataset.id);
+function cgForm(id, preShip) {
+  const g = id ? byId('cargo', id) : { shipmentId: preShip || '', invoiceUsd: '' };
+  // any container: the open ones first, then the received ones (goods recorded after it arrived), newest first
+  const ships = K.raw.shipments.filter((s) => shipAtPlace(s) || s.id === g.shipmentId).sort((a, b) => (KC.stepOf(a.status) === 3) - (KC.stepOf(b.status) === 3) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+  const names = [...new Set(K.raw.customers.map((c) => c.name).concat(cgList().map((x) => x.customerName)).filter(Boolean))].slice(0, 300);
+  const base = baseCode(); const rate = KC.cargoTotals({}, S()).rate;
+  const sh = openSheet({
+    title: id ? tr('Edit customer goods') + ' ' + (g.no || '') : tr('Customer goods'),
+    body: '<div class="col"><div class="grid2">' + field('Customer', inp('customerName', g.customerName || '', 'list="cgCustL" autocomplete="off"') + '<datalist id="cgCustL">' + names.map((n) => '<option value="' + esc(n) + '">').join('') + '</datalist>') + field('Phone', inp('phone', g.phone || '', 'inputmode="tel"')) + '</div>' +
+      field('Container', sel('shipmentId', [['', tr('Not loaded yet')]].concat(ships.map((s) => [s.id, (s.name || 'Shipment') + ' · ' + tr(KC.SHIP_STEPS[KC.stepOf(s.status)][1])])), g.shipmentId || '')) +
+      field('What it is', inp('description', g.description || '', 'placeholder="' + esc(tr('e.g. 2 barrels, 1 fridge, 5 boxes of clothes')) + '"')) +
+      '<div class="grid3">' + field('Pieces / boxes', inp('pieces', g.pieces ?? '', 'inputmode="numeric"')) + field('Weight (kg)', inp('weightKg', g.weightKg ?? '', 'inputmode="decimal"')) + field('Volume (m³)', inp('cbm', g.cbm ?? '', 'inputmode="decimal"')) + '</div>' +
+      field('Invoice total (USD)', inp('invoiceUsd', g.invoiceUsd ?? '', 'inputmode="decimal" placeholder="0"')) +
+      (id ? '' : '<div class="card pad"><h3>' + tr('Deposit paid now') + ' <span class="hint">' + tr('optional') + '</span></h3><div class="grid2 mt">' + field('Amount', inp('depAmt', '', 'inputmode="decimal"')) + field('Currency', sel('depCur', [['USD', 'USD'], ['', base]], 'USD')) + field('How', sel('depM', CG_METHODS, 'Cash')) + field('Date', inp('depDate', todayStr(), 'type="date"')) + '</div><div class="hint">1 USD = ' + fmt(rate) + ' ' + esc(baseSym()) + '</div></div>') +
+      field('Notes', '<textarea class="inp" name="notes">' + esc(g.notes || '') + '</textarea>') + '</div>',
+    foot: (id && can('containers') && !(g.payments || []).length ? '<button class="btn danger" id="cgDel">' + ic('trash') + '</button>' : '') + '<button class="btn grow" data-a="sheetClose">Cancel</button><button class="btn pri grow" id="cgSave">Save</button>',
+  });
+  $('#cgSave', sh).onclick = async () => {
+    const v = formVals(sh); const name = String(v.customerName || '').trim(); if (!name) return toast(tr('Type the customer\'s name'), true);
+    const inv = num(v.invoiceUsd); if (!(inv >= 0) || String(v.invoiceUsd).trim() === '') return toast(tr('Type the invoice total in USD'), true);
+    const cust = K.raw.customers.find((c) => (c.name || '').trim().toLowerCase() === name.toLowerCase());
+    const o = Object.assign({}, g, { id: id || uid('cg_'), customerName: name, customerId: cust ? cust.id : g.customerId || '', phone: String(v.phone || '').trim() || (cust && cust.phone) || '', shipmentId: v.shipmentId || '', description: String(v.description || '').trim(),
+      pieces: v.pieces === '' ? null : num(v.pieces), weightKg: v.weightKg === '' ? null : num(v.weightKg), cbm: v.cbm === '' ? null : num(v.cbm), invoiceUsd: Math.round(inv * 100) / 100, notes: String(v.notes || '').trim(), locationId: g.locationId || KC.hoOf(S()), payments: g.payments || [] });
+    if (!id) Object.assign(o, { no: 'CG-' + String((K.raw.cargo || []).length + 1).padStart(4, '0'), by: K.me.name || '' }); // the server gives the final number
+    if (!id && num(v.depAmt) > 0) o.payments = [{ id: uid('cp_'), date: v.depDate || todayStr(), amount: Math.round(num(v.depAmt) * 100) / 100, currency: v.depCur === 'USD' ? 'USD' : '', rate, method: v.depM, deposit: true }];
+    if (await save('cargo', o)) { closeSheet(); refreshSheets(); scheduleRender(); toast(id ? 'Saved' : tr('Customer goods recorded')); if (!id) cgOpen(o.id); }
+  };
+  if ($('#cgDel', sh)) $('#cgDel', sh).onclick = async () => { if (await confirmBox(tr('Delete these customer goods?'), 'Delete', true)) { await remove('cargo', id); while (K.sheets.length) closeSheet(); scheduleRender(); } };
+}
+function cgOpen(id) {
+  const sh = openSheet({ title: tr('Customer goods'), body: '', foot: '<span></span>' });
+  sh._refresh = () => {
+    const g = byId('cargo', id); if (!g) return closeSheet(); const t = KC.cargoTotals(g, S()); const base = baseCode();
+    $('.sh h2', sh).textContent = tr('Customer goods') + ' ' + (g.no || '');
+    setSheetBody(sh, '<div class="row between wrap mb"><div><b>' + esc(g.customerName || '') + '</b>' + (g.phone ? '<div class="tiny muted">' + esc(g.phone) + '</div>' : '') + '</div>' + cgBadge(t) + '</div>' +
+      '<div class="kpis mb">' + kpi(tr('Invoice'), usdF(t.invoice)) + kpi(tr('Paid'), usdF(t.paidUsd), t.first ? tr('first') + ' ' + fmtDate(t.first) : '') + kpi(tr('Balance'), t.balance > 0.005 ? usdF(t.balance) : usdF(0), t.balance > 0.005 ? '≈ ' + F(t.balanceHome) : t.final ? tr('fully paid') + ' ' + fmtDate(t.final) : '', true) + '</div>' +
+      '<div class="bill-rows small mb">' + [[tr('Container'), cgShipLab(g.shipmentId)], [tr('Goods'), [g.description, num(g.pieces) ? num(g.pieces) + ' pcs' : '', num(g.weightKg) ? num(g.weightKg) + ' kg' : '', num(g.cbm) ? num(g.cbm) + ' m³' : ''].filter(Boolean).join(' · ') || '—'], [tr('Recorded by'), g.by || '—'], g.handedAt ? [tr('Handed over'), fmtDate(g.handedAt)] : null].filter(Boolean).map(([k, v]) => '<div class="row between cl"><span class="muted">' + esc(k) + '</span><b>' + esc(v) + '</b></div>').join('') + '</div>' +
+      (g.notes ? '<div class="loss-note">' + esc(g.notes) + '</div>' : '') +
+      '<h3 class="mb">' + tr('Payments') + '</h3>' + (t.pays.length ? '<div class="card list mb">' + t.pays.map((p) => '<div class="li" style="cursor:default"><div class="grow"><div class="b">' + (p.currency === 'USD' ? usdF(p.amount) + ' <span class="hint">≈ ' + F(p.home) + '</span>' : F(p.amount) + ' <span class="hint">= ' + usdF(p.usd) + '</span>') + (p.deposit ? ' <span class="badge">' + tr('Deposit') + '</span>' : '') + '</div><div class="tiny muted">' + esc([fmtDate(p.date), p.method, p.ref, '1 USD = ' + fmt(num(p.rate) || t.rate), p.by].filter(Boolean).join(' · ')) + '</div></div></div>').join('') + '</div>' : '<div class="tiny muted mb">' + tr('Nothing paid yet.') + '</div>') +
+      (cgCan() && t.balance > 0.005 ? '<div class="card pad mb"><h3>' + tr('Record a payment') + '</h3><div class="grid2 mt">' + field('Amount', inp('cpAmt', '', 'inputmode="decimal" placeholder="' + esc(String(t.balance)) + ' USD"')) + field('Currency', sel('cpCur', [['USD', 'USD'], ['', base]], 'USD')) + field('How', sel('cpM', CG_METHODS, 'Cash')) + field('Date', inp('cpDate', todayStr(), 'type="date"')) + '</div>' + field('Reference', inp('cpRef', '', 'placeholder="Optional"')) + '<div class="hint" id="cpEq"></div><button class="btn pri mt" data-a="cgPay" data-id="' + g.id + '">' + ic('check', 'sm') + tr('Record payment') + '</button></div>' : ''));
+    const eq = () => { const a = num($('[name=cpAmt]', sh) && $('[name=cpAmt]', sh).value); const c = $('[name=cpCur]', sh); const e = $('#cpEq', sh); if (!e || !c) return; e.textContent = a > 0 ? (c.value === 'USD' ? '≈ ' + F(a * t.rate) : '= ' + usdF(a / t.rate)) + ' · ' + tr('balance after') + ': ' + usdF(Math.max(0, t.balance - (c.value === 'USD' ? a : a / t.rate))) : '1 USD = ' + fmt(t.rate) + ' ' + baseSym(); };
+    sh.oninput = eq; sh.onchange = eq; eq();
+    $('.sf', sh).innerHTML = (can('containers') ? '<button class="btn" data-a="cgEdit" data-id="' + g.id + '">' + ic('edit', 'sm') + tr('Edit') + '</button>' + (g.handedAt ? '' : '<button class="btn" data-a="cgHand" data-id="' + g.id + '">' + ic('check', 'sm') + tr('Handed over') + '</button>') : '') + '<button class="btn pri grow" data-a="sheetClose">Close</button>';
+  };
+  sh._refresh();
+}
+A.cgEdit = (el) => cgForm(el.dataset.id);
+A.cgPay = async (el) => {
+  const g = byId('cargo', el.dataset.id); const sh = el.closest('.scrim'); const v = formVals(sh); const amt = Math.round(num(v.cpAmt) * 100) / 100;
+  if (!(amt > 0)) return toast(tr('Type the amount received'), true);
+  const rate = KC.cargoTotals({}, S()).rate;
+  const p = { id: uid('cp_'), date: v.cpDate || todayStr(), amount: amt, currency: v.cpCur === 'USD' ? 'USD' : '', rate, method: v.cpM, ref: String(v.cpRef || '').trim() };
+  const o = Object.assign({}, g, { payments: (g.payments || []).concat([p]) }); const t = KC.cargoTotals(o, S());
+  if (await save('cargo', o)) { toast(t.status === 'paid' ? tr('Fully paid') : tr('Payment recorded') + ' · ' + tr('balance') + ' ' + usdF(t.balance)); refreshSheets(); render(true); }
+};
+A.cgHand = async (el) => {
+  const g = byId('cargo', el.dataset.id); const t = KC.cargoTotals(g, S());
+  if (t.balance > 0.005 && !(await confirmBox(g.customerName + ' ' + tr('still owes') + ' ' + usdF(t.balance) + '. ' + tr('Hand the goods over anyway?'), tr('Handed over')))) return;
+  if (await save('cargo', Object.assign({}, g, { handedAt: todayStr() }))) { refreshSheets(); render(true); toast(tr('Handed over')); }
+};

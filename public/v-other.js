@@ -317,7 +317,7 @@ function dayCloseText(c) {
 const eodQ = () => (K.ui.eodQuick = K.ui.eodQuick || { category: KC.EXPENSE_CATS[0], amount: '', accountId: 'cash', description: '', stage: 'general', shipmentId: '' });
 /** Steps grouped by phase (Day-to-day last), as a <select>. */
 function stageSel(id, val, attrs) {
-  const groups = KC.EXPENSE_PHASES.map((ph) => [ph, KC.EXPENSE_STAGES.filter((x) => x[2] === ph)]);
+  const groups = KC.EXPENSE_PHASES.map((ph) => [ph, KC.EXPENSE_STAGES.filter((x) => x[2] === ph && (!x[3] || x[0] === val))]); // the in-between steps of older shipments only when already chosen
   return '<select class="inp" id="' + id + '" ' + (attrs || '') + '>' + groups.map(([ph, list]) => ph === 'Day-to-day' ? list.map((x) => '<option value="' + x[0] + '"' + (x[0] === val ? ' selected' : '') + '>Day-to-day</option>').join('')
     : '<optgroup label="' + ph + '">' + list.map((x) => '<option value="' + x[0] + '"' + (x[0] === val ? ' selected' : '') + '>' + (list.length > 1 ? ph + ' · ' : '') + x[1] + '</option>').join('') + '</optgroup>').join('') + '</select>';
 }

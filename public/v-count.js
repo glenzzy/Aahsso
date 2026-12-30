@@ -150,7 +150,7 @@ function openAudit(id) {
     if (a.status !== 'draft') return drawAuditResult(sh, a);
     const loc = a.locationId || 'main'; const seeExp = !a.blind || can('stockEdit');
     const prods = K.raw.products.filter((p) => !p.archived && (!a.category || p.category === a.category) && (sysAt(p.id, loc) > 0 || (a.counts || {})[p.id] !== undefined)).sort((x, y) => x.name.localeCompare(y.name));
-    const shown = prods.filter((p) => !sh._q || (p.name + ' ' + (p.barcode || '')).toLowerCase().includes(sh._q.toLowerCase()));
+    const shown = prods.filter((p) => !sh._q || ((p.code || '') + ' ' + p.name + ' ' + (p.barcode || '')).toLowerCase().includes(sh._q.toLowerCase()));
     const done = Object.keys(a.counts || {}).length; const h = a.handover;
     setSheetBody(sh, (h ? '<div class="alert info mb">' + ic('users', 'sm') + '<div><b>' + esc(h.fromName || 'Nobody') + '</b> hands the stock to <b>' + esc(h.toName) + '</b>. Count everything together.</div></div>' : '') +
       '<div class="row between mb"><span class="small"><b>' + done + '</b> of ' + prods.length + ' counted' + (a.blind ? ' · blind count' : '') + ((a.counters || []).length > 1 ? ' · ' + esc(a.counters.join(', ')) : '') + '</span><div class="bar grow" style="max-width:200px"><i style="width:' + (prods.length ? done / prods.length * 100 : 0) + '%"></i></div></div>' +
