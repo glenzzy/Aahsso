@@ -1191,3 +1191,71 @@ test('Stock & categories report: opening, received, sold, turnover, best items, 
   const nov = KC.stockReport(raw, C, { from: '2026-11-01', to: '2026-11-30', facts: KC.saleFacts(raw, C, { from: '2026-11-01', to: '2026-11-30' }) });
   const o2 = nov.rows.find((r) => r.productId === 'oats'); assert.equal(o2.opening, 20); assert.equal(o2.sold, 5); assert.equal(o2.received, 0); assert.equal(o2.closing, 15);
 });
+
+/* ---------- branch flows (Brocan): requests, shared containers, closed days, planned prices, advances ---------- */
+const flows = () => { const raw = base(); raw.locations = [{ id: 'yde', name: 'Yaounde' }]; raw.transfers = []; raw.closings = []; raw.deposits = []; raw.customers = []; return raw; };
+
+test('a request moves nothing; what was asked, sent and received stay side by side', () => {
+  const raw = flows(); const t = { id: 't1', from: 'main', to: 'yde', status: 'requested', gaps: true, date: '2026-11-01', lines: [{ productId: 'oats', reqQty: 10, qty: 0, alloc: [] }] };
+  raw.transfers.push(t); let C = KC.computeAll(raw);
+  assert.equal(KC.trState(t), 'asked'); assert.equal(C.prodX.oats.byLoc.main, 20); assert.ok(!C.prodX.oats.byLoc.yde);
+  assert.equal(KC.stockMovements(raw, C).filter((m) => m.refId === 't1' || String(m.id).includes('t1')).length, 0);
+  Object.assign(t, { status: 'in_transit', date: '2026-11-02', lines: [{ productId: 'oats', reqQty: 10, qty: 6, alloc: [{ lotId: 'l_oats2', qty: 6 }] }] });
+  C = KC.computeAll(raw); assert.equal(KC.trState(t), 'way'); assert.equal(C.prodX.oats.byLoc.main, 14);
+  assert.deepEqual([t.lines[0].reqQty, t.lines[0].qty], [10, 6]);
+});
+
+test('suggested request: sales per day, minus what is here, coming or already asked, never more than the sender has', () => {
+  const raw = flows(); raw.shipments[0].receivedAt = '2026-10-01'; raw.lots[0].split = { yde: 2 };
+  let C = KC.computeAll(raw); assert.equal(C.prodX.oats.byLoc.yde, 2);
+  raw.sales.push({ id: 's1', date: '2026-11-01', locationId: 'yde', lines: [{ productId: 'oats', qty: 1, unitPrice: 1, alloc: [{ lotId: 'l_oats1', qty: 1 }], returns: [] }], payments: [] });
+  raw.sales.push({ id: 's2', date: '2026-11-30', locationId: 'yde', lines: [{ productId: 'oats', qty: 1, unitPrice: 1, alloc: [{ lotId: 'l_oats1', qty: 1 }], returns: [] }], payments: [] });
+  raw.sales.push({ id: 's3', date: '2026-11-30', locationId: 'main', lines: [{ productId: 'tv', qty: 1, unitPrice: 1, alloc: [{ lotId: 'l_tv', qty: 1 }], returns: [] }], payments: [] });
+  C = KC.computeAll(raw); let r = KC.requestSuggest(raw, C, 'yde', 'main', '2026-11-30', 90);
+  assert.equal(r.length, 1); assert.equal(r[0].productId, 'oats'); assert.equal(r[0].here, 0); assert.equal(r[0].suggest, 6); // 2 in 30 days → 6 for 90
+  raw.transfers.push({ id: 't1', from: 'main', to: 'yde', status: 'requested', lines: [{ productId: 'oats', reqQty: 4, qty: 0, alloc: [] }] });
+  r = KC.requestSuggest(raw, KC.computeAll(raw), 'yde', 'main', '2026-11-30', 90); assert.equal(r[0].suggest, 2);
+  r = KC.requestSuggest(raw, KC.computeAll(raw), 'yde', 'main', '2026-11-30', 3000); assert.equal(r[0].suggest, 18, 'only what the sender has');
+});
+
+test('a container shared between branches: units, stock history and cost add up', () => {
+  const raw = flows(); raw.lots[0].split = { yde: 4 }; const before = KC.computeAll(base()); const C = KC.computeAll(raw);
+  assert.equal(C.prodX.oats.byLoc.main, 16); assert.equal(C.prodX.oats.byLoc.yde, 4); assert.equal(C.prodX.oats.available, 20);
+  near(C.lotX.l_oats1.landedUnit, before.lotX.l_oats1.landedUnit);
+  const mv = KC.stockMovements(raw, C).filter((m) => m.type === 'purchase' && m.productId === 'oats'); const at = (p) => mv.filter((m) => m.loc === p).reduce((a, m) => a + m.qty, 0);
+  assert.equal(at('main'), 16); assert.equal(at('yde'), 4);
+  assert.deepEqual(KC.lotPlaces({ split: { yde: 9 } }, 5, 'main'), { yde: 5 }, 'never more than what arrived');
+});
+
+test('a closed day locks its stock, at that branch only; settling a gap later stays possible', () => {
+  const raw = flows(); raw.closings.push({ id: 'cl_main_2026-11-10', place: 'main', date: '2026-11-10', counts: [] }); const S = raw.settings;
+  const tr = (o) => Object.assign({ id: 't1', from: 'main', to: 'yde', status: 'in_transit', date: '2026-11-10', lines: [{ productId: 'oats', qty: 2, alloc: [{ lotId: 'l_oats1', qty: 2 }] }], gaps: true }, o);
+  assert.ok(KC.lockCheck('transfers', tr(), null, raw, S)); assert.equal(KC.lockCheck('transfers', tr({ date: '2026-11-11' }), null, raw, S), null);
+  assert.equal(KC.lockCheck('transfers', tr({ from: 'yde', to: 'main' }), null, raw, S), null, 'the other branch is still open');
+  assert.equal(KC.lockCheck('transfers', tr({ status: 'received', receivedDate: '2026-11-10', lines: [{ productId: 'oats', qty: 2, receivedQty: 2, alloc: [] }] }), tr(), raw, S), null, 'received at an open branch');
+  assert.ok(KC.lockCheck('transfers', tr({ status: 'cancelled' }), tr(), raw, S), 'it left on a closed day');
+  const adj = { id: 'a1', lotId: 'l_oats1', qty: -1, date: '2026-11-09' };
+  assert.ok(KC.lockCheck('adjustments', adj, null, raw, S)); assert.ok(KC.lockCheck('adjustments', null, adj, raw, S)); assert.equal(KC.lockCheck('adjustments', Object.assign({}, adj, { date: '2026-11-11' }), null, raw, S), null);
+  const l = raw.lots[0]; assert.ok(KC.lockCheck('lots', Object.assign({}, l, { qty: 12 }), l, raw, S)); assert.equal(KC.lockCheck('lots', Object.assign({}, l, { notes: 'x' }), l, raw, S), null, 'a note changes no stock');
+});
+
+test('prices that start on a date, for one branch or all', () => {
+  const p = { id: 'oats', name: 'Oats', priceMax: 100, priceMin: 80, pricePlan: [{ id: 'a', from: '2026-11-10', loc: '', max: 120, min: 90 }, { id: 'b', from: '2026-11-15', loc: 'yde', max: 150, min: 110 }] };
+  assert.equal(KC.pricedAt(p, 'main', '2026-11-09').priceMax, 100); assert.equal(KC.pricedAt(p, 'main', '2026-11-20').priceMax, 120);
+  assert.equal(KC.pricedAt(p, 'yde', '2026-11-14').priceMax, 120); assert.equal(KC.pricedAt(p, 'yde', '2026-11-15').priceMax, 150);
+  const raw = flows(); raw.products[0] = p; const px = (loc, d) => KC.computeAll(Object.assign({}, raw, { _priceLoc: loc, _priceDate: d })).prodX.oats;
+  assert.equal(px('yde', '2026-11-20').priceMax, 150); assert.equal(px('main', '2026-11-20').priceMax, 120); assert.equal(px('main', '2026-11-01').priceMin, 80);
+  assert.equal(KC.settlePricePlan(Object.assign({}, p, { priceMax: 130 }), p, '2026-11-12').pricePlan.length, 1, 'a change made now ends what had started');
+  assert.ok(KC.pricePlanCheck([{ from: '2026-11-10', max: 100, min: 120 }])); assert.equal(KC.pricePlanCheck(p.pricePlan), '');
+});
+
+test('advances: received once, used on a sale without new money, owed until then', () => {
+  const raw = flows(); raw.deposits.push({ id: 'd1', no: 'AV-0001', customerId: 'c', customerName: 'Awa', date: '2026-11-01', amount: 50000, method: 'Cash', locationId: 'main', byId: 'u', refunds: [{ id: 'r', date: '2026-11-05', amount: 5000, method: 'Cash', byId: 'u' }] });
+  raw.sales.push({ id: 's1', customerId: 'c', date: '2026-11-03', locationId: 'main', lines: [{ productId: 'oats', qty: 2, unitPrice: 15000, alloc: [], returns: [] }], payments: [{ id: 'p', method: 'Advance', amount: 30000, date: '2026-11-03', byId: 'u' }] });
+  const a = KC.advances(raw, { customerId: 'c', loc: 'main' }); assert.deepEqual([a.received, a.used, a.refunded, a.held], [50000, 30000, 5000, 15000]);
+  assert.deepEqual([KC.advances(raw, { from: '2026-11-04' }).before, KC.advances(raw, { from: '2026-11-04' }).held], [20000, 15000]);
+  assert.equal(KC.advances(raw, { loc: 'yde' }).held, 0);
+  assert.equal(KC.validatePayment({ method: 'Advance', amount: 5 }), ''); assert.ok(KC.validatePayment({ method: 'Advance', amount: 5 }, {}, 'purchase'));
+  const S = Object.assign({}, KC.DEFAULT_SETTINGS, raw.settings); const L = KC.moneyLedger(raw, S); const net = L.lines.reduce((t, e) => t + e.dir * e.amount, 0); assert.equal(net, 45000, 'cash in 50,000, given back 5,000, nothing for the sale');
+  assert.equal(KC.owedAt(raw, '2026-11-03', 'main'), 0); assert.equal(KC.collectedBy(raw, 'u', '2026-11-01').total, 50000); assert.equal(KC.collectedBy(raw, 'u', '2026-11-03').total, 0);
+});

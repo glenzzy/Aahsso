@@ -6,7 +6,9 @@ function periodStats(pred) {
   const live = src.filter((s) => !s.opening && pred(saleDate(s)) && K.C.saleX[s.id].status !== 'cancelled'); // a debt from before the start is not a sale
   const r = { n: live.length, revenue: 0, cogs: 0, profit: 0, items: 0, collected: 0, byMethod: {}, owed: 0 };
   live.forEach((s) => { const x = K.C.saleX[s.id]; r.revenue += x.net; r.cogs += x.cogs; r.profit += x.profit; r.owed += Math.max(0, x.balance); (s.lines || []).forEach((l) => (r.items += num(l.qty))); });
-  src.forEach((s) => (s.payments || []).forEach((p) => { if (pred(p.date)) { r.collected += num(p.amount); r.byMethod[p.method] = (r.byMethod[p.method] || 0) + num(p.amount); } }));
+  const got = (m, a) => { r.collected += a; r.byMethod[m] = (r.byMethod[m] || 0) + a; };
+  if (can('salesAll')) (K.raw.deposits || []).forEach((d) => { if (d.deleted || (K.route === 'reports' && K.ui.repLoc && (d.locationId || 'main') !== K.ui.repLoc)) return; if (!d.opening && pred(d.date)) got(d.method, num(d.amount)); (d.refunds || []).forEach((x) => { if (pred(x.date)) got(x.method, -num(x.amount)); }); }); // money left in advance
+  src.forEach((s) => (s.payments || []).forEach((p) => { if (p.method !== KC.ADVANCE && pred(p.date)) { r.collected += num(p.amount); r.byMethod[p.method] = (r.byMethod[p.method] || 0) + num(p.amount); } }));
   return r;
 }
 const receivables = () => visibleSales().reduce((a, s) => { const x = K.C.saleX[s.id]; return a + (x.status !== 'cancelled' ? Math.max(0, x.balance) : 0); }, 0);
@@ -39,6 +41,8 @@ function homeTodos() {
   if (can('handover') && has('cashHandover')) { const pend = K.raw.handovers.filter((h) => h.status === 'submitted'); if (pend.length) add('info', 'wallet', pend.length + ' cash handover' + (pend.length === 1 ? '' : 's') + ' to confirm', '', 'data-a="go" data-r="cash"'); }
   if (can('payments') && !byId('handovers', hoId(t, K.me.id))) { const mine = KC.collectedBy(K.raw, K.me.id, t).total; if (mine) add('info', 'wallet', 'Close your day', 'You collected ' + F(mine) + ' today', 'data-a="go" data-r="cash"'); }
   { // transfers: the receiving branch counts what arrives; a manager settles any difference
+    const rq = can('transfers') ? (K.raw.transfers || []).filter((t) => t.status === 'requested' && (t.from || 'main') === K.loc) : [];
+    if (rq.length) add('warn', 'ship', rq.length + ' stock request' + (rq.length === 1 ? '' : 's') + ' to answer', [...new Set(rq.map((t) => locName(t.to)))].join(', '), 'data-a="go" data-r="transfers"');
     const arr = (K.raw.transfers || []).filter((t) => t.status === 'in_transit' && (t.to || 'main') === K.loc);
     if (arr.length) add('info', 'ship', arr.length + ' transfer' + (arr.length === 1 ? '' : 's') + ' arriving', 'Count it and receive it at ' + locName(K.loc), 'data-a="go" data-r="transfers"');
     const gp = (K.raw.transfers || []).filter((t) => KC.trState(t) === 'gap').length;
@@ -283,7 +287,7 @@ A.openCust = (el) => {
     setSheetBody(sh, '<div class="row mb"><div class="av" style="width:52px;height:52px;font-size:15.5px">' + esc(initials(c.name)) + '</div><div class="grow"><div class="b" style="font-size:15.5px">' + esc(c.name) + '</div><div class="small muted">' + esc([c.phone, c.email, c.city].filter(Boolean).join(' · ')) + '</div></div></div>' +
       '<div class="row wrap mb">' + (wa ? '<a class="btn" style="background:#25D366;border-color:#25D366;color:#fff" target="_blank" rel="noopener" href="https://wa.me/' + wa + '">' + ic('wa') + 'WhatsApp</a>' : '') + '' + (can('customers') ? '<button class="btn" data-a="custEdit" data-id="' + id + '">' + ic('edit') + 'Edit</button>' : '') + (can('sell') ? '<button class="btn pri" data-a="custSell" data-id="' + id + '">' + ic('sell') + 'New sale</button>' : '') + '</div>' +
       '<div class="grid3 mb">' + kpi('Bought', F(live.reduce((a, s) => a + K.C.saleX[s.id].net, 0))) + kpi('Sales', fmt(live.length)) + kpi('Owes', F(owed)) + '</div>' +
-      custCredit(c, owed) + custHeld(c) + custItems(live) +
+      custCredit(c, owed) + custAdvance(c) + custHeld(c) + custItems(live) +
       (c.notes ? '<div class="alert info mb">' + esc(c.notes) + '</div>' : '') + '<h3 class="mb">Purchase history</h3><div class="card list">' + saleCards(sales) + '</div>');
   };
   sh._refresh();
@@ -481,7 +485,8 @@ VIEWS.settings = {
       setCard('currency', 'Currency', isStore() ? 'The money your shop works in.' : 'Your money, and how purchases in other currencies are converted.', currencyBlock(s)) +
       setCard('pricing', 'Pricing', 'How selling prices are worked out from what each item cost you, and when to warn you.',
         '<div class="set-grid">' + sf('Default markup', unitIn('defaultMarkup', s.defaultMarkup, '%'), 'Selling price = ' + costWord() + ' + this %.') + sf('Lowest markup', unitIn('minMarkup', s.minMarkup, '%'), 'Staff cannot sell below this without permission.') + sf('Round prices up to', unitIn('roundTo', s.roundTo, baseSym(), 'inputmode="numeric"'), 'e.g. 50 → 12,330 becomes 12,350.') +
-        sf('Low stock alert at', unitIn('lowStock', s.lowStock, 'units', 'inputmode="numeric"'), 'Items at or below this show as Low.') + sf('Expiry warning', unitIn('expiryWarnDays', s.expiryWarnDays, 'days', 'inputmode="numeric"'), 'Warn this many days before expiry.') + '</div>') +
+        sf('Low stock alert at', unitIn('lowStock', s.lowStock, 'units', 'inputmode="numeric"'), 'Items at or below this show as Low.') + sf('Expiry warning', unitIn('expiryWarnDays', s.expiryWarnDays, 'days', 'inputmode="numeric"'), 'Warn this many days before expiry.') +
+        (K.info.edition === 'import' ? sf('Price outside the allowed range', sel('priceRule', [['flag', 'Allow it and flag it'], ['ask', 'A manager must approve'], ['block', 'Do not allow it']], s.priceRule || 'flag'), 'When a sale is under the lowest price or above the highest price of an item.') : '') + '</div>') +
       (has('sell') ? setCard('sources', 'Order sources', 'Where your sales come from. Staff tag every sale with one of these, and Sell and Reports show what each one brings in.', srcEditor()) : '') +
       setCard('credit', 'Wholesale & credit', 'Prices for resellers and how much customers may owe. Who sees costs and profit is set per person in <a href="#team">Team & access</a>.',
         '<div class="set-grid">' + sf('Wholesale markup', unitIn('wholesaleMarkup', s.wholesaleMarkup, '%'), 'For customers marked Wholesale or Reseller.') + sf('Bulk price from', unitIn('bulkQty', s.bulkQty, 'units', 'inputmode="numeric"'), '0 = off. Buying this many gets the wholesale price.') +
@@ -669,7 +674,7 @@ A.saveSettings = async () => {
   const rates = isStore() ? Object.assign({}, S().fxRates || {}) : {}; $$('[data-fxc]').forEach((i) => { const c = i.value.trim().toUpperCase(); const r = num($('[data-fxr="' + i.dataset.fxc + '"]').value); if (c && r > 0 && c !== v.baseCurrency) rates[c] = r; });
   const curInfo = KC.CURRENCIES.find((c) => c[0] === v.baseCurrency) || [v.baseCurrency, v.baseCurrency];
   const uo = uomDraftForSave(); if (uo.error) { toast(uo.error, true); const ed = $('#uomEd'); if (ed) ed.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
-  const patch = { ...(uo.units ? { units: uo.units } : {}), currency: v.baseCurrency || 'XAF', currencySymbol: v.currencySymbol || curInfo[1], fxRates: rates, fxRate: rates.USD || num(S().fxRate) || 600, businessName: v.businessName || 'My Business', tagline: v.tagline, phone: v.phone, address: v.address, receiptFooter: v.receiptFooter, socials: Object.fromEntries(KC.SOCIALS.map(([k]) => [k, String(v['so_' + k] || '').trim().slice(0, 120)]).filter((x) => x[1])), tipsOn: !!v.tipsOn,  defaultMarkup: num(v.defaultMarkup), minMarkup: num(v.minMarkup), roundTo: num(v.roundTo), lowStock: num(v.lowStock), expiryWarnDays: num(v.expiryWarnDays), wholesaleMarkup: num(v.wholesaleMarkup), bulkQty: num(v.bulkQty), creditDays: num(v.creditDays) || 14, reminderTemplate: v.reminderTemplate, reminderEvery: num(v.reminderEvery) || 7, defaultCreditLimit: v.defaultCreditLimit === '' ? null : num(v.defaultCreditLimit),
+  const patch = { ...(v.priceRule ? { priceRule: v.priceRule } : {}), ...(uo.units ? { units: uo.units } : {}), currency: v.baseCurrency || 'XAF', currencySymbol: v.currencySymbol || curInfo[1], fxRates: rates, fxRate: rates.USD || num(S().fxRate) || 600, businessName: v.businessName || 'My Business', tagline: v.tagline, phone: v.phone, address: v.address, receiptFooter: v.receiptFooter, socials: Object.fromEntries(KC.SOCIALS.map(([k]) => [k, String(v['so_' + k] || '').trim().slice(0, 120)]).filter((x) => x[1])), tipsOn: !!v.tipsOn,  defaultMarkup: num(v.defaultMarkup), minMarkup: num(v.minMarkup), roundTo: num(v.roundTo), lowStock: num(v.lowStock), expiryWarnDays: num(v.expiryWarnDays), wholesaleMarkup: num(v.wholesaleMarkup), bulkQty: num(v.bulkQty), creditDays: num(v.creditDays) || 14, reminderTemplate: v.reminderTemplate, reminderEvery: num(v.reminderEvery) || 7, defaultCreditLimit: v.defaultCreditLimit === '' ? null : num(v.defaultCreditLimit),
     ...(v.clockCardOn ? { clockRequired: !!v.clockRequired, clockGeo: readClockGeo(v) } : {}),
     ...(K.info.mode === 'saas' && v.apDiscountPct !== undefined ? { approvals: { discountPct: v.apDiscountPct === '' ? null : Math.max(0, Math.min(100, num(v.apDiscountPct))), refundAbove: v.apRefundAbove === '' ? null : Math.max(0, num(v.apRefundAbove)), cancel: !!v.apCancel } } : {}), momoAccounts: mm, momoFeeTables, vendors: K.ui.storeDraft.slice(), shopAgencies: (K.ui.agDraft || []).slice(0, 30), staffRules: readStaffRules(v), shifts: readShifts(), categories: Object.keys(cats).length ? cats : KC.CATEGORIES };
   if (patch.currency === (S().currency || 'XAF')) { const h = KC.fxHistWith(S(), patch.fxRates, todayStr()); if (Object.keys(h).length) patch.fxHist = h; } // a new rate from today: what was bought before keeps its rate
@@ -728,9 +733,9 @@ A.restore = async () => {
   const total = counts.reduce((a, n) => a + n, 0);
   if (!(await confirmBox('Restore ' + total + ' records from ' + (b.business || 'backup') + ' (' + fmtDT(b.exportedAt) + ')? Records with the same ID are overwritten; nothing is deleted.', 'Restore'))) return;
   const sh = openSheet({ title: 'Restoring…', body: '<div class="center"><div class="b" id="rsP">0 / ' + total + '</div><div class="bar mt"><i id="rsB" style="width:0"></i></div><div class="tiny muted mt">Keep this screen open.</div></div>' });
-  let n = 0;
-  for (const c of COLLECTIONS.concat(K.info.mode === 'cloud' && can('team') ? ['members'] : [])) for (const d of b.data[c] || []) {
-    if (!d || !d.id) continue; const o = Object.assign({}, d);
+  let n = 0; const first = ['settings', 'locations', 'customers', 'deposits']; // an advance must be there before the sale it paid
+  for (const c of first.concat(COLLECTIONS.filter((x) => !first.includes(x))).concat(K.info.mode === 'cloud' && can('team') ? ['members'] : [])) for (const d of b.data[c] || []) {
+    if (!d || !d.id || (c === 'deposits' && d.deleted)) continue; const o = Object.assign({}, d);
     if (c === 'products' && K.store.uploadImage) { // photos inside the backup become files again (the cover and the gallery, each once)
       const up = {}; const put = async (r) => { if (!r || !String(r).startsWith('data:')) return r; if (up[r]) return up[r]; try { const bl = await (await fetch(r)).blob(); up[r] = (await K.store.uploadImage(bl)) || r; } catch (e) { up[r] = r; } return up[r]; };
       if (o.image) o.image = await put(o.image); if (Array.isArray(o.images)) o.images = await Promise.all(o.images.map(put));
@@ -738,6 +743,7 @@ A.restore = async () => {
     try { await K.store.put(c, c === 'settings' ? 'main' : o.id, o); } catch (e) { console.warn(e); }
     n++; if (n % 5 === 0) { $('#rsP', sh).textContent = n + ' / ' + total; $('#rsB', sh).style.width = (n / total * 100) + '%'; await new Promise((r) => setTimeout(r, 40)); }
   }
+  for (const d of (b.data.deposits || []).filter((x) => !x.deleted && (x.refunds || []).length)) { try { await K.store.put('deposits', d.id, Object.assign({}, d)); } catch (e) { console.warn(e); } } // then what was given back
   closeSheet(); toast('Restored ' + n + ' records'); scheduleRender();
 };
 

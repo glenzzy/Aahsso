@@ -76,7 +76,7 @@ function finSummary() {
     finCard('Cash on hand', F(pos.value), (pos.rows.some((r) => r.used && r.currency !== baseCode()) ? 'all accounts at today\'s rate' : pos.since ? 'since ' + fmtDate(pos.since) : 'set the starting position'), pos.value >= 0 ? 'slate' : 'amber', 'wallet') +
     // sales money by channel: Cash, MTN MoMo, Orange Money (refunds taken off)
     (() => { const by = {}, n = {}; const AR = {}; accBalances().rows.forEach((r) => (AR[r.id] = r)); const ch = (x) => { const r = AR[x.accId]; return r && r.kind === 'cash' ? 'Cash' : r && r.kind === 'mobile' && r.provider ? r.provider : x.account; }; // a branch's own till is still cash
-      live.filter((x) => x.src === 'sales').forEach((x) => { const k = ch(x); by[k] = (by[k] || 0) + x.dir * x.amount; if (x.dir > 0 && x.key === 'sales') n[k] = (n[k] || 0) + 1; });
+      live.filter((x) => x.src === 'sales' || x.src === 'deposits').forEach((x) => { const k = ch(x); by[k] = (by[k] || 0) + x.dir * x.amount; if (x.dir > 0 && x.key === 'sales') n[k] = (n[k] || 0) + 1; });
       const all = FIN_CHANNELS.reduce((a, [k]) => a + (by[k] || 0), 0);
       return FIN_CHANNELS.map(([k, l, tone]) => finCard(l, F(by[k] || 0), (n[k] || 0) + ' payment' + (n[k] === 1 ? '' : 's') + (all > 0 ? ' · ' + Math.round((by[k] || 0) / all * 100) + '% of sales money' : ''), tone, 'wallet')).join(''); })() + '</div>';
   // sales by order source (WA / WI / RP), against the month / year before
@@ -120,6 +120,7 @@ const FIN_GROUP = { in: ['Income', 'g-in'], out: ['Expense', 'g-out'], inv: ['In
  * added after the sale was made, even the same day), 'advance' (items not picked up yet), 'tip', 'refund'; '' if
  * the line is not a sale payment. One rule for the Transactions table and the Cash handover. */
 function salePayKind(x) {
+  if (x.src === 'deposits') return x.dir > 0 ? 'advance' : 'refund';
   if (x.src !== 'sales') return ''; if (x.key === 'tips') return 'tip'; if (x.dir < 0) return 'refund';
   const s = byId('sales', x.id); if (!s) return 'sale'; if (s.delivered === false) return 'advance';
   const p = (s.payments || []).find((q) => q.id === x.pay);
@@ -147,7 +148,7 @@ function finTransactions() {
   if (op && r.to < op.date) h += '<div class="alert info mb">' + ic('help', 'sm') + '<div>This month is before your starting position (' + fmtDate(op.date) + '): it is not counted in the cash balance.</div></div>';
   if (f === 'debt' && rows.length) { const who = new Set(rows.map((x) => x.id && byId('sales', x.id) ? byId('sales', x.id).customerId || x.who : x.who)).size; h += '<div class="fin-debt mb">' + ic('wallet', 'sm') + '<div><b>' + F(Math.round(tIn)) + '</b> <span>collected on old debts</span> · <span>' + rows.length + '</span> <span>' + (rows.length === 1 ? 'payment' : 'payments') + '</span> · <span>' + who + '</span> <span>' + (who === 1 ? 'customer' : 'customers') + '</span> · <span>still owed today</span> <b>' + F(receivables()) + '</b></div></div>'; }
   h += '<div class="card fin-tx"><div class="fin-scroll"><table class="t fin-ltab"><thead><tr><th>Date</th><th>Group</th><th>Type</th><th>Description</th><th>Counterparty</th><th>Account</th><th class="r">Cash in</th><th class="r">Cash out</th></tr></thead><tbody>' +
-    (rows.length ? rows.map((x) => '<tr' + (x.src === 'sales' && byId('sales', x.id) ? ' class="fin-click" data-a="openSale" data-id="' + x.id + '" title="Open the sale"' : '') + '><td class="nw">' + fmtDate(x.date) + '</td><td><span class="fin-g ' + FIN_GROUP[x.section][1] + '">' + FIN_GROUP[x.section][0] + '</span></td><td class="nw">' + (x.kind ? '<span class="fin-k ' + PAY_KIND[x.kind][1] + '">' + PAY_KIND[x.kind][0] + '</span>' : '<span class="tiny muted">' + esc(KC.cfRow(x.key)[1]) + '</span>') + '</td><td><div class="fin-d">' + esc(x.label) + '</div><div class="tiny muted">' + (x.kind === 'debt' || x.kind === 'advance' ? '<span>Sold</span> ' + esc(fmtDate(saleDate(byId('sales', x.id)))) : esc(KC.cfRow(x.key)[1])) + (x.ref && x.ref !== (byId('sales', x.id) || {}).no ? ' · ' + esc(x.ref) : '') + '</div></td><td>' + esc(x.who || '—') + '</td><td class="nw"><span class="fin-acc"><i class="' + finAccCls(x.account, accGet(x.accId)) + '"></i>' + esc(x.account) + '</span></td><td class="r money f-pos">' + (x.dir > 0 ? fmt(Math.round(x.amount)) + finOwn(x) : '<span class="fz">–</span>') + '</td><td class="r money f-neg">' + (x.dir < 0 ? fmt(Math.round(x.amount)) + finOwn(x) : '<span class="fz">–</span>') + '</td></tr>').join('')
+    (rows.length ? rows.map((x) => '<tr' + (x.src === 'sales' && byId('sales', x.id) ? ' class="fin-click" data-a="openSale" data-id="' + x.id + '" title="Open the sale"' : '') + '><td class="nw">' + fmtDate(x.date) + '</td><td><span class="fin-g ' + FIN_GROUP[x.section][1] + '">' + FIN_GROUP[x.section][0] + '</span></td><td class="nw">' + (x.kind ? '<span class="fin-k ' + PAY_KIND[x.kind][1] + '">' + PAY_KIND[x.kind][0] + '</span>' : '<span class="tiny muted">' + esc(KC.cfRow(x.key)[1]) + '</span>') + '</td><td><div class="fin-d">' + esc(x.label) + '</div><div class="tiny muted">' + ((x.kind === 'debt' || x.kind === 'advance') && x.src === 'sales' ? '<span>Sold</span> ' + esc(fmtDate(saleDate(byId('sales', x.id)))) : esc(KC.cfRow(x.key)[1])) + (x.ref && x.ref !== (byId('sales', x.id) || {}).no ? ' · ' + esc(x.ref) : '') + '</div></td><td>' + esc(x.who || '—') + '</td><td class="nw"><span class="fin-acc"><i class="' + finAccCls(x.account, accGet(x.accId)) + '"></i>' + esc(x.account) + '</span></td><td class="r money f-pos">' + (x.dir > 0 ? fmt(Math.round(x.amount)) + finOwn(x) : '<span class="fz">–</span>') + '</td><td class="r money f-neg">' + (x.dir < 0 ? fmt(Math.round(x.amount)) + finOwn(x) : '<span class="fz">–</span>') + '</td></tr>').join('')
       : '<tr><td colspan="8"><div class="empty">' + (f === 'debt' ? 'No debt payments this month.' : 'No transactions for this period.') + '</div></td></tr>') +
     '</tbody>' + (rows.length ? '<tfoot><tr><td colspan="6"><b>Total</b> · ' + rows.length + ' transaction' + (rows.length === 1 ? '' : 's') + ' · net <b class="' + (tIn - tOut < 0 ? 'f-neg' : 'f-pos') + '">' + (tIn - tOut < 0 ? '−' : '') + fmt(Math.abs(Math.round(tIn - tOut))) + '</b></td><td class="r money f-pos">' + fmt(Math.round(tIn)) + '</td><td class="r money f-neg">' + fmt(Math.round(tOut)) + '</td></tr></tfoot>' : '') + '</table></div></div>' +
     '<div class="tiny muted mt">Built from your sales, supplier payments, expenses (salaries included), equipment and capital. To change a line, change the sale, bill or expense it comes from.</div>';
@@ -263,7 +264,7 @@ function dayCash(d, loc) {
   today.forEach((x) => {
     const a = A_(x.accId), g = C_(x.cur), v = x.camt;
     if (x.dir > 0) {
-      if (x.src === 'sales') { const t = kind(x); if (t === 'sales') { g.sales[x.accId] = (g.sales[x.accId] || 0) + v; g.salesT += v; } else g[t] += v; g.income += v; a.today += v; }
+      if (x.src === 'sales' || x.src === 'deposits') { const t = kind(x); if (t === 'sales') { g.sales[x.accId] = (g.sales[x.accId] || 0) + v; g.salesT += v; } else g[t] += v; g.income += v; a.today += v; }
       else a.other += v;
     } else if (x.key === 'drawing' || x.key === 'moveOut') {
       a.out += v; const k = (x.key === 'drawing' ? 'd' : 'm') + x.id;
@@ -286,7 +287,9 @@ function dayCash(d, loc) {
     const t = KC.saleTotals(s); const paid = (s.payments || []).filter((p) => String(p.date || '').slice(0, 10) === d).reduce((a, p) => a + num(p.amount), 0);
     return { s, id: s.id, no: s.no || '', who: s.customerName || 'Walk-in customer', items: (s.lines || []).filter((l) => l.productId !== 'tip').map((l) => fmt(num(l.qty)) + ' × ' + (l.name || '')).join(', '), total: Math.round(t.due), paid: Math.round(paid), credit: Math.max(0, Math.round(t.due - paid)), at: s.createdAt || '' };
   }).sort((a, b) => String(a.at).localeCompare(String(b.at)));
-  return { d, loc, place: loc ? (placeGet(loc) || {}).name || '' : '', base, accounts, curs, sold, soldT: sold.reduce((a, x) => a + x.total, 0), creditT: sold.reduce((a, x) => a + x.credit, 0),
+  // what customers owe us, and what we hold for them: how each moved that day (Brocan)
+  const roll = !!K.info && K.info.edition === 'import' ? (() => { const y = KC.addDays(d, -1); const cr = sold.reduce((a, x) => a + x.credit, 0); const o0 = KC.owedAt(K.raw, y, loc || ''), o1 = KC.owedAt(K.raw, d, loc || ''); return { owed: { before: o0, credit: cr, paid: o0 + cr - o1, end: o1 }, adv: KC.advances(K.raw, { loc: loc || '', from: d, to: d }) }; })() : null;
+  return { roll, d, loc, place: loc ? (placeGet(loc) || {}).name || '' : '', base, accounts, curs, sold, soldT: sold.reduce((a, x) => a + x.total, 0), creditT: sold.reduce((a, x) => a + x.credit, 0),
     ML, ids, onHandHome: accounts.reduce((s, a) => s + a.book, 0), since: om.date };
 }
 /** the days before (and including) the chosen one: what was sold, what went out, money on hand, closed or not */
@@ -335,6 +338,9 @@ function finDayCash() {
         (g.withdrawals.length ? '<div class="dc-wd">' + g.withdrawals.map((w) => M(esc(w.label) + ' <span class="tiny muted">· ' + esc(w.account) + '</span>', w.amount, w.cap && can('capital') && st.k === 'open' ? 'dc-link" data-a="capEntry" data-id="' + esc(w.id) : '')).join('') + '</div>' : '') + '</section>' +
       '<section class="card pad dc-card"><h3 class="mb">Overall summary</h3>' + M('Income', g.income) + M('Expenses', g.expT) + M('Balance', g.income - g.expT, 'b dc-tot') + '</section></div>';
   });
+  if (c.roll) { const o = c.roll.owed, v = c.roll.adv, M = (l, n, cls) => dcRow(l, n, cls);
+    h += '<div class="dc-grid mt"><section class="card pad dc-card"><h3 class="mb">' + tr('Customers owe us') + '</h3>' + M(tr('Brought forward (B/F)'), o.before) + M('+ ' + tr('Sold on credit'), o.credit) + M('− ' + tr('Paid or corrected'), o.paid) + M(tr('Owed at the end of the day'), o.end, 'b dc-tot') + '</section>' +
+      '<section class="card pad dc-card"><h3 class="mb">' + tr('Advances we hold') + '</h3>' + M(tr('Brought forward (B/F)'), v.before) + M('+ ' + tr('Received'), v.received) + M('− ' + tr('Used on sales'), v.used) + (v.refunded ? M('− ' + tr('Given back'), v.refunded) : '') + M(tr('Held at the end of the day'), v.held, 'b dc-tot') + '</section></div>'; }
   // what was sold
   if (c.sold.length) { const ss = c.sold.map((r) => byId('sales', r.id)).filter(Boolean); h += '<div class="mt2">' + srcCard(srcRows(KC.saleFacts(K.raw, K.C, { sales: ss }), null), '') + '</div>'; }
   h += '<h3 class="mb mt2">What was sold · ' + esc(fmtDate(d)) + '</h3>' + (c.sold.length ? dataTable({
@@ -434,6 +440,8 @@ function dayCashText(c) {
   c.accounts.forEach((a) => { const m = (v) => money(v, a.cur); t.push('', '*' + a.k + '*', 'B/F: ' + m(a.bf), 'In today: ' + m(a.today)); if (a.other) t.push('Other money in: ' + m(a.other)); t.push('Total: ' + m(a.total), 'Spent: ' + m(a.spent), 'Withdrawal: ' + m(a.out), '*Balance: ' + m(a.end) + '*'); });
   t.push('', '*Money on hand*'); c.accounts.forEach((a) => t.push(a.k + ': ' + money(a.end, a.cur)));
   c.curs.filter((g) => g.accounts.length).forEach((g) => t.push('*Total' + (multi ? ' ' + g.cur : '') + ': ' + money(g.onHand, g.cur) + '*'));
+  if (c.roll) { const o = c.roll.owed, v = c.roll.adv; t.push('', '*' + tr('Customers owe us') + '*', 'B/F: ' + F(o.before), tr('Sold on credit') + ': ' + F(o.credit), tr('Paid or corrected') + ': ' + F(o.paid), '*' + tr('Owed at the end of the day') + ': ' + F(o.end) + '*');
+    if (v.before || v.received || v.used || v.refunded) { t.push('', '*' + tr('Advances we hold') + '*', 'B/F: ' + F(v.before), tr('Received') + ': ' + F(v.received), tr('Used on sales') + ': ' + F(v.used)); if (v.refunded) t.push(tr('Given back') + ': ' + F(v.refunded)); t.push('*' + tr('Held at the end of the day') + ': ' + F(v.held) + '*'); } }
   if (st.k === 'closed') { t.push('', '*Counted at closing*'); (st.cl.counts || []).forEach((n) => t.push(n.name + ': ' + money(n.counted, n.currency) + (Math.abs(num(n.diff)) >= 0.5 ? ' (' + (n.diff < 0 ? 'short ' : 'over ') + money(Math.abs(n.diff), n.currency) + ')' : ''))); }
   return t.join('\n');
 }
@@ -458,6 +466,7 @@ A.dcPayIn = (el) => {
       (list.length > 6 ? '<input class="inp mb" id="dcQ" placeholder="Search a customer or receipt" autocomplete="off">' : '') +
       (list.length ? '<div class="card list" id="dcL">' + list.map(row).join('') + '</div>' : '<div class="card pad muted small">' + (adv ? 'No order waiting to be picked up with money still to pay.' : 'Nobody owes anything.') + '</div>') +
       (otherT > 0.5 ? '<div class="hint mt">' + '<span>' + (adv ? 'Debts from customers (use Debt payment):' : 'Orders not picked up yet (use Advance):') + '</span> <b class="money">' + F(otherT) + '</b>' + '</div>' : '') +
+      (adv && advOn() ? '<button class="btn pri block mt" data-a="custAdvNew" data-d="' + d + '">' + ic('plus', 'sm') + tr('Advance without an order') + '</button>' : '') +
       (adv && can('sell') ? '<button class="btn block mt" data-a="go" data-r="sell">' + ic('plus', 'sm') + 'New order with a deposit</button>' : ''),
     foot: '<button class="btn grow" data-a="sheetClose">Close</button>' });
   const q = $('#dcQ', sh); if (q) q.addEventListener('input', () => { const t = q.value.trim().toLowerCase(); $$('#dcL [data-q]', sh).forEach((b) => b.classList.toggle('hide', !!t && !b.dataset.q.includes(t))); });

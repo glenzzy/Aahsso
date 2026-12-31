@@ -2,7 +2,7 @@
 const { num } = KC;
 const K = {
   store: null, info: { role: 'admin' }, me: { id: 'local', name: '' }, member: { role: 'owner' }, perms: {}, route: 'home', pending: false, sheets: [],
-  raw: { cargo: [], packs: [], funders: [], loans: [], capital: [], audits: [], settings: {}, products: [], lots: [], shipments: [], customers: [], sales: [], adjustments: [], expenses: [], members: [], requests: [], locations: [], transfers: [], handovers: [], suppliers: [], bills: [], reminders: [], assets: [], staff: [], attendance: [], rota: [], leaves: [], payroll: [], tills: [], losses: [], claims: [], menu: [], areas: [], tables: [], tabs: [], rorders: [], reservations: [], accounts: [], moves: [] },
+  raw: { cargo: [], packs: [], funders: [], loans: [], capital: [], audits: [], settings: {}, products: [], lots: [], shipments: [], customers: [], sales: [], adjustments: [], expenses: [], members: [], requests: [], locations: [], transfers: [], handovers: [], suppliers: [], bills: [], reminders: [], assets: [], staff: [], attendance: [], rota: [], leaves: [], payroll: [], tills: [], losses: [], claims: [], menu: [], areas: [], tables: [], tabs: [], rorders: [], reservations: [], accounts: [], moves: [], closings: [], deposits: [] },
   outbox: [], failed: [], loc: 'main',
   loaded: {}, C: null, sync: 'loading',
   ui: { stockFilter: 'all', stockCat: '', stockQ: '', salesRange: 'today', salesStatus: 'all', salesQ: '', posQ: '', posCat: '', buyQ: '', custQ: '', repTab: 'daily', repDate: '', repMonth: '', expanded: {} },
@@ -188,7 +188,8 @@ function placeRaw() {
     sales: R.sales.filter((x) => at(x.locationId)),
     expenses: R.expenses.filter((x) => at(x.locationId)),
     adjustments: R.adjustments.filter((x) => at(x.locationId || (lotOf[x.lotId] ? lotHome(lotOf[x.lotId]) : ''))),
-    lots: R.lots.filter((l) => lotHome(l) === loc || ((LX[l.id] || {}).byLoc || {})[loc] > 0), // bought for this place, or stock now here
+    deposits: (R.deposits || []).filter((x) => at(x.locationId)),
+    lots: R.lots.filter((l) => lotHome(l) === loc || ((LX[l.id] || {}).byLoc || {})[loc] > 0 || (l.split || {})[loc] > 0), // bought for this place, or stock now here
     bills: R.bills.filter((b) => atHo(txnPlace[b.txnId] || b.locationId)),
     capital: R.capital.filter((c) => c.id !== 'opening' && c.accountId ? !!accAt[c.accountId] : atHo(c.locationId)),
     loans: R.loans.filter(() => loc === ho), funders: R.funders.filter(() => loc === ho), orders: (R.orders || []).filter(() => loc === ho),
@@ -227,7 +228,7 @@ const stockHere = (pid) => { const x = K.C.prodX[pid] || {}; return allLocs().le
 /** an item's stock value and selling value, for what is at this place only */
 const stockHereShare = (pid) => { const x = K.C.prodX[pid] || {}; return x.available > 0 ? Math.min(1, stockHere(pid) / x.available) : 0; };
 const myLocs = () => can('allLocations') ? allLocs() : allLocs().filter((l) => l.id === ((K.member && K.member.locationId) || 'main'));
-function fixLoc() { const ok = myLocs(); if (!ok.find((l) => l.id === K.loc)) K.loc = (ok[0] || { id: 'main' }).id; try { localStorage.setItem('aahsso-loc', K.loc); } catch (e) { } }
+function fixLoc() { const ok = myLocs(); if (!ok.find((l) => l.id === K.loc)) K.loc = (ok[0] || { id: 'main' }).id; try { localStorage.setItem('aahsso-loc', K.loc); } catch (e) { } if (K.C && K._cLoc !== K.loc && K.raw.products.some((p) => (p.pricePlan || []).length)) recompute(); }
 try { K.loc = localStorage.getItem('aahsso-loc') || 'main'; } catch (e) { }
 const imgSrc = (ref) => !ref ? '' : /^(data:|https:\/\/)/.test(String(ref)) ? ref : (K.store && K.store.imageUrl ? K.store.imageUrl(ref) : '');
 const CAT_COLORS = ['#0d5c63', '#b7791f', '#2f6fb3', '#7a4bb3', '#c2412d', '#1f8a4c', '#8a5a12', '#4a5868'];
@@ -245,7 +246,8 @@ const byId = (col, id) => K.raw[col].find((x) => x.id === id);
 const phoneWA = (p) => { let d = String(p || '').replace(/\D/g, ''); if (d.length === 9 && d[0] === '6') d = '237' + d; return d; };
 const saleDate = (s) => (s.date || s.createdAt || '').slice(0, 10);
 
-function recompute() { K.C = KC.computeAll(K.raw); K._dataRev = (K._dataRev || 0) + 1; }
+// prices are those of the place picked at the top, today (a price can start on a date, for one branch: product.pricePlan)
+function recompute() { K.C = KC.computeAll(Object.assign({}, K.raw, { _priceLoc: K.loc || 'main', _priceDate: todayStr() })); K._cLoc = K.loc; K._dataRev = (K._dataRev || 0) + 1; }
 
 /* ---------- icons ---------- */
 const IP = {
@@ -382,11 +384,14 @@ function subNudge(quiet) {
   if ((quiet && !first) || Date.now() - _subNudgeAt < 8000) return; _subNudgeAt = Date.now();
   toast('Your subscription has ended — renew it to keep recording. You can still view and export your data.', true);
 }
+/** what a closed day locks: its money, and for an importer (Brocan) its stock too */
+const lockCol = (col) => KC.LOCK_COLS.includes(col) || (K.info && K.info.edition === 'import' && KC.STOCK_LOCK_COLS.includes(col));
 async function save(col, obj) {
   if (planGate()) { if (K.store && K.store._refresh) K.store._refresh(col); return false; } // the app is closed until a plan is chosen: background setup waits
   const prev = col === 'settings' ? JSON.parse(JSON.stringify(K.raw.settings || {})) : (K.raw[col] || []).find((x) => x.id === obj.id);
   const prevCopy = prev ? JSON.parse(JSON.stringify(prev)) : null;
-  if (prev !== obj && KC.LOCK_COLS.includes(col)) { const lk = KC.lockCheck(col, obj, prevCopy, K.raw, S()); if (lk) { toast(lk, true); return false; } } // a closed day stays as counted
+  if (col === 'products' && prevCopy) obj = KC.settlePricePlan(obj, prevCopy, todayStr()); // a price changed now ends the planned ones already started
+  if (prev !== obj && lockCol(col)) { const lk = KC.lockCheck(col, obj, prevCopy, K.raw, S()); if (lk) { toast(lk, true); return false; } } // a closed day stays as counted
   obj.updatedAt = new Date().toISOString();
   if (!obj.createdAt) obj.createdAt = obj.updatedAt;
   if (col === 'products' && !String(obj.code || '').trim()) obj.code = KC.nextCode(K.raw.products); if (col === 'shipments' && !String(obj.code || '').trim()) obj.code = KC.nextCode(K.raw.shipments, 'C', 3); // its Product ID (the server makes sure no other item has it)
@@ -450,7 +455,7 @@ async function askApproval(d) {
 async function remove(col, id) {
   if (planGate()) return false;
   const prev = (K.raw[col] || []).find((x) => x.id === id);
-  if (prev && KC.LOCK_COLS.includes(col)) { const lk = KC.lockCheck(col, null, prev, K.raw, S()); if (lk) { toast(lk, true); return false; } }
+  if (prev && lockCol(col)) { const lk = KC.lockCheck(col, null, prev, K.raw, S()); if (lk) { toast(lk, true); return false; } }
   if (prev) logActivity(col, JSON.parse(JSON.stringify(prev)), null);
   K.raw[col] = K.raw[col].filter((x) => x.id !== id); recompute();
   if (K.outbox.length || navigator.onLine === false) { enqueue(col, id, null); flushOutbox(); return true; }
@@ -464,7 +469,7 @@ const CACHE_KEY = () => 'aahsso-cache-' + (K.info.mode || '') + '-' + ((K.info.t
 let _ct; function cacheSoon() { if (K.info && K.info.supportView) return; clearTimeout(_ct); _ct = setTimeout(() => { let raw; try { raw = JSON.parse(JSON.stringify(K.raw)); } catch (e) { return; } LocalDB.set(CACHE_KEY(), { at: new Date().toISOString(), raw }); }, 1500); }
 async function loadCache() { if (K.info && K.info.supportView) return null; try { const c = await LocalDB.get(CACHE_KEY()); if (c && c.raw) { Object.keys(K.raw).forEach((k) => { if (c.raw[k] !== undefined) K.raw[k] = c.raw[k]; }); return c.at; } } catch (e) { } return null; }
 /** changes the server did not accept after coming back online: approve, try again or discard */
-const COL_NAME = { sales: 'Sale', products: 'Stock item', menu: 'Menu item', rorders: 'Order', tabs: 'Tab', expenses: 'Expense', customers: 'Customer', suppliers: 'Supplier', bills: 'Bill', adjustments: 'Stock change', payroll: 'Payslip', attendance: 'Attendance', losses: 'Loss', settings: 'Settings' };
+const COL_NAME = { sales: 'Sale', products: 'Stock item', menu: 'Menu item', rorders: 'Order', tabs: 'Tab', expenses: 'Expense', customers: 'Customer', suppliers: 'Supplier', bills: 'Bill', adjustments: 'Stock change', payroll: 'Payslip', attendance: 'Attendance', losses: 'Loss', settings: 'Settings', transfers: 'Transfer', deposits: 'Advance' };
 const failLabel = (f) => (COL_NAME[f.col] || f.col) + (f.data ? ' ' + (f.data.no || f.data.name || f.data.title || '') : ' (deleted)');
 /* ---------- online / offline: one simple status at the top ----------
  * Online · Synced  |  Syncing 3…  |  Offline · 3 saved  |  1 need attention. Tap it for details and "Sync now".
@@ -623,7 +628,7 @@ const NAV = [
   ['finance', 'Financials', 'chart', () => can('reports') || can('capital'), () => { if (!can('capital') || !K.raw.loans.length) return 0; const c = KC.capitalSummary(K.raw, { today: todayStr() }); return Object.values(c.loans).filter((y) => y.late).length; }],
   ['capital', 'Capital & loans', 'chart', () => can('capital'), () => { if (!can('capital') || !K.raw.loans.length) return 0; const c = KC.capitalSummary(K.raw, { today: todayStr() }); return Object.values(c.loans).filter((y) => y.late).length; }],
   ['claims', 'Returns & claims', 'undo', () => can('suppliers') || can('purchases') || can('containers') || can('stockEdit'), () => (K.raw.claims || []).filter((c) => c.status !== 'closed').length],
-  ['transfers', 'Branch transfers', 'ship', () => can('transfers') || (allLocs().length > 1 && K.raw.transfers.some((t) => t.status === 'in_transit' && t.to === K.loc))],
+  ['transfers', 'Branch transfers', 'ship', () => can('transfers') || (allLocs().length > 1 && (trCanAsk() || K.raw.transfers.some((t) => t.status === 'in_transit' && t.to === K.loc))), () => K.raw.transfers.filter((t) => (t.status === 'in_transit' && t.to === K.loc) || (t.status === 'requested' && t.from === K.loc && can('transfers'))).length],
   ['audit', 'Stock count', 'check', () => can('audit') || can('stockEdit')],
   ['losses', 'Losses', 'alert', () => can('lossReport') || can('stockEdit') || can('reports'), () => can('stockEdit') ? (K.raw.losses || []).filter((l) => l.status === 'pending').length : 0],
   ['promos', 'Promotions', 'tag', () => can('stockView') || can('stockEdit')],

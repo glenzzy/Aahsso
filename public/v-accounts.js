@@ -367,7 +367,8 @@ function finNetWorth() {
     grp('Goods', goodsT, [nw.stock ? row('Stock', 'at what it cost', '', nw.stock) : '', nw.transit ? row('Goods on the way', 'bought, not arrived yet', '', nw.transit) : ''].filter(Boolean)) +
     grp('Other things you own', otherT, [nw.receivables ? row('Customers owe you', '', '', nw.receivables) : '', nw.equipment ? row('Equipment', 'value after wear', '', nw.equipment) : ''].filter(Boolean));
   const owe = grp('Suppliers', nw.payables.reduce((a, p) => a + p.value, 0), nw.payables.map((p) => row(isFx(p.currency) ? 'Bills in ' + esc(p.currency) : 'Bills', p.n + ' bill' + (p.n === 1 ? '' : 's'), isFx(p.currency) ? money(p.owed, p.currency) : '', p.value))) +
-    grp('Loans', nw.loans, nw.loans ? [row('Loans', 'still to repay', '', nw.loans)] : []);
+    grp('Loans', nw.loans, nw.loans ? [row('Loans', 'still to repay', '', nw.loans)] : []) +
+    grp('Customers', num(nw.advances), num(nw.advances) ? [row('Advances from customers', 'money left before buying', '', nw.advances)] : []);
   // the mix of what you have, as one bar (only the parts above zero)
   const mix = [['Money', moneyT, 'm'], ['Goods', goodsT, 'g'], ['Owed to you & equipment', otherT, 'o']].filter((x) => x[1] > 0.5); const mixT = mix.reduce((a, x) => a + x[1], 0);
   const bar = mix.length > 1 ? '<div class="bs-bar">' + mix.map(([, v, k]) => '<i class="bs-' + k + '" style="width:' + (v / mixT * 100).toFixed(1) + '%"></i>').join('') + '</div><div class="bs-key">' + mix.map(([l, v, k]) => '<span><i class="bs-' + k + '"></i>' + l + ' ' + Math.round(v / mixT * 100) + '%</span>').join('') + '</div>' : '';

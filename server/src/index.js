@@ -34,7 +34,7 @@ const PORT = process.env.PORT || 8080;
 const SECRET = process.env.JWT_SECRET;
 if (!SECRET || SECRET.length < 16) { console.error('Set JWT_SECRET (16+ chars) in .env'); process.exit(1); }
 
-const COLLECTIONS = ['settings', 'packs', 'products', 'lots', 'shipments', 'customers', 'sales', 'adjustments', 'expenses', 'locations', 'transfers', 'handovers', 'suppliers', 'bills', 'reminders', 'audits', 'assets', 'funders', 'loans', 'capital', 'orders', 'promos', 'staff', 'attendance', 'rota', 'leaves', 'payroll', 'tills', 'losses', 'claims', 'menu', 'areas', 'tables', 'tabs', 'rorders', 'reservations', 'accounts', 'moves', 'closings', 'cargo'];
+const COLLECTIONS = ['settings', 'packs', 'products', 'lots', 'shipments', 'customers', 'sales', 'adjustments', 'expenses', 'locations', 'transfers', 'handovers', 'suppliers', 'bills', 'reminders', 'audits', 'assets', 'funders', 'loans', 'capital', 'orders', 'promos', 'staff', 'attendance', 'rota', 'leaves', 'payroll', 'tills', 'losses', 'claims', 'menu', 'areas', 'tables', 'tabs', 'rorders', 'reservations', 'accounts', 'moves', 'closings', 'cargo', 'deposits'];
 // Which permissions allow writing each collection (any one of them). Permission model lives in compute.js.
 const WRITE_PERMS = {
   settings: ['settings'], products: ['stockEdit', 'purchases'], lots: ['purchases', 'containers'], shipments: ['containers'],
@@ -54,6 +54,7 @@ const WRITE_PERMS = {
   menu: ['menu'], areas: ['tables'], tables: ['tables', 'serve', 'bills'], tabs: ['serve', 'bills'], rorders: ['serve', 'bills', 'kds'], reservations: ['reservations'],
   // money: where it is kept (banks, tills, wallets — at home or abroad) and money moved between them
   accounts: ['settings', 'capital'], moves: ['capital', 'handover'],
+  deposits: ['payments'], // advances: money customers leave before choosing what to buy (Brocan)
   closings: ['payments', 'handover', 'capital'], // closing the day (counted, locked); only the owner reopens one
 };
 const DELETE_PERMS = { cargo: ['containers'], packs: ['stockEdit'], accounts: ['settings', 'capital'], moves: ['capital', 'handover'], rota: ['hr'], menu: ['menu'], areas: ['tables'], tables: ['tables'], reservations: ['reservations'], products: ['stockEdit'], lots: ['purchases'], shipments: ['containers'], adjustments: ['stockEdit'], expenses: ['expenses'], customers: ['customers'], bills: ['suppliers'], suppliers: ['suppliers'], assets: ['assets'], funders: ['capital'], loans: ['capital'], capital: ['capital'], orders: ['cancel'], promos: ['stockEdit'], staff: ['hr'], attendance: ['hr'], leaves: ['hr'], payroll: ['payroll'] };
@@ -451,13 +452,16 @@ const colOk = (req, res, next) => COLLECTIONS.includes(req.params.col) ? next() 
 
 /** what this user may see of a collection's documents (prices, costs, other people's sales, HR…). `ctx` is per request
  *  (computeAll done once even when several collections need it). */
+/** an advance used on a colleague's sale: enough for the till to know what the customer still holds, nothing more */
+const advUse = (d) => { const a = (d.payments || []).filter((p) => p.method === KC.ADVANCE); return a.length ? { customerId: d.customerId, payments: a.map((p) => ({ id: p.id, method: p.method, amount: p.amount, date: p.date })) } : {}; };
 async function docsFor(u, col, rows, ctx) {
   let docs = rows.map((x) => Object.assign({}, x.data, { id: x.id }));
   const P = perms(u);
   if (col === 'sales' && !P.salesAll) {
     // Other people's sales are reduced to what stock calculations need: no customers, prices or payments.
     docs = docs.map((d) => d.createdById === u.id ? d : { id: d.id, _hidden: true, status: d.status, date: d.date, createdById: d.createdById, locationId: d.locationId, // the branch: stock per branch depends on it
-      lines: (d.lines || []).map((l) => ({ productId: l.productId, qty: l.qty, unitPrice: 0, alloc: l.alloc, returns: (l.returns || []).map((x) => ({ qty: x.qty, restock: x.restock, alloc: x.alloc })) })), payments: [] });
+      lines: (d.lines || []).map((l) => ({ productId: l.productId, qty: l.qty, unitPrice: 0, alloc: l.alloc, returns: (l.returns || []).map((x) => ({ qty: x.qty, restock: x.restock, alloc: x.alloc })) })), payments: [],
+      ...advUse(d) });
   }
   if (!P.costs) {
     if (col === 'lots') docs = docs.map((d) => Object.assign({}, d, { unitCost: 0, unitTax: 0, regularPrice: null, costLog: (d.costLog || []).map((e) => ({ at: e.at, by: e.by, sold: e.sold, before: { qty: e.before && e.before.qty }, after: { qty: e.after && e.after.qty } })) }));
@@ -475,6 +479,7 @@ async function docsFor(u, col, rows, ctx) {
   if (col === 'handovers' && !P.handover) docs = docs.filter((d) => d.userId === u.id);
   if (col === 'orders' && !P.sell && !P.payments) docs = [];
   if (col === 'assets' && !P.assets) docs = [];
+  if (col === 'deposits' && !P.payments && !P.sell && !P.reports) docs = [];
   if ((col === 'funders' || col === 'loans' || col === 'capital') && !P.capital) docs = []; // owners' money and loans: only for people allowed
   if (col === 'moves' && !P.capital && !P.handover && !P.reports) docs = []; // money moved between accounts: for people who handle the money
   if (KC.HIDDEN_WHEN_OFF.includes(col) && !KC.anyOn(u.features, KC.COLLECTION_FEATURE[col])) docs = []; // not in the plan
@@ -755,7 +760,7 @@ async function cached(key, fn) {
 }
 const forgetTenant = (tid) => { roleCache.delete(tid); for (const k of pageCache.keys()) if (k.endsWith(':' + tid)) pageCache.delete(k); };
 /** the money side of a business (closing the day, locked days) */
-const MONEY_COLS = ['settings', 'accounts', 'locations', 'sales', 'bills', 'expenses', 'claims', 'cargo', 'assets', 'capital', 'moves', 'closings'];
+const MONEY_COLS = ['settings', 'accounts', 'locations', 'sales', 'bills', 'expenses', 'claims', 'cargo', 'assets', 'capital', 'moves', 'closings', 'deposits'];
 async function loadMoney(c, tid) {
   const r = await c.query('SELECT collection, id, data FROM documents WHERE tenant_id=$1 AND collection = ANY($2)', [tid, MONEY_COLS]);
   const raw = { settings: {} }; MONEY_COLS.forEach((k) => { if (k !== 'settings') raw[k] = []; });
@@ -764,8 +769,18 @@ async function loadMoney(c, tid) {
 }
 /** a change that would alter a closed day: the error, or null (cheap when the business never closed a day) */
 async function lockGate(c, tid, col, next, prev) {
-  if (!KC.LOCK_COLS.includes(col)) return null;
+  const stock = KC.STOCK_LOCK_COLS.includes(col); if (!stock && !KC.LOCK_COLS.includes(col)) return null;
   const n = (await c.query("SELECT 1 FROM documents WHERE tenant_id=$1 AND collection='closings' AND NOT (data ? 'reopened' AND data->>'reopened' = 'true') LIMIT 1", [tid])).rows.length; if (!n) return null;
+  if (stock) { // the stock of a closed day: only what this record touches is read
+    const raw = { settings: {}, locations: [], closings: [], lots: [], shipments: [] }; const d = [next, prev].filter(Boolean);
+    const add = (rows) => rows.forEach((x) => { const o = Object.assign({}, x.data, { id: x.id }); if (x.collection === 'settings') { if (x.id === 'main') raw.settings = o; } else if (!raw[x.collection].some((y) => y.id === x.id)) raw[x.collection].push(o); });
+    const get = async (cl, ids) => { ids = [...new Set(ids.filter(Boolean).map(String))]; if (ids.length) add((await c.query('SELECT collection, id, data FROM documents WHERE tenant_id=$1 AND collection=$2 AND id = ANY($3)', [tid, cl, ids])).rows); };
+    add((await c.query("SELECT collection, id, data FROM documents WHERE tenant_id=$1 AND collection IN ('settings','locations','closings')", [tid])).rows);
+    if (col === 'adjustments') await get('lots', d.map((x) => x.lotId));
+    if (col === 'shipments') add((await c.query("SELECT collection, id, data FROM documents WHERE tenant_id=$1 AND collection='lots' AND data->>'shipmentId' = ANY($2)", [tid, [...new Set(d.map((x) => String(x.id)))]])).rows);
+    await get('shipments', d.concat(raw.lots).map((x) => x.shipmentId));
+    return KC.lockCheck(col, next, prev, raw, Object.assign({}, KC.DEFAULT_SETTINGS, raw.settings));
+  }
   const raw = await loadMoney(c, tid); return KC.lockCheck(col, next, prev, raw, raw.settings);
 }
 async function loadAll(c, tid) {
@@ -783,6 +798,8 @@ app.put('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, res) 
   if (WRITE_PERMS[col] !== null && !anyU(u, WRITE_PERMS[col])) {
     // a branch may receive a transfer addressed to it without the full "move stock" permission
     if (col === 'transfers' && req.body && req.body.status === 'received') { const pr = (await q("SELECT data FROM documents WHERE tenant_id=$1 AND collection='transfers' AND id=$2", [u.tenant_id, id])).rows[0]; receiving = !!(pr && pr.data.status === 'in_transit' && pr.data.to === (u.location_id || 'main')); }
+    // a branch asks another one for stock (and takes its request back) without the "move stock" permission: nothing moves
+    if (col === 'transfers' && req.body && ['requested', 'cancelled'].includes(req.body.status) && anyU(u, ['sell', 'stockEdit'])) { const pr = (await q("SELECT data FROM documents WHERE tenant_id=$1 AND collection='transfers' AND id=$2", [u.tenant_id, id])).rows[0]; const mine = u.location_id || 'main'; receiving = pr ? pr.data.status === 'requested' && pr.data.to === mine : req.body.status === 'requested' && req.body.to === mine; }
     // the people in a stock handover sign it on their own phone, even without the stock-count permission (checked below)
     if (col === 'audits') { const pr = (await q("SELECT data FROM documents WHERE tenant_id=$1 AND collection='audits' AND id=$2", [u.tenant_id, id])).rows[0]; const h = pr && pr.data.handover; receiving = !!(h && pr.data.status === 'submitted' && (h.toId === u.id || h.fromId === u.id)); }
     // a dish cooked in a pot: waiters and the kitchen say it is finished (or cooked again) — nothing else on the menu item changes
@@ -800,7 +817,7 @@ app.put('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, res) 
   const also = []; // other collections this write changed (to refresh the other phones)
   try { result = await tx(async (c) => {
     // Serialize stock-affecting writes per tenant so two cashiers can't sell the same last item.
-    if (['sales', 'adjustments', 'lots', 'shipments', 'transfers', 'products', 'cargo'].includes(col)) await c.query('SELECT pg_advisory_xact_lock(hashtext($1))', [u.tenant_id]);
+    if (['sales', 'adjustments', 'lots', 'shipments', 'transfers', 'products', 'cargo', 'deposits'].includes(col)) await c.query('SELECT pg_advisory_xact_lock(hashtext($1))', [u.tenant_id]);
     if (CODES[col]) {
       // its Product ID / Container ID: kept from before when none is sent; a new one gets the next free code; two never share one.
       // No "-" in it: a batch is "<Product ID>-<Container ID>".
@@ -816,7 +833,7 @@ app.put('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, res) 
     const prev = (await c.query('SELECT data FROM documents WHERE tenant_id=$1 AND collection=$2 AND id=$3 FOR UPDATE', [u.tenant_id, col, id])).rows[0];
     if (col !== 'attendance' && col !== 'leaves') { const g = await clockGate(c, u); if (g) return { status: 403, error: g }; } // not clocked in: nothing but clocking in
     // a closed day stays as it was counted: nothing dated on or before it changes until the owner reopens it
-    { const lk = await lockGate(c, u.tenant_id, col, Object.assign({}, body, { id }), prev ? Object.assign({}, prev.data, { id }) : null); if (lk) return { status: 409, error: lk, code: 'locked' }; }
+    if (!KC.STOCK_LOCK_COLS.includes(col)) { const lk = await lockGate(c, u.tenant_id, col, Object.assign({}, body, { id }), prev ? Object.assign({}, prev.data, { id }) : null); if (lk) return { status: 409, error: lk, code: 'locked' }; }
 
     const P = perms(u);
     // each side does its own part: the place picked at the top (an owner may pick any; staff stay at their own)
@@ -824,7 +841,23 @@ app.put('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, res) 
     const hoNeed = ['transfers', 'moves', 'expenses'].includes(col);
     const HO = hoNeed ? KC.hoOf(await tenantSettings(c, u.tenant_id)) : 'main';
     const plName = async (lid) => { const r = (await c.query("SELECT data FROM documents WHERE tenant_id=$1 AND collection='locations' AND id=$2", [u.tenant_id, lid])).rows[0]; return (r && r.data && r.data.name) || (lid === 'main' ? 'the main shop' : lid); };
-    if (col === 'products' && !P.costs && prev) { body.priceMax = prev.data.priceMax ?? null; body.priceMin = prev.data.priceMin ?? null; body.priceHigh = prev.data.priceHigh ?? null; body.markup = prev.data.markup ?? null; body.minMarkup = prev.data.minMarkup ?? null; body.priceHistory = prev.data.priceHistory || []; }
+    if (col === 'products' && !P.costs && prev) { body.priceMax = prev.data.priceMax ?? null; body.priceMin = prev.data.priceMin ?? null; body.priceHigh = prev.data.priceHigh ?? null; body.markup = prev.data.markup ?? null; body.minMarkup = prev.data.minMarkup ?? null; body.priceHistory = prev.data.priceHistory || []; body.pricePlan = prev.data.pricePlan || []; }
+    if (col === 'products') { // prices that start on a date, for a branch or for all (Brocan)
+      if (u.edition !== 'import' || !(body.pricePlan || []).length) delete body.pricePlan;
+      else { const bad = KC.pricePlanCheck(body.pricePlan); if (bad) return { status: 400, error: bad }; const nb = KC.settlePricePlan(body, prev ? prev.data : null, KC.addDays(new Date(Date.now() + 3600e3).toISOString().slice(0, 10), 0)); body.pricePlan = nb.pricePlan; }
+    }
+    if (col === 'lots' && (body.split || (prev && prev.data.split))) { // a container shared between branches when it is received
+      const clean = {}; let sum = 0; Object.entries(body.split && typeof body.split === 'object' ? body.split : {}).slice(0, 50).forEach(([k, v]) => { const n = Math.round(Number(v) * 1000) / 1000; if (n > 0 && ID_RE.test(k)) { clean[k] = n; sum += n; } });
+      const was = JSON.stringify((prev && prev.data.split) || {}); if (sum) body.split = clean; else delete body.split;
+      if (was !== JSON.stringify(clean)) {
+        if (u.edition !== 'import') return { status: 400, error: 'Sharing a container between branches is not available here' };
+        const known = (await c.query("SELECT id FROM documents WHERE tenant_id=$1 AND collection='locations' AND id = ANY($2)", [u.tenant_id, Object.keys(clean)])).rows.map((r) => r.id);
+        if (Object.keys(clean).some((k) => k !== 'main' && !known.includes(k))) return { status: 400, error: 'Unknown branch' };
+        if (sum > Math.max(0, Number(body.qty) - (Number(body.recvMissing) || 0) - (Number(body.recvDamaged) || 0)) + 1e-9) return { status: 400, error: 'More units shared between the branches than what arrived' };
+        const shp = body.shipmentId ? (await c.query("SELECT data FROM documents WHERE tenant_id=$1 AND collection='shipments' AND id=$2", [u.tenant_id, body.shipmentId])).rows[0] : null;
+        if (prev && prev.data.shipmentId === body.shipmentId && shp && ['received', 'closed'].includes(shp.data.status)) return { status: 409, error: 'This container is already in stock. Use a transfer to move items between branches.' };
+      }
+    }
     if (col === 'lots' && !P.costs && prev) { body.unitCost = prev.data.unitCost; body.unitTax = prev.data.unitTax; body.regularPrice = prev.data.regularPrice; }
     if (col === 'lots') {
       // every change to the price paid, tax or quantity is logged (who, when, before → after) — never written by the client.
@@ -876,6 +909,38 @@ app.put('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, res) 
       if (o) Object.assign(body, { no: o.no, by: o.by, byId: o.byId }); else {
         const n = (await c.query("SELECT count(*)::int AS n FROM documents WHERE tenant_id=$1 AND collection='cargo'", [u.tenant_id])).rows[0].n + 1;
         Object.assign(body, { no: 'CG-' + String(n).padStart(4, '0'), by: u.name, byId: u.id });
+      }
+    }
+    if (col === 'deposits') {
+      // an advance never changes once recorded: money given back is added to it; one entered by mistake is removed (kept, marked)
+      if (u.edition !== 'import') return { status: 400, error: 'Advances are not available here' };
+      const o = prev ? prev.data : null; const loc = (o || body).locationId || 'main'; const now = new Date().toISOString();
+      if (!P.allLocations && loc !== (u.location_id || 'main')) return { status: 403, error: 'You can only record advances at your own location' };
+      const sales = (await c.query("SELECT id, data FROM documents WHERE tenant_id=$1 AND collection='sales' AND data->>'customerId'=$2", [u.tenant_id, String((o || body).customerId || '')])).rows.map((r) => Object.assign({}, r.data, { id: r.id }));
+      if (!o) {
+        const bad = KC.depositCheck(body); if (bad) return { status: 400, error: bad };
+        const cu = (await c.query("SELECT data FROM documents WHERE tenant_id=$1 AND collection='customers' AND id=$2", [u.tenant_id, body.customerId])).rows[0]; if (!cu) return { status: 400, error: 'Choose the customer' };
+        if (body.opening && !P.capital) return { status: 403, error: 'Only the owner records advances held before Aahsso' };
+        if (body.date > KC.addDays(now.slice(0, 10), 1)) return { status: 400, error: 'The date cannot be in the future' };
+        const pay = { method: body.method, amount: Number(body.amount), ref: String(body.ref || '').trim(), phone: String(body.phone || '').trim() }; const pe = body.opening ? '' : KC.validatePayment(pay, {}); if (pe) return { status: 400, error: pe };
+        const n = (await c.query("SELECT count(*)::int AS n FROM documents WHERE tenant_id=$1 AND collection='deposits'", [u.tenant_id])).rows[0].n + 1;
+        const nb = { no: 'AV-' + String(n).padStart(4, '0'), customerId: body.customerId, customerName: cu.data.name || '', date: body.date, amount: Math.round(Number(body.amount)), method: body.method, account: String(body.account || '').slice(0, 60), accountId: String(body.accountId || '').slice(0, 64), ref: pay.ref.slice(0, 80), phone: pay.phone.slice(0, 30), note: String(body.note || '').slice(0, 300), locationId: loc, opening: !!body.opening, refunds: [], by: u.name, byId: u.id, createdAt: body.createdAt || now, updatedAt: now };
+        Object.keys(body).forEach((k) => delete body[k]); Object.assign(body, nb);
+      } else {
+        if (o.deleted) return { status: 409, error: 'This advance was removed' };
+        const nb = Object.assign({}, o, { updatedAt: now, refunds: (o.refunds || []).slice() }); const had = new Set(nb.refunds.map((r) => r.id));
+        const fresh = (Array.isArray(body.refunds) ? body.refunds : []).filter((r) => r && r.id && !had.has(r.id));
+        if (fresh.length && !P.returns && !P.cancel) return { status: 403, error: 'You cannot give money back' };
+        const RULES = Object.assign({}, KC.DEFAULT_SETTINGS.approvals, ((await tenantSettings(c, u.tenant_id)) || {}).approvals || {});
+        for (const r of fresh) {
+          const a = Math.round(Number(r.amount)); if (!(a > 0) || !KC.SALE_PAY_METHODS.includes(r.method) || !/^\d{4}-\d{2}-\d{2}$/.test(String(r.date || ''))) return { status: 400, error: 'Type the amount given back, how and when' };
+          if (Number(RULES.refundAbove) > 0 && a > Number(RULES.refundAbove) && !P.approve) return { status: 403, error: 'A refund of ' + grp(a) + ' F must be recorded by a manager' };
+          nb.refunds.push({ id: String(r.id).slice(0, 64), date: r.date, amount: a, method: r.method, accountId: String(r.accountId || '').slice(0, 64), by: u.name, byId: u.id, at: now });
+        }
+        if (body.deleted) { if (!P.cancel) return { status: 403, error: 'Only a manager can remove an advance' }; if (nb.refunds.length) return { status: 409, error: 'Part of this advance was given back: it cannot be removed' }; Object.assign(nb, { deleted: true, deletedBy: u.name, deletedAt: now, deleteReason: String(body.deleteReason || '').slice(0, 200) }); }
+        const all = (await c.query("SELECT id, data FROM documents WHERE tenant_id=$1 AND collection='deposits' AND id<>$2 AND data->>'customerId'=$3", [u.tenant_id, id, o.customerId])).rows.map((r) => Object.assign({}, r.data, { id: r.id }));
+        if (KC.advances({ deposits: all.concat([Object.assign({}, nb, { id })]), sales }, { customerId: o.customerId, loc }).held < -0.5) return { status: 409, error: 'Part of this advance was already used on a sale' };
+        Object.keys(body).forEach((k) => delete body[k]); Object.assign(body, nb);
       }
     }
     if (col === 'claims') {
@@ -982,7 +1047,39 @@ app.put('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, res) 
       const bad = KC.assetCheck(body); if (bad) return { status: 400, error: bad };
       if (KC.assetGone(body) && body.disposal && body.disposal.date) body.disposal.bookValue = Math.round(KC.assetBookOn(body, Object.assign({}, KC.DEFAULT_SETTINGS, ((await c.query("SELECT data FROM documents WHERE tenant_id=$1 AND collection='settings' AND id='main'", [u.tenant_id])).rows[0] || {}).data || {}), body.disposal.date));
     }
-    if (col === 'transfers' && prev && prev.data.gaps && (prev.data.status === 'received' || body.status === 'received')) {
+    const goodDay = (d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) && d <= KC.addDays(new Date().toISOString().slice(0, 10), 1);
+    if (col === 'transfers' && (body.status === 'requested' || (prev && prev.data.status === 'requested'))) {
+      // a request: the branch that needs stock asks (nothing moves); the other one sends all or part of it, or refuses
+      const o = prev ? prev.data : null; const now = new Date().toISOString(); let nb;
+      if (u.edition !== 'import') return { status: 400, error: 'A new transfer starts on the way' };
+      if (o && o.status !== 'requested') return { status: 409, error: 'This request was already answered' };
+      const to = o ? o.to : String(body.to || '');
+      if (body.status === 'requested') {
+        if (here !== to) return { status: 403, error: 'Only ' + await plName(to) + ' asks for its own stock. Switch to that place at the top first.' };
+        const from = String(body.from || ''); if (!from || from === to) return { status: 400, error: 'Choose two different branches' };
+        for (const pl of [from, to]) if (pl !== 'main' && !(await c.query("SELECT 1 FROM documents WHERE tenant_id=$1 AND collection='locations' AND id=$2", [u.tenant_id, pl])).rows[0]) return { status: 400, error: 'Unknown branch' };
+        const by = new Map(); (Array.isArray(body.lines) ? body.lines : []).slice(0, 300).forEach((l) => { const n = Math.round(Number(l && l.reqQty) * 1000) / 1000; if (l && l.productId && n > 0) by.set(String(l.productId), (by.get(String(l.productId)) || 0) + n); });
+        if (!by.size) return { status: 400, error: 'Choose the items you need' };
+        const known = (await c.query("SELECT id FROM documents WHERE tenant_id=$1 AND collection='products' AND id = ANY($2)", [u.tenant_id, [...by.keys()]])).rows.length; if (known !== by.size) return { status: 400, error: 'Unknown item' };
+        nb = { no: o ? o.no : String(body.no || '').slice(0, 40), status: 'requested', from, to, reason: String(body.reason || '').slice(0, 80), requestNote: String(body.requestNote || '').slice(0, 300), lines: [...by].map(([productId, reqQty]) => ({ productId, qty: 0, reqQty, alloc: [] })), gaps: true,
+          date: o ? o.date : goodDay(body.date) ? body.date : now.slice(0, 10), reqDate: o ? o.reqDate : goodDay(body.date) ? body.date : now.slice(0, 10), reqBy: o ? o.reqBy : u.name, reqById: o ? o.reqById : u.id, reqAt: o ? o.reqAt : now, createdAt: o ? o.createdAt : body.createdAt || now };
+      } else if (body.status === 'cancelled') {
+        if (here !== to && !(here === o.from && P.transfers)) return { status: 403, error: 'Only ' + await plName(to) + ' or ' + await plName(o.from) + ' can close this request' };
+        nb = Object.assign({}, o, { status: 'cancelled', declined: here !== to, cancelReason: String(body.cancelReason || '').slice(0, 200), cancelledBy: u.name, cancelledAt: now });
+      } else if (body.status === 'in_transit') {
+        if (!P.transfers) return { status: 403, error: 'You do not have permission to change transfers' };
+        if (here !== o.from) return { status: 403, error: 'Only ' + await plName(o.from) + ' sends or cancels this transfer. Switch to that place at the top first.' };
+        if (!goodDay(body.date)) return { status: 400, error: 'Check the day it was sent' };
+        const sent = (Array.isArray(body.lines) ? body.lines : []).slice(0, 300).map((l) => ({ productId: String((l && l.productId) || ''), qty: Math.max(0, Math.round((Number(l && l.qty) || 0) * 1000) / 1000), alloc: ((l && l.alloc) || []).map((a) => ({ lotId: String(a.lotId), qty: Math.round(Number(a.qty) * 1000) / 1000 })).filter((a) => a.qty > 0) }));
+        const lines = (o.lines || []).map((l) => { const s = sent.find((x) => x.productId === l.productId && !x._u); if (s) s._u = true; return { productId: l.productId, reqQty: l.reqQty, qty: s ? s.qty : 0, alloc: s && s.qty ? s.alloc : [] }; }).concat(sent.filter((x) => !x._u && x.qty > 0).map((x) => ({ productId: x.productId, qty: x.qty, alloc: x.alloc })));
+        if (!lines.some((l) => l.qty > 0)) return { status: 400, error: 'Type the quantity sent, or refuse the request' };
+        const raw = await loadAll(c, u.tenant_id); const lotP = {}; (raw.lots || []).forEach((x) => (lotP[x.id] = x.productId));
+        for (const l of lines) if (Math.abs(l.alloc.reduce((t, a) => t + a.qty, 0) - l.qty) > 1e-6 || l.alloc.some((a) => lotP[a.lotId] !== l.productId)) return { status: 400, error: 'The stock taken from ' + 'the sender must match the quantity sent' };
+        nb = Object.assign({}, o, { status: 'in_transit', date: body.date, carrier: String(body.carrier || '').slice(0, 80), lines, gaps: true, by: u.name, byId: u.id, sentAt: now });
+        const problems = KC.validateTransfer(raw, Object.assign({}, nb, { id })); if (problems.length) return { status: 409, error: 'Not enough stock', details: problems };
+      } else return { status: 400, error: 'Send this request before receiving it' };
+      nb.updatedAt = now; Object.keys(body).forEach((k) => delete body[k]); Object.assign(body, nb);
+    } else if (col === 'transfers' && prev && prev.data.gaps && (prev.data.status === 'received' || body.status === 'received')) {
       // transfers with open gaps: the receiver types what was counted (no cap, nothing booked as a loss); later only a
       // manager corrects the quantity sent or received, or closes a gap with a cause. The first figures never change.
       const pd = prev.data; const B = body; const n3 = (v) => Math.round(Number(v) * 1000) / 1000; const now = new Date().toISOString();
@@ -990,9 +1087,10 @@ app.put('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, res) 
       let nb;
       if (pd.status === 'in_transit') {
         if (pd.to !== here) return { status: 403, error: 'Only ' + await plName(pd.to) + ' receives this transfer. Switch to that place at the top first.' };
-        const inLines = B.lines || [];
+        const inLines = (B.lines || []).slice(); (pd.lines || []).forEach((l, i) => { if (!Number(l.qty)) inLines[i] = { receivedQty: 0 }; }); // asked for but not sent: nothing to count
+        const rd = B.receivedDate; if (rd && (!goodDay(rd) || rd < KC.trSentDay(pd))) return { status: 400, error: 'The day it was received cannot be before the day it was sent, or in the future' };
         if ((pd.lines || []).some((l, i) => !isNum((inLines[i] || {}).receivedQty))) return { status: 400, error: 'Type the quantity counted for every item' };
-        nb = Object.assign({}, pd, { status: 'received', receivedAt: now, receivedById: u.id, receivedBy: u.name, receiveNote: String(B.receiveNote || '').slice(0, 300),
+        nb = Object.assign({}, pd, { status: 'received', receivedAt: now, receivedById: u.id, receivedBy: u.name, receiveNote: String(B.receiveNote || '').slice(0, 300), ...(rd ? { receivedDate: rd } : {}),
           lines: pd.lines.map((l, i) => Object.assign({}, l, { receivedQty: n3(inLines[i].receivedQty) })) });
       } else {
         if (B.status !== 'received') return { status: 409, error: 'A received transfer cannot be cancelled. Correct the quantities or settle the gap instead.' };
@@ -1036,6 +1134,7 @@ app.put('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, res) 
     } else if (col === 'transfers') {
       if (prev && prev.data.status !== 'in_transit') return { status: 409, error: 'This transfer is closed and cannot be changed' };
       if (!prev && body.status !== 'in_transit') return { status: 400, error: 'A new transfer starts on the way' };
+      if (u.edition === 'import' && body.date && !goodDay(body.date)) return { status: 400, error: 'Check the day it was sent' };
       if (prev) body.gaps = !!prev.data.gaps; else body.gaps = !!body.gaps;
       const raw = await loadAll(c, u.tenant_id);
       if (!P.allLocations && body.from !== (u.location_id || 'main')) return { status: 403, error: 'You can only move stock out of your own location' };
@@ -1106,6 +1205,7 @@ app.put('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, res) 
       newPays.forEach((p) => { if (!oldPays.has(p.id)) { p.byId = u.id; p.by = u.name; } else { const o = old.payments.find((x) => x.id === p.id); p.byId = o.byId; p.by = o.by; } });
       // load settings early so MoMo fee / txn-id rules use this tenant's tables
       const raw = await loadAll(c, u.tenant_id);
+      raw._priceLoc = body.locationId || 'main'; if (/^\d{4}-\d{2}-\d{2}/.test(String(body.date || ''))) raw._priceDate = String(body.date).slice(0, 10); // the prices of that branch, that day
       const paySettings = Object.assign({}, KC.DEFAULT_SETTINGS, raw.settings || {});
       for (const p of newPays) {
         if (oldPays.has(p.id)) {
@@ -1119,6 +1219,15 @@ app.put('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, res) 
         if (p.phone != null) { p.phone = String(p.phone).trim().slice(0, 30); if (!p.phone) delete p.phone; } // the customer's mobile money number
         const payErr = KC.validatePayment(p, paySettings);
         if (payErr) return { status: 400, error: payErr };
+      }
+      { // paid with an advance: never more than what this customer left at this branch
+        const advOf = (s) => ((s && s.payments) || []).filter((p) => p.method === KC.ADVANCE).reduce((t, p) => t + Number(p.amount), 0); const adv = advOf(body);
+        if (newPays.some((p) => p.method === KC.ADVANCE && !oldPays.has(p.id)) && (u.edition !== 'import' || !body.customerId)) return { status: 400, error: 'Choose the customer whose advance is used' };
+        if (adv > 0.5 && (!old || adv > advOf(old) + 0.5 || (old.customerId || '') !== (body.customerId || '') || (old.locationId || 'main') !== (body.locationId || 'main'))) {
+          const deposits = (await c.query("SELECT id, data FROM documents WHERE tenant_id=$1 AND collection='deposits' AND data->>'customerId'=$2", [u.tenant_id, String(body.customerId || '')])).rows.map((r) => Object.assign({}, r.data, { id: r.id }));
+          const held = KC.advances({ deposits, sales: raw.sales }, { customerId: String(body.customerId || ''), loc: body.locationId || 'main', notSale: id }).held;
+          if (adv > held + 0.5) return { status: 409, error: 'This customer has only ' + grp(Math.max(0, held)) + ' F of advance here' };
+        }
       }
       // every sale has a transaction id; once set it never changes
       body.txnId = old ? KC.saleTxnId(old) : (TXN_RE.test(String(body.txnId || '')) ? String(body.txnId) : KC.newTxnId('TX', body.date));
@@ -1142,19 +1251,23 @@ app.put('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, res) 
         }
       }
       // a price outside the item's range is kept on the line (Brocan lets it through, flagged), with the range of that day
-      if (u.edition === 'import') { const C1 = KC.computeAll(raw); const cu = (raw.customers || []).find((x) => x.id === body.customerId) || null;
+      if (u.edition === 'import') { const C1 = KC.computeAll(raw); const cu = body.customerId ? ((await c.query("SELECT data FROM documents WHERE tenant_id=$1 AND collection='customers' AND id=$2", [u.tenant_id, body.customerId])).rows[0] || {}).data || null : null; // wholesale customers have their own lowest price
+        const RULE = (raw.settings || {}).priceRule || 'flag'; const out = []; // flag: let through · ask: a manager approves · block: refused
         const packFlags = {}; // a pack is flagged as one: its price against the pack's range
         for (const l of body.lines || []) { if (!l.bundle || typeof l.bundle !== 'object' || packFlags[l.bundle.key]) continue; const b = l.bundle;
           const wasB = old && (old.lines || []).find((o) => o.bundle && o.bundle.id === b.id && Number(o.bundle.price) === Number(b.price));
           if (wasB) { packFlags[b.key] = { f: wasB.priceFlag || '', r: wasB.priceRange }; continue; }
           const pk = (await c.query("SELECT data FROM documents WHERE tenant_id=$1 AND collection='packs' AND id=$2", [u.tenant_id, String(b.id || '')])).rows[0];
           if (!pk) return { status: 400, error: 'The pack ' + String(b.name || '') + ' no longer exists' };
-          const pp = KC.packPrices(pk.data, C1, raw.products || []); const f = KC.packFlag(pp, b.price); packFlags[b.key] = { f, r: [pp.low, pp.normal, pp.high] }; }
+          const pp = KC.packPrices(pk.data, C1, raw.products || []); const f = KC.packFlag(pp, b.price); packFlags[b.key] = { f, r: [pp.low, pp.normal, pp.high] }; if (f) out.push([b.name || 'Pack', pp.low, pp.high]); }
         for (const l of body.lines || []) { if (l.bundle && typeof l.bundle === 'object') { const pf = packFlags[l.bundle.key] || {}; if (pf.f) { l.priceFlag = pf.f; l.priceRange = pf.r; } else { delete l.priceFlag; delete l.priceRange; } continue; }
           const pr = (raw.products || []).find((x) => x.id === l.productId); const was = old && (old.lines || []).find((o) => o.productId === l.productId && Number(o.unitPrice) === Number(l.unitPrice));
           if (was) { if (was.priceFlag) { l.priceFlag = was.priceFlag; l.priceRange = was.priceRange; } else { delete l.priceFlag; delete l.priceRange; } continue; }
           const f = pr ? KC.priceFlag(C1, pr, l.unitPrice, l.qty, cu) : ''; const px = C1.prodX[l.productId] || {};
-          if (f) { l.priceFlag = f; l.priceRange = [Math.round(KC.priceFloor(C1, l.productId, l.qty, cu)), Math.round(Number(px.priceMax) || 0), Math.round(Number(pr.priceHigh) || 0)]; } else { delete l.priceFlag; delete l.priceRange; } } }
+          if (f) { l.priceFlag = f; l.priceRange = [Math.round(KC.priceFloor(C1, l.productId, l.qty, cu)), Math.round(Number(px.priceMax) || 0), Math.round(Number(px.priceHigh) || 0)]; out.push([l.name || pr.name, l.priceRange[0], l.priceRange[2]]); } else { delete l.priceFlag; delete l.priceRange; } }
+        if (out.length && body.status !== 'cancelled') { const msg = 'Price not allowed: ' + out.map(([n, lo, hi]) => n + ' (' + grp(lo) + ' – ' + (hi ? grp(hi) : '…') + ')').join(', ');
+          if (RULE === 'block') return { status: 400, error: msg };
+          if (RULE === 'ask' && !P.approve) need('discount', msg); } }
       const problems = KC.validateSale(raw, Object.assign({}, body, { id }));
       if (!problems.length && body.customerId && body.status !== 'cancelled' && !P.credit) {
         const cust = (await c.query("SELECT data FROM documents WHERE tenant_id=$1 AND collection='customers' AND id=$2", [u.tenant_id, body.customerId])).rows[0];
@@ -1186,6 +1299,7 @@ app.put('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, res) 
       else if (body.reopened && !pd.reopened) { body.reopenedById = u.id; body.reopenedBy = u.name; body.reopenedAt = new Date().toISOString(); }
       if (!P.allLocations && body.place !== (u.location_id || 'main') && !anyU(u, ['capital'])) return { status: 403, error: 'You can only close the day at your own location' };
     }
+    if (u.edition === 'import' && KC.STOCK_LOCK_COLS.includes(col)) { const lk = await lockGate(c, u.tenant_id, col, Object.assign({}, body, { id }), prev ? Object.assign({}, prev.data, { id }) : null); if (lk) return { status: 409, error: lk, code: 'locked' }; } // a closed day's stock stays as it was too
     await c.query(`INSERT INTO documents(tenant_id,collection,id,data,updated_by,updated_at) VALUES ($1,$2,$3,$4,$5,now())
                    ON CONFLICT (tenant_id,collection,id) DO UPDATE SET data=EXCLUDED.data, updated_by=EXCLUDED.updated_by, updated_at=now()`, [u.tenant_id, col, id, JSON.stringify(body), u.id]);
     await c.query('INSERT INTO audit_log(tenant_id,user_id,user_name,location_id,action,collection,doc_id,before,after) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)', [u.tenant_id, u.id, u.name, body.locationId || body.to || u.location_id || 'main', prev ? 'update' : 'create', col, id, prev ? JSON.stringify(prev.data) : null, JSON.stringify(body)]);
@@ -1211,7 +1325,7 @@ app.delete('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, re
       if (cur0 && col === 'transfers' && cur0.data.status === 'received') return { status: 409, error: 'A received transfer cannot be deleted' };
       const P = perms(u); const here = P.allLocations ? (String(req.query.at || '') || u.location_id || 'main') : (u.location_id || 'main');
       if (cur0 && col === 'moves' && cur0.data.ho && here !== String(cur0.data.hoLoc || '')) return { status: 403, error: 'Only the branch that paid can delete this payment. Switch to that place at the top first.' };
-      if (cur0 && col === 'transfers' && here !== (cur0.data.from || 'main')) return { status: 403, error: 'Only the sending place can delete this transfer. Switch to that place at the top first.' };
+      if (cur0 && col === 'transfers' && here !== (cur0.data.status === 'requested' ? cur0.data.to : cur0.data.from || 'main')) return { status: 403, error: 'Only the sending place can delete this transfer. Switch to that place at the top first.' };
     }
     if (col === 'packs') {
       const sold = (await c.query("SELECT 1 FROM documents WHERE tenant_id=$1 AND collection='sales' AND data @> $2::jsonb LIMIT 1", [u.tenant_id, JSON.stringify({ lines: [{ bundle: { id } }] })])).rows[0];
@@ -1223,7 +1337,7 @@ app.delete('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, re
       if (used) return { status: 409, error: 'This record has sales and cannot be deleted' };
     }
     { const cur = (await c.query('SELECT data FROM documents WHERE tenant_id=$1 AND collection=$2 AND id=$3', [u.tenant_id, col, id])).rows[0];
-      const lk = cur && await lockGate(c, u.tenant_id, col, null, Object.assign({}, cur.data, { id })); if (lk) return { status: 409, error: lk }; }
+      const lk = cur && (u.edition === 'import' || !KC.STOCK_LOCK_COLS.includes(col)) && await lockGate(c, u.tenant_id, col, null, Object.assign({}, cur.data, { id })); if (lk) return { status: 409, error: lk }; }
     const prev = (await c.query('DELETE FROM documents WHERE tenant_id=$1 AND collection=$2 AND id=$3 RETURNING data', [u.tenant_id, col, id])).rows[0];
     if (col === 'moves') await c.query("DELETE FROM documents WHERE tenant_id=$1 AND collection='expenses' AND id=$2", [u.tenant_id, 'e_mv_' + id]);
     if (prev) await c.query("INSERT INTO audit_log(tenant_id,user_id,user_name,location_id,action,collection,doc_id,before) VALUES ($1,$2,$3,$4,'delete',$5,$6,$7)", [u.tenant_id, u.id, u.name, u.location_id || 'main', col, id, JSON.stringify(prev.data)]);

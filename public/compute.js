@@ -114,6 +114,8 @@
   /* Payment modes. Local sales in Cameroon: Cash, MTN MoMo, Orange Money only.
    * Purchases (often US stores / USD) may also use bank transfers. PAY_METHODS = every known mode. */
   const SALE_PAY_METHODS = ['Cash', 'MTN MoMo', 'Orange Money'];
+  /** a sale paid with money the customer left before (an advance held): no new money comes in */
+  const ADVANCE = 'Advance';
   const PURCHASE_PAY_METHODS = ['Cash', 'MTN MoMo', 'Orange Money', 'Bank transfer', 'Credit card', 'Zelle / US bank', 'Other'];
   const PAY_METHODS = PURCHASE_PAY_METHODS;
   const isMobileMoney = (method) => method === 'MTN MoMo' || method === 'Orange Money';
@@ -166,6 +168,7 @@
     if (!p) return 'Missing payment';
     const method = p.method || 'Cash';
     const amount = num(p.amount), fee = num(p.fee);
+    if (method === ADVANCE && kind !== 'purchase') return amount ? '' : 'Enter an amount'; // money the customer left before: checked against what is held
     const allowed = amount < 0 ? PAY_METHODS : kind === 'purchase' ? PURCHASE_PAY_METHODS : SALE_PAY_METHODS;
     if (allowed.indexOf(method) < 0) return 'Payment mode must be ' + allowed.join(', ');
     if (!isFinite(amount)) return 'Invalid amount';
@@ -314,7 +317,7 @@
   function packPrices(pack, C, products) {
     const byP = {}; (products || []).forEach((p) => (byP[p.id] = p));
     let sep = 0, lo = 0, hi = 0;
-    (pack.items || []).forEach((it) => { const px = (C.prodX || {})[it.productId] || {}; const q = num(it.qty); const n = num(px.priceMax); sep += q * n; lo += q * (num(px.priceMin) > 0 ? num(px.priceMin) : n); hi += q * (num((byP[it.productId] || {}).priceHigh) > 0 ? num(byP[it.productId].priceHigh) : n); });
+    (pack.items || []).forEach((it) => { const px = (C.prodX || {})[it.productId] || {}; const q = num(it.qty); const n = num(px.priceMax); sep += q * n; lo += q * (num(px.priceMin) > 0 ? num(px.priceMin) : n); const h = px.priceHigh !== undefined ? num(px.priceHigh) : num((byP[it.productId] || {}).priceHigh); hi += q * (h > 0 ? h : n); });
     const own = num(pack.price) > 0; const ratio = own ? (sep > 0 ? num(pack.price) / sep : 1) : 1 - Math.min(100, Math.max(0, num(pack.off))) / 100;
     const normal = own ? r5(pack.price) : r5(sep * ratio); const low = Math.min(normal, r5(lo * ratio)), high = Math.max(normal, r5(hi * ratio));
     return { separate: Math.round(sep), normal, low, high, ratio, saving: Math.round(sep - normal) };
@@ -372,8 +375,8 @@
     const r = (o) => { o.units = Math.round(o.units * 1000) / 1000; o.sell = Math.round(o.sell); o.cost = Math.round(o.cost); };
     Object.values(out.locs).forEach(r); r(out.way); r(out.gap); return out;
   }
-  /** a transfer as a whole: cancelled · way · gap (a line still open) · done */
-  const trState = (t) => (!t || t.status === 'cancelled' ? 'cancelled' : t.status === 'in_transit' ? 'way' : t.gaps && (t.lines || []).some((l) => trLine(l).open) ? 'gap' : 'done');
+  /** a transfer as a whole: cancelled · asked (requested, nothing sent yet) · way · gap (a line still open) · done */
+  const trState = (t) => (!t || t.status === 'cancelled' ? 'cancelled' : t.status === 'requested' ? 'asked' : t.status === 'in_transit' ? 'way' : t.gaps && (t.lines || []).some((l) => trLine(l).open) ? 'gap' : 'done');
   const TRANSFER_REASONS = ['Restock a branch', 'Customer order at another branch', 'Return to main warehouse', 'Rebalance slow stock', 'Other'];
   const CURRENCIES = [['XAF', 'FCFA', 'Central African CFA franc (Cameroon, Gabon, Congo, Chad, CAR, Eq. Guinea)'], ['XOF', 'CFA', 'West African CFA franc (Senegal, Côte d\'Ivoire, Mali, Burkina, Benin, Togo, Niger)'], ['NGN', '₦', 'Nigerian naira'], ['GHS', 'GH₵', 'Ghanaian cedi'], ['RWF', 'RF', 'Rwandan franc'], ['GNF', 'FG', 'Guinean franc'], ['KES', 'KSh', 'Kenyan shilling'], ['UGX', 'USh', 'Ugandan shilling'], ['TZS', 'TSh', 'Tanzanian shilling'], ['ZAR', 'R', 'South African rand'], ['CDF', 'FC', 'Congolese franc'], ['USD', '$', 'US dollar'], ['EUR', '€', 'Euro'], ['GBP', '£', 'British pound'], ['CAD', 'C$', 'Canadian dollar'], ['CNY', '¥', 'Chinese yuan'], ['AED', 'AED', 'UAE dirham'], ['GMD', 'D', 'Gambian dalasi'],
     ['TRY', '₺', 'Turkish lira'], ['INR', '₹', 'Indian rupee'], ['JPY', 'JP¥', 'Japanese yen'], ['KRW', '₩', 'South Korean won'], ['THB', '฿', 'Thai baht'], ['VND', '₫', 'Vietnamese dong'],
@@ -660,7 +663,54 @@
     return { subtotal, discount, total, factor, returned, net, deliveryFee, tip, due, paid, fees, balance, status, txnId: saleTxnId(s) };
   }
 
-  /** Everything derived from raw collections. */
+  /* ---------- prices that start on a date, for every branch or for one (Brocan) ----------
+   * product.pricePlan = [{ id, from: 'YYYY-MM-DD', loc: '' (every branch) | branch id, max, min, high, ws, note, by, at }]
+   * The latest change that has started and covers the branch gives the price; before any, the item's own price.
+   * Sales already made keep the price they were sold at. */
+  function priceEntryAt(p, loc, day) {
+    let best = null;
+    ((p && p.pricePlan) || []).forEach((e) => {
+      if (!e || !(num(e.max) > 0) || !e.from || e.from > day || (e.loc && e.loc !== loc)) return;
+      if (!best || e.from > best.from || (e.from === best.from && String(e.at || '') >= String(best.at || ''))) best = e;
+    });
+    return best;
+  }
+  /** the item with the prices in force at a branch on a day */
+  function pricedAt(p, loc, day) {
+    const e = priceEntryAt(p, loc, day); if (!e) return p;
+    return Object.assign({}, p, { priceMax: num(e.max), priceMin: num(e.min) || null, priceHigh: num(e.high) || null, priceWholesale: num(e.ws) || null });
+  }
+  const PRICE_BASE = ['priceMax', 'priceMin', 'priceHigh', 'priceWholesale', 'markup', 'minMarkup'];
+  /** the item's own price was changed (now, everywhere): changes already started are over; the ones still to come stay */
+  function settlePricePlan(next, prev, day) {
+    if (!prev || !(next.pricePlan || []).length) return next;
+    if (JSON.stringify(next.pricePlan) !== JSON.stringify(prev.pricePlan || [])) return next;
+    if (PRICE_BASE.every((k) => num(next[k]) === num(prev[k]))) return next;
+    return Object.assign({}, next, { pricePlan: next.pricePlan.filter((e) => e.from > day) });
+  }
+  function pricePlanCheck(list) {
+    if (list === undefined || list === null) return ''; if (!Array.isArray(list) || list.length > 200) return 'Too many planned prices';
+    for (const e of list) {
+      if (!e || !/^\d{4}-\d{2}-\d{2}$/.test(String(e.from || ''))) return 'Choose the day the price starts';
+      if (!(num(e.max) > 0)) return 'Type the selling price';
+      if (num(e.min) < 0 || num(e.high) < 0 || num(e.ws) < 0) return 'Prices cannot be negative';
+      if (num(e.min) > num(e.max)) return 'The lowest price cannot be above the selling price';
+      if (num(e.high) && num(e.high) < num(e.max)) return 'The highest price cannot be under the selling price';
+      if (num(e.ws) > num(e.max)) return 'The wholesale price cannot be above the selling price';
+    }
+    return '';
+  }
+
+  /** where the units of a purchase line entered stock: { branch: units }. A container can be shared between branches when
+   *  it is received (lot.split = { branch: units }); the rest goes where the container was unloaded. */
+  function lotPlaces(l, received, home) {
+    const out = {}; let left = Math.max(0, num(received));
+    Object.entries((l && l.split) || {}).forEach(([k, q]) => { if (k === home) return; const t = Math.max(0, Math.min(left, num(q))); if (t > 0) { out[k] = t; left = Math.round((left - t) * 1e6) / 1e6; } });
+    if (left > 0 || !Object.keys(out).length) out[home] = left; return out;
+  }
+
+  /** Everything derived from raw collections. raw._priceLoc / raw._priceDate: the branch and day prices are for
+   *  (without a branch: only price changes made for every branch; without a day: today). */
   function computeAll(raw) {
     const S = Object.assign({}, DEFAULT_SETTINGS, raw.settings || {});
     const fxDef = num(S.fxRate) || 600;
@@ -743,7 +793,7 @@
 
     adjustments.forEach((a) => { const x = lotX[a.lotId]; if (x) { x.adj += num(a.qty); mv(x, a.locationId || x.home, num(a.qty)); } });
     transfers.forEach((tr) => {
-      if (tr.status === 'cancelled') return; const moving = tr.status === 'in_transit'; const from = tr.from || 'main', to = tr.to || 'main';
+      if (tr.status === 'cancelled' || tr.status === 'requested') return; const moving = tr.status === 'in_transit'; const from = tr.from || 'main', to = tr.to || 'main';
       if (!tr.gaps) { (tr.lines || []).forEach((ln) => (ln.alloc || []).forEach((a) => { const x = lotX[a.lotId]; if (!x) return; mv(x, from, -num(a.qty)); if (moving) x.moving = (x.moving || 0) + num(a.qty); else mv(x, to, num(a.qty)); })); return; }
       // open gaps: what was sent leaves the sender; only what was counted enters the receiver. A shortfall still open
       // belongs to no branch (like goods on the way); once settled it is a loss. Extra units counted are found stock.
@@ -763,7 +813,7 @@
       x.reservedFor = l.reservedFor || '';
       x.available = x.stage === 'warehouse' ? phys : 0;
       x.byLoc = {};
-      if (x.stage === 'warehouse') { x.byLoc[x.home] = x.received; Object.keys(x.locDelta).forEach((k) => (x.byLoc[k] = (x.byLoc[k] || 0) + x.locDelta[k])); if (!x.reservedFor) x.available = phys - (x.moving || 0) - (x.gap || 0); }
+      if (x.stage === 'warehouse') { x.byLoc = lotPlaces(l, x.received, x.home); Object.keys(x.locDelta).forEach((k) => (x.byLoc[k] = (x.byLoc[k] || 0) + x.locDelta[k])); if (!x.reservedFor) x.available = phys - (x.moving || 0) - (x.gap || 0); }
       x.clientAvail = x.reservedFor ? phys : 0; // client orders can be sold (deposits) even while at sea
       x.lossX = (num(l.qty) - x.received) * x.landedUnit + (x.adj < 0 ? -x.adj * x.landedUnit : 0);
       const px = prodX[l.productId];
@@ -796,12 +846,13 @@
         const was = px.available; px.available = Math.max(0, was - q); if (q > was) px.oversold = (px.oversold || 0) + (q - Math.max(0, was));
       });
     });
-    products.forEach((p) => {
-      const px = prodX[p.id];
+    const priceLoc = raw._priceLoc || '', priceDay = raw._priceDate || localDay();
+    products.forEach((p0) => {
+      const p = pricedAt(p0, priceLoc, priceDay); const px = prodX[p.id];
       px.avgCost = px.costQty > 0 ? px.costSum / px.costQty : px.allQty > 0 ? px.allSum / px.allQty : 0;
       const sp = sellingPrices(p, px.avgCost, S);
       px.markup = sp.markup; px.priceMax = sp.max; px.priceMin = sp.min; px.priceWholesale = sp.ws;
-      px.priceManual = num(p.priceMax) > 0;
+      px.priceManual = num(p.priceMax) > 0; px.priceHigh = num(p.priceHigh);
       px.bulkQty = num(p.bulkQty) || num(S.bulkQty) || 0;
       px.stockValue = px.available * px.avgCost;
       px.retailValue = px.available * px.priceMax;
@@ -852,7 +903,7 @@
     (raw.lots || []).forEach((l) => {
       const x = C.lotX[l.id]; if (!x || x.stage !== 'warehouse' || !(x.received > 0)) return; const sh = l.shipmentId && ships.get(l.shipmentId);
       const t = sh && sh.receivedAt ? at(sh.receivedAt, null) : at(l.purchaseDate, l.createdAt);
-      push(Object.assign(t, { id: 'lot:' + l.id, type: 'purchase', dir: 1, productId: l.productId, qty: x.received, unitCost: x.landedUnit, loc: x.home || 'main', by: l.by || '', ref: [l.vendor, l.poNumber].filter(Boolean).join(' · '), refId: l.purchaseTxnId || '', notes: l.notes || '' }));
+      Object.entries(lotPlaces(l, x.received, x.home || 'main')).forEach(([place, q]) => push(Object.assign({}, t, { id: 'lot:' + l.id + (place === (x.home || 'main') ? '' : ':' + place), type: 'purchase', dir: 1, productId: l.productId, qty: q, unitCost: x.landedUnit, loc: place, by: l.by || '', ref: [l.vendor, l.poNumber].filter(Boolean).join(' · '), refId: l.purchaseTxnId || '', notes: l.notes || '' })));
     });
     // sales (not Bar & Resto bills: those are their served tickets) and returns back to stock
     (raw.sales || []).forEach((s) => {
@@ -885,11 +936,11 @@
     });
     // transfers between locations: out of one, into the other
     (raw.transfers || []).forEach((tr) => {
-      if (tr.status === 'cancelled') return; const by = {}; const inQ = {}; const gapNote = {};
+      if (tr.status === 'cancelled' || tr.status === 'requested') return; const by = {}; const inQ = {}; const gapNote = {};
       if (tr.gaps) (tr.lines || []).forEach((ln) => { const L = trLine(ln); by[ln.productId] = (by[ln.productId] || 0) + L.sent; if (L.got !== null) inQ[ln.productId] = (inQ[ln.productId] || 0) + L.got;
         if (L.gap) gapNote[ln.productId] = (L.gap < 0 ? 'Short ' + -L.gap : 'Extra ' + L.gap) + (L.open ? ' · to settle' : ln.settled ? ' · ' + (ln.cause || 'settled') : ''); });
       else (tr.lines || []).forEach((ln) => (ln.alloc || []).forEach((a) => { const l = lotById.get(a.lotId); if (l) by[l.productId] = (by[l.productId] || 0) + num(a.qty); }));
-      const t0 = at(tr.date, tr.createdAt); const t1 = tr.status === 'in_transit' ? null : at(tr.receivedAt || tr.date, tr.receivedAt || tr.createdAt);
+      const t0 = at(tr.date, tr.sentAt || tr.createdAt); const t1 = tr.status === 'in_transit' ? null : at(tr.receivedDate || tr.receivedAt || tr.date, tr.receivedAt || tr.createdAt);
       Object.entries(by).forEach(([pid, q0]) => { const q = q0; const qIn = tr.gaps ? inQ[pid] || 0 : q0;
         push(Object.assign({}, t0, { id: 'tro:' + tr.id + ':' + pid, type: 'transfer_out', dir: -1, productId: pid, qty: q, unitCost: (C.prodX[pid] || {}).avgCost || 0, loc: tr.from || 'main', to: tr.to || 'main', by: tr.by || tr.createdBy || '', ref: tr.no ? 'Transfer ' + tr.no : 'Transfer', refId: tr.id, notes: tr.notes || '' }));
         if (t1 && qIn > 0) push(Object.assign({}, t1, { id: 'tri:' + tr.id + ':' + pid, type: 'transfer_in', dir: 1, productId: pid, qty: qIn, unitCost: (C.prodX[pid] || {}).avgCost || 0, loc: tr.to || 'main', from: tr.from || 'main', by: tr.receivedBy || tr.by || '', ref: tr.no ? 'Transfer ' + tr.no : 'Transfer', refId: tr.id, notes: [gapNote[pid], tr.notes].filter(Boolean).join(' · ') }));
@@ -1353,13 +1404,68 @@
   }
   /** Stock check for a transfer between locations. */
   function validateTransfer(raw, tr) {
-    if (tr.status === 'cancelled') return [];
+    if (tr.status === 'cancelled' || tr.status === 'requested') return []; // a request moves nothing
     const C = computeAll(Object.assign({}, raw, { transfers: (raw.transfers || []).filter((t) => t.id !== tr.id) }));
     const need = {}; const problems = [];
     if ((tr.from || 'main') === (tr.to || 'main')) return ['From and to locations must be different'];
     (tr.lines || []).forEach((ln) => (ln.alloc || []).forEach((a) => (need[a.lotId] = (need[a.lotId] || 0) + num(a.qty))));
     Object.keys(need).forEach((id) => { const x = C.lotX[id], l = C.lotById[id]; const cap = x && l && !l.reservedFor && x.stage === 'warehouse' ? Math.max(0, x.byLoc[tr.from || 'main'] || 0) : 0; if (need[id] > cap + 1e-9) problems.push('Not enough stock at source for lot ' + id + ' (need ' + need[id] + ', have ' + cap + ')'); });
     return problems;
+  }
+  /** what a branch should ask another one for: what it sold per day (last 30 days), for `days` days, minus what it has,
+   *  what is on the way to it and what it already asked for; only items the other branch has.
+   *  → [{ productId, name, sold, perDay, here, coming, there, suggest }], the ones running out first */
+  function requestSuggest(raw, C, loc, from, today, days) {
+    days = days || 30; const since = addDays(today, -29); const sold = {}; let first = '';
+    (raw.sales || []).forEach((s) => {
+      if (s.status === 'cancelled' || s.opening || (s.locationId || 'main') !== loc) return; const d = String(s.date || s.createdAt || '').slice(0, 10); if (!first || d < first) first = d;
+      if (d < since || d > today) return;
+      (s.lines || []).forEach((l) => { const back = (l.returns || []).reduce((a, r) => a + num(r.qty), 0); sold[l.productId] = (sold[l.productId] || 0) + num(l.qty) - back; });
+    });
+    const span = first ? Math.max(7, Math.min(30, daysBetween(first, today) + 1)) : 30; const coming = {};
+    (raw.transfers || []).forEach((t) => { if (t.to !== loc) return; if (t.status === 'requested') (t.lines || []).forEach((l) => (coming[l.productId] = (coming[l.productId] || 0) + num(l.reqQty))); else if (t.status === 'in_transit') (t.lines || []).forEach((l) => (coming[l.productId] = (coming[l.productId] || 0) + num(l.qty))); });
+    return (raw.products || []).filter((p) => !p.archived && sold[p.id] > 0).map((p) => {
+      const by = ((C.prodX || {})[p.id] || {}).byLoc || {}; const here = Math.max(0, num(by[loc])), there = Math.max(0, num(by[from])); const perDay = sold[p.id] / span; const c = coming[p.id] || 0;
+      return { productId: p.id, name: p.name, sold: sold[p.id], perDay, here, coming: c, there, daysLeft: perDay > 0 ? here / perDay : 0, suggest: Math.floor(Math.min(there, Math.max(0, Math.ceil(perDay * days - 1e-9) - here - c))) };
+    }).filter((x) => x.suggest > 0).sort((a, b) => a.daysLeft - b.daysLeft || b.sold - a.sold);
+  }
+  /** the day a transfer was sent and the day it was received, for the branch's stock ('' when not yet) */
+  const trSentDay = (t) => String((t && t.date) || '').slice(0, 10);
+  const trRecvDay = (t) => String((t && (t.receivedDate || t.receivedAt)) || '').slice(0, 10);
+
+  /* ---------- advances: money customers left before choosing what to buy (Brocan) ----------
+   * deposits = { id, no, customerId, customerName, date, amount, method, account, ref, locationId, by, refunds: [{id, date, amount, method}] }.
+   * Held at the branch that received it until a sale there is paid with it (payment method 'Advance') or it is given back.
+   * It is money received, not a sale: it is owed to the customer. opening: held before Aahsso (no money moves). */
+  const advPay = (s) => (s.payments || []).filter((p) => p.method === ADVANCE);
+  /** what came in, was used and was given back: opts { customerId, loc, from, to, notSale, notDeposit } */
+  function advances(raw, opts) {
+    const o = opts || {}; const r = { before: 0, received: 0, used: 0, refunded: 0, held: 0 }; const from = o.from || '', to = o.to || '9999-12-31';
+    const add = (d, k, v) => { d = String(d || '').slice(0, 10); if (!v || d > to) return; const sg = k === 'received' ? 1 : -1; if (from && d < from) r.before += sg * v; else r[k] += v; r.held += sg * v; };
+    (raw.deposits || []).forEach((d) => {
+      if (!d || d.deleted || d.id === o.notDeposit || (o.customerId && d.customerId !== o.customerId) || (o.loc && (d.locationId || 'main') !== o.loc)) return;
+      add(d.date, 'received', num(d.amount)); (d.refunds || []).forEach((x) => add(x.date, 'refunded', num(x.amount)));
+    });
+    (raw.sales || []).forEach((s) => {
+      if (s.id === o.notSale || (o.customerId && s.customerId !== o.customerId) || (o.loc && (s.locationId || 'main') !== o.loc)) return;
+      advPay(s).forEach((p) => add(p.date || s.date, 'used', num(p.amount)));
+    });
+    Object.keys(r).forEach((k) => (r[k] = Math.round(r[k]))); return r;
+  }
+  function depositCheck(d) {
+    if (!d.customerId) return 'Choose the customer';
+    if (!(num(d.amount) > 0)) return 'Enter an amount';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(d.date || ''))) return 'Choose the date';
+    if (!SALE_PAY_METHODS.includes(d.method)) return 'Payment mode must be ' + SALE_PAY_METHODS.join(', ');
+    return '';
+  }
+  /** what customers owe at the end of a day: sales made by then minus what was paid by then */
+  function owedAt(raw, day, loc) {
+    return Math.round((raw.sales || []).reduce((a, s) => {
+      if (s.status === 'cancelled' || (loc && (s.locationId || 'main') !== loc) || String(s.date || s.createdAt || '').slice(0, 10) > day) return a;
+      const pays = (s.payments || []).filter((p) => String(p.date || '').slice(0, 10) <= day); const t = saleTotals(Object.assign({}, s, { payments: pays, lines: (s.lines || []).map((l) => Object.assign({}, l, { returns: (l.returns || []).filter((r) => String(r.date || '').slice(0, 10) <= day) })) }));
+      return a + Math.max(0, t.balance);
+    }, 0));
   }
   /* wholesale */
   const isWholesale = (c) => !!(c && ['Wholesale', 'Reseller'].includes(c.type));
@@ -1369,14 +1475,18 @@
   /** a price outside the item's range: 'low' (under the lowest allowed), 'high' (over the highest allowed, when set) or ''.
    *  Brocan lets the sale through and keeps the flag on the line. */
   function priceFlag(C, product, unitPrice, qty, customer) {
-    const pr = num(unitPrice); const lo = priceFloor(C, product && product.id, qty, customer); const hi = num(product && product.priceHigh);
+    const pr = num(unitPrice); const lo = priceFloor(C, product && product.id, qty, customer); const px = product && (C.prodX || {})[product.id]; const hi = px && px.priceHigh !== undefined ? num(px.priceHigh) : num(product && product.priceHigh);
     return lo > 0 && pr < lo - 0.5 ? 'low' : hi > 0 && pr > hi + 0.5 ? 'high' : '';
   }
   function priceFloor(C, productId, qty, customer) { const px = C.prodX[productId]; if (!px) return 0; const ws = isWholesale(customer) || (px.bulkQty > 0 && num(qty) >= px.bulkQty); const f = ws ? Math.min(px.priceMin, px.priceWholesale) : px.priceMin; return px.promo ? Math.min(f, px.promo.price) : f; }
   /* cash handover: what a person collected on a day, by method */
   function collectedBy(raw, userId, date) {
     const by = {}, feesBy = {}; let total = 0, fees = 0; const items = [];
-    (raw.sales || []).forEach((s) => (s.payments || []).forEach((p) => { if (p.byId === userId && p.date === date) { by[p.method] = (by[p.method] || 0) + num(p.amount); total += num(p.amount); const f = Math.max(0, num(p.fee)); if (f) { feesBy[p.method] = (feesBy[p.method] || 0) + f; fees += f; } items.push({ saleId: s.id, no: s.no, txnId: saleTxnId(s), customer: s.customerName, p }); } }));
+    (raw.sales || []).forEach((s) => (s.payments || []).forEach((p) => { if (p.byId === userId && p.date === date && p.method !== ADVANCE) { by[p.method] = (by[p.method] || 0) + num(p.amount); total += num(p.amount); const f = Math.max(0, num(p.fee)); if (f) { feesBy[p.method] = (feesBy[p.method] || 0) + f; fees += f; } items.push({ saleId: s.id, no: s.no, txnId: saleTxnId(s), customer: s.customerName, p }); } }));
+    (raw.deposits || []).forEach((d) => { if (d.deleted || d.opening) return;
+      const take = (m, a, p) => { by[m] = (by[m] || 0) + a; total += a; items.push({ depositId: d.id, no: d.no, txnId: d.ref || '', customer: d.customerName, p }); };
+      if (d.byId === userId && d.date === date) take(d.method, num(d.amount), { id: d.id, date: d.date, method: d.method, amount: num(d.amount), ref: d.ref || '', by: d.by, byId: d.byId });
+      (d.refunds || []).forEach((x) => { if (x.byId === userId && x.date === date) take(x.method, -num(x.amount), Object.assign({}, x, { amount: -num(x.amount) })); }); });
     // till taken over from / handed to a colleague during the day moves what this person must hand over
     const mv = tillMoves(raw, userId, date); const collected = total;
     Object.entries(mv.into).forEach(([m, v]) => { by[m] = (by[m] || 0) + v; total += v; });
@@ -1631,7 +1741,8 @@
     const money = Object.values(openingMoney(raw, S).home).reduce((a, v) => a + v, 0);
     // what customers owed and what was owed to suppliers on the starting date (kept as a sale and a bill marked opening)
     const receivables = (raw.sales || []).filter((s) => s && s.opening && s.status !== 'cancelled').reduce((a, s) => a + Math.max(0, saleTotals(s).total), 0);
-    const payables = (raw.bills || []).filter((b) => b && b.opening && b.status !== 'cancelled').reduce((a, b) => a + Math.max(0, num(b.amount)) * ((b.currency || base) === base ? 1 : num(b.fxRate) || rateOf(S, b.currency, null, b.date)), 0);
+    const payables = (raw.bills || []).filter((b) => b && b.opening && b.status !== 'cancelled').reduce((a, b) => a + Math.max(0, num(b.amount)) * ((b.currency || base) === base ? 1 : num(b.fxRate) || rateOf(S, b.currency, null, b.date)), 0)
+      + (raw.deposits || []).filter((d) => d && d.opening && !d.deleted).reduce((a, d) => a + num(d.amount), 0); // advances already held
     const has = money + Math.max(0, num(op.stock)) + Math.max(0, num(op.equipment)) + receivables;
     const loans = (raw.loans || []).filter((l) => l && l.opening && !l.deleted).reduce((s, l) => s + Math.max(0, num(l.principal)), 0);
     const capital = (raw.capital || []).filter((e) => isCapEntry(e) && e.opening && e.type === 'injection').reduce((s, e) => s + Math.max(0, num(e.amount)), 0);
@@ -1901,7 +2012,7 @@
     ['in', 'Cash in — operations'], ['out', 'Cash out — operations'], ['inv', 'Investing (equipment)'], ['fin', 'Financing (owners & loans)'], ['mv', 'Between your accounts'],
   ];
   const CF_ROWS = {
-    sales: ['in', 'Sales collected'], tips: ['in', 'Tips collected (for staff)'], claims: ['in', 'Refunds from suppliers'], cargo: ['in', 'Customer goods shipped'],
+    sales: ['in', 'Sales collected'], advances: ['in', 'Advances from customers'], tips: ['in', 'Tips collected (for staff)'], claims: ['in', 'Refunds from suppliers'], cargo: ['in', 'Customer goods shipped'],
     stock: ['out', 'Stock & goods bought'], fees: ['out', 'Mobile money charges'], refunds: ['out', 'Refunds to customers'], interest: ['out', 'Loan interest'],
     assetBuy: ['inv', 'Equipment bought'], assetSell: ['inv', 'Equipment sold'],
     injection: ['fin', 'Capital injections'], loan: ['fin', 'Loan proceeds'], drawing: ['fin', 'Withdrawals by owners'], principal: ['fin', 'Loan principal repaid'],
@@ -1932,10 +2043,17 @@
     (raw.sales || []).forEach((s) => {
       const t = saleTotals(s); const tipShare = t.due > 0 && t.tip > 0 ? t.tip / t.due : 0; const who = s.customerName || 'Walk-in customer';
       (s.payments || []).forEach((p) => {
+        if (p.method === ADVANCE) return; // paid with money already received
         const a = num(p.amount); const base1 = { method: p.method, accountId: p.accountId || '', ref: p.ref || s.no || '', who, label: 'Sale ' + (s.no || ''), src: 'sales', id: s.id, pay: p.id, locationId: s.locationId || 'main' };
         if (a > 0) { const tp = Math.round(a * tipShare); push(p.date, 'sales', 1, a - tp, base1); if (tp) push(p.date, 'tips', 1, tp, Object.assign({}, base1, { label: 'Tip · sale ' + (s.no || '') })); }
         else if (a < 0) push(p.date, 'refunds', -1, -a, Object.assign({}, base1, { label: 'Refund · sale ' + (s.no || '') }));
       });
+    });
+    // advances: money customers left before choosing, and what was given back
+    (raw.deposits || []).forEach((d) => {
+      if (!d || d.deleted) return; const x = { ref: d.ref || d.no || '', who: d.customerName || '', src: 'deposits', id: d.id, locationId: d.locationId || 'main' };
+      if (!d.opening) push(d.date, 'advances', 1, num(d.amount), Object.assign({}, x, { method: d.method, accountId: d.accountId || '', label: 'Advance ' + (d.no || '') }));
+      (d.refunds || []).forEach((r) => push(r.date, 'refunds', -1, num(r.amount), Object.assign({}, x, { method: r.method, accountId: r.accountId || '', pay: r.id, label: 'Advance given back ' + (d.no || '') })));
     });
     // supplier bills: stock, container costs, equipment bought on credit — and the MoMo charges we paid.
     // Paid from an account in another currency: what really left the account counts; in the home currency,
@@ -2020,20 +2138,45 @@
     AB = AB || accountBalances(raw, S);
     return AB.rows.filter((a) => a.used && !a.archived && accLoc(a) === place && (a.kind !== 'bank' || (a.locationId !== undefined && a.locationId !== null && a.locationId !== '')));
   }
-  const LOCK_COLS = ['sales', 'expenses', 'bills', 'capital', 'moves', 'assets', 'claims', 'cargo'];
+  const LOCK_COLS = ['sales', 'expenses', 'bills', 'capital', 'moves', 'assets', 'claims', 'cargo', 'deposits'];
+  /** Brocan: the stock of a closed day is locked with its money */
+  const STOCK_LOCK_COLS = ['transfers', 'adjustments', 'lots', 'shipments'];
+  /** what a record did to the stock of each place, day by day: [{ place, date, s }]. A gap settled later (quantity corrected,
+   *  cause given) is not a change of that day: the first figures stay on the transfer. */
+  function stockSig(col, doc, raw) {
+    if (!doc) return []; const day = (v) => String(v || '').slice(0, 10); const out = [];
+    const lot = (l, sh) => {
+      if (l.opening) return; // the starting stock is set up apart
+      const inStock = sh ? sh.status === 'received' || sh.status === 'closed' : l.shipmentId ? false : l.sourceType === 'Local (Cameroon)' || l.inWarehouse; if (!inStock) return;
+      const got = Math.max(0, num(l.qty) - num(l.recvMissing) - num(l.recvDamaged)); const date = sh ? day(sh.receivedAt || sh.arrivedAt || l.purchaseDate) : day(l.purchaseDate || l.createdAt);
+      Object.entries(lotPlaces(l, got, l.locationId || (sh && sh.locationId) || 'main')).forEach(([place, q]) => { if (q > 0) out.push({ place, date, s: ['lot', l.id, l.productId, q].join('|') }); });
+    };
+    if (col === 'transfers') {
+      if (doc.status !== 'in_transit' && doc.status !== 'received') return [];
+      (doc.lines || []).forEach((l, i) => { if (num(l.qty)) out.push({ place: doc.from || 'main', date: trSentDay(doc), s: ['out', i, l.productId, num(l.qty)].join('|') });
+        if (doc.status === 'received' && num(l.receivedQty)) out.push({ place: doc.to || 'main', date: trRecvDay(doc), s: ['in', i, l.productId, num(l.receivedQty)].join('|') }); });
+    } else if (col === 'adjustments') {
+      if (!num(doc.qty)) return []; const l = (raw.lots || []).find((x) => x.id === doc.lotId); const sh = l && l.shipmentId && (raw.shipments || []).find((x) => x.id === l.shipmentId);
+      out.push({ place: doc.locationId || (l && l.locationId) || (sh && sh.locationId) || 'main', date: day(doc.date || doc.createdAt), s: ['adj', doc.lotId, num(doc.qty)].join('|') });
+    } else if (col === 'lots') lot(doc, doc.shipmentId ? (raw.shipments || []).find((x) => x.id === doc.shipmentId) || { status: '' } : null);
+    else if (col === 'shipments') (raw.lots || []).forEach((l) => { if (l.shipmentId === doc.id) lot(l, doc); });
+    return out;
+  }
   const saleDay = (s) => String((s && (s.date || s.createdAt)) || '').slice(0, 10);
   /** a change that would alter a closed (locked) day: the error to show, or null. next = the record after the change
    *  (null when deleted), prev = before it (null when new). Money lines on or before the place's last closed day must
    *  stay exactly the same; for a sale, also what was sold that day. */
   function lockCheck(col, next, prev, raw, S) {
-    if (!LOCK_COLS.includes(col)) return null; const cls = closingsOf(raw); if (!cls.length) return null;
+    const stock = STOCK_LOCK_COLS.includes(col); if (!stock && !LOCK_COLS.includes(col)) return null; const cls = closingsOf(raw); if (!cls.length) return null;
     S = S || raw.settings || {}; const lock = {}; cls.forEach((c) => { if (!lock[c.place] || c.date > lock[c.place]) lock[c.place] = c.date; });
-    const AP = accountPicker(raw, S);
+    const AP = stock ? null : accountPicker(raw, S);
+    const locked = (x) => lock[x.place] && x.date && x.date <= lock[x.place];
     const sig = (doc) => {
-      if (!doc) return []; const mini = { accounts: raw.accounts || [], locations: raw.locations || [], settings: raw.settings || {}, bills: col === 'assets' ? raw.bills || [] : [] }; mini[col] = [doc];
+      if (!doc) return []; if (stock) return stockSig(col, doc, raw).filter(locked); const mini = { accounts: raw.accounts || [], locations: raw.locations || [], settings: raw.settings || {}, bills: col === 'assets' ? raw.bills || [] : [] }; mini[col] = [doc];
       const out = moneyLedger(mini, S).lines.map((x) => ({ place: x.locationId || accLoc(AP.byId[x.accId]) || 'main', date: x.date, s: [x.date, x.key, x.dir, x.amount, x.accId, x.camt, x.pay || ''].join('|') }));
       if (col === 'sales') out.push({ place: doc.locationId || 'main', date: saleDay(doc), s: 'sale|' + JSON.stringify([doc.status === 'cancelled', (doc.lines || []).map((l) => [l.productId, num(l.qty), num(l.unitPrice)]), num(doc.discount), doc.customerId || ''] ) });
-      return out.filter((x) => lock[x.place] && x.date && x.date <= lock[x.place]);
+      if (col === 'sales') advPay(doc).forEach((p) => out.push({ place: doc.locationId || 'main', date: String(p.date || doc.date || '').slice(0, 10), s: 'adv|' + p.id + '|' + num(p.amount) }));
+      return out.filter(locked);
     };
     const a = sig(prev), b = sig(next); const k = (x) => x.place + '#' + x.s; const n = {};
     a.forEach((x) => (n[k(x)] = (n[k(x)] || 0) + 1)); b.forEach((x) => (n[k(x)] = (n[k(x)] || 0) - 1));
@@ -2235,7 +2378,7 @@
     // loans: a loan in another currency is repaid in that currency, so it moves with the rate too
     const cap = capitalSummary(raw, { today: day }); let loans = 0, loanBook = 0;
     Object.values(cap.loans).forEach((y) => { const c = y.l.currency || base; const k = c !== base && num(y.l.fxRate) > 0 ? rt(c) / num(y.l.fxRate) : 1; loanBook += y.outstanding; loans += y.outstanding * k; });
-    const assets = moneyT + stock + transit + receivables + equipment, liabilities = payT + loans, net = assets - liabilities;
+    const assets = moneyT + stock + transit + receivables + equipment, advancesT = Math.max(0, advances(raw).held), liabilities = payT + loans + advancesT, net = assets - liabilities;
     // why it changed since the starting position
     const since = om.date || '';
     const unrealMoney = money.reduce((a, r) => a + r.fx, 0), unrealBills = payables.reduce((a, o) => a + (o.book - o.value), 0), unrealLoans = loanBook - loans;
@@ -2246,10 +2389,10 @@
     const profit = opts.profit === undefined || opts.profit === null ? null : num(opts.profit);
     const other = start === null || profit === null ? null : net - (start + profit + exchange + ownersIn);
     return { date: day, base, rates: Object.assign({}, ...Object.keys(cash).concat(Object.keys(owe)).filter((c) => c !== base).map((c) => ({ [c]: rt(c) }))),
-      money, cash, moneyT, stock, transit, receivables, equipment, payables, payT, loans, assets, liabilities, net, where,
+      money, cash, moneyT, stock, transit, receivables, equipment, payables, payT, loans, advances: advancesT, assets, liabilities, net, where,
       exchange: { total: exchange, money: unrealMoney, bills: unrealBills, loans: unrealLoans, realized, lines: ML.realized }, since, start, profit, owners: ownersIn, other };
   }
-  const ACT_TYPES = { sales: 'Sales', payments: 'Payments', lots: 'Purchases', products: 'Items & prices', shipments: 'Containers', adjustments: 'Stock & losses', losses: 'Stock & losses', claims: 'Returns & claims', cargo: 'Customer goods', transfers: 'Transfers', audits: 'Stock counts', customers: 'Customers', handovers: 'Cash handover', bills: 'Suppliers & bills', suppliers: 'Suppliers & bills', expenses: 'Expenses', settings: 'Settings & team', members: 'Settings & team', locations: 'Settings & team', reminders: 'Reminders', assets: 'Assets', funders: 'Capital & loans', loans: 'Capital & loans', capital: 'Capital & loans', staff: 'Staff', attendance: 'Attendance', leaves: 'Leave', payroll: 'Payroll', tills: 'Cash handover' };
+  const ACT_TYPES = { sales: 'Sales', payments: 'Payments', deposits: 'Payments', lots: 'Purchases', products: 'Items & prices', shipments: 'Containers', adjustments: 'Stock & losses', losses: 'Stock & losses', claims: 'Returns & claims', cargo: 'Customer goods', transfers: 'Transfers', audits: 'Stock counts', customers: 'Customers', handovers: 'Cash handover', bills: 'Suppliers & bills', suppliers: 'Suppliers & bills', expenses: 'Expenses', settings: 'Settings & team', members: 'Settings & team', locations: 'Settings & team', reminders: 'Reminders', assets: 'Assets', funders: 'Capital & loans', loans: 'Capital & loans', capital: 'Capital & loans', staff: 'Staff', attendance: 'Attendance', leaves: 'Leave', payroll: 'Payroll', tills: 'Cash handover' };
   /** L = lookups {product(id), customer(id), loc(id), ship(id), F(amount), money(v,cur)} → [{type, text, reason, amount, ref}] (one change can produce several lines) */
   function describeChange(col, b, a, L) {
     const out = []; const type = ACT_TYPES[col] || col; const push = (text, extra) => out.push(Object.assign({ type, text }, extra || {}));
@@ -2303,8 +2446,17 @@
       else if (a) push('Edited loss ' + (d.no || '') + ': ' + what, { ref: d.no, reason: why });
       return out;
     }
+    if (col === 'deposits') {
+      const d = a || b; const who = d.customerName || 'customer'; if (!b) push('Advance of ' + F(n(d.amount)) + ' from ' + who + ' by ' + (d.method || 'Cash'), { ref: d.no, amount: n(d.amount) });
+      else if (a && a.deleted && !b.deleted) push('Removed the advance ' + (d.no || '') + ' of ' + who, { ref: d.no, reason: a.deleteReason || '' });
+      else if (a) (a.refunds || []).slice((b.refunds || []).length).forEach((r) => push('Gave back ' + F(n(r.amount)) + ' of the advance of ' + who, { ref: d.no, amount: n(r.amount) }));
+      return out;
+    }
     if (col === 'transfers') {
       const d = a || b; const what = (d.lines || []).map((l) => n(l.qty) + ' × ' + L.product(l.productId)).join(', '); const route = L.loc(d.from) + ' → ' + L.loc(d.to);
+      const asked = (d.lines || []).filter((l) => n(l.reqQty) > 0).map((l) => n(l.reqQty) + ' × ' + L.product(l.productId)).join(', ');
+      if (a && a.status === 'requested' && !b) { push('Asked for ' + asked + ' ' + route, { ref: d.no, reason: a.requestNote || '' }); return out; }
+      if (a && b && b.status === 'requested') { if (a.status === 'in_transit') push('Sent ' + what + ' ' + route + ' (asked: ' + asked + ')', { ref: d.no }); else if (a.status === 'cancelled') push((a.declined ? 'Refused' : 'Cancelled') + ' request ' + (d.no || '') + ' ' + route, { ref: d.no, reason: a.cancelReason || '' }); else push('Changed request ' + (d.no || '') + ' ' + route + ': ' + asked, { ref: d.no }); return out; }
       if (!b) push('Sent ' + what + ' ' + route + (d.carrier ? ', carried by ' + d.carrier : ''), { ref: d.no, reason: d.reason || '' });
       else if (a && b.status !== a.status && a.status === 'received') { const short = (a.lines || []).reduce((s, l) => s + Math.max(0, n(l.qty) - n(l.receivedQty ?? l.qty)), 0); push('Received transfer ' + (d.no || '') + ' ' + route + (short ? ' — ' + short + ' unit(s) missing' : ' in full'), { ref: d.no, reason: a.receiveNote || '' }); }
       else if (a && a.status === 'cancelled' && b.status !== 'cancelled') push('Cancelled transfer ' + (d.no || '') + ' ' + route, { ref: d.no });
@@ -2581,7 +2733,7 @@
   function customerBalance(raw, C, customerId) { return (raw.sales || []).reduce((a, s) => { const x = C.saleX[s.id]; return a + (s.customerId === customerId && x && x.status !== 'cancelled' ? Math.max(0, x.balance) : 0); }, 0); }
   function creditLimitOf(S, c) { if (!c) return null; const v = c.creditLimit; if (v !== undefined && v !== null && v !== '') return num(v); const d = S.defaultCreditLimit; return d !== undefined && d !== null && d !== '' ? num(d) : null; }
 
-  return { ORDER_SRC, SRC_DEFAULTS, sourcesOf, activeSources, srcOf, srcName, sourcesCheck, ASSET_CATS, ASSET_LIFE, ASSET_STATUSES, ASSET_GONE, DEP_METHODS, assetCost, assetStart, assetLife, assetMethod, assetBookOn, assetValue, assetDepreciation, assetTotals, assetSchedule, assetGone, assetCheck,
+  return { ADVANCE, advances, depositCheck, owedAt, requestSuggest, trSentDay, trRecvDay, lotPlaces, stockSig, STOCK_LOCK_COLS, priceEntryAt, pricedAt, settlePricePlan, pricePlanCheck, ORDER_SRC, SRC_DEFAULTS, sourcesOf, activeSources, srcOf, srcName, sourcesCheck, ASSET_CATS, ASSET_LIFE, ASSET_STATUSES, ASSET_GONE, DEP_METHODS, assetCost, assetStart, assetLife, assetMethod, assetBookOn, assetValue, assetDepreciation, assetTotals, assetSchedule, assetGone, assetCheck,
     PACK_NAMES, packsOf, packText, lineQtyText, STD_UOM, DEFAULT_UNITS, unitsOf, isStdUnit, uomKey, uomBase, uomFactor, uomDecimal, uomPlural, uomsOf, sellUnitsOf, uomAutoPrice, LOSS_CAUSES, lossCause, lossCauseOf, lossCheck, ACT_TYPES, describeChange, rolesWith, rateOf, histRate, fxHistWith, ACC_KINDS, COUNTRY_INFO, COUNTRY_CODES, BUILTIN_IDS, homeCountry, buyCountriesOf, countryOfCurrency, currencyFor, walletServices, normPhone, moneyAccounts, accountPicker, methodOfAccount, accountCheck, moveCheck, moveHome, moneyLedger, openingMoney, accountBalances, closingsOf, lockedThrough, overShort, placeAccounts, LOCK_COLS, lockCheck, closingCheck, netWorth, replacementCost, accLoc, placesOf, mainPlaceName, whereIs, HANDLE_SERVICES, readHandle, RETURN_REASONS, TRANSFER_REASONS, priceFlag, GAP_CAUSES, packPrices, packSplit, packAvail, packFlag, shownLines, trLine, trState, hoOf, branchAccount, branchStock, CURRENCIES, validateTransfer, isWholesale, autoPrice, priceFloor, collectedBy, billTotals, dueDateOf, lotCap, customerBalance, creditLimitOf, num, roundTo, DEFAULT_SETTINGS, DEFAULT_MOMO_FEE_TABLES, CATEGORIES, SOURCE_TYPES, EXPENSE_STAGES, EXPENSE_PHASES, expenseStage, allocTax, sellingPrices, PROMO_TYPES, promoStatus, promoActive, promoCovers, promoPriceOf, localDay, currencySymbolOf, shipPhase, SHIP_STEPS, stepOf, nextCode, batchOf, byCode, codeNum, lowAt, CARGO_CURS, cargoTotals, cargoByCustomer, CONDITIONS, WORKING, DELIVERY_MODES, OUR_DELIVERY, DELIVERY_PAY_WHEN, deliveryRule, handOverBlock, DELIVERY_PAYERS, DELIVERY_STATUSES, deliveryModeLabel, isDelivery, deliveryFeeDue, cleanDelivery, shopCatalog, FEATURES, FEATURE_KEYS, EDITIONS, EDITION_KEYS, editionOf, editionLabel, editionShort, BAR_CATEGORIES, locWord, limitLabel, editionHas, featuresOf, featureOn, anyOn, PERM_FEATURE, permFeatureOn, ROUTE_FEATURE, routeFeatureOn, COLLECTION_FEATURE, HIDDEN_WHEN_OFF, permsWithFeatures, staffIdOf, PAY_TYPES, isWeekKey, weekOf, inPeriod, payEvery, periodOf, LEAVE_TYPES, LEAVE_STATUS, CLOCK, STAFF_DEFAULTS, DEFAULT_SHIFTS, dowOf, shiftsOf, isOvernight, shiftMins, shiftTimes, rotaId, planOf, plannedShift, clockDayFor, staffRules, dayState, clockNext, leaveDates, leavePaid, leaveBalance, leaveOverlaps, staffMonth, payslipDraft, tillMoves, monthDays, datesBetween, shopSlugify, shopSlugError, SHOP_SLUG_RE, publicItem, validateShopOrder, orderHolds, freeUnits, ORDER_HOLDS, imagesOf, MAX_PHOTOS, PAY_METHODS, SALE_PAY_METHODS, PURCHASE_PAY_METHODS, newTxnId, EQUITY_ROLES, LENDER_ROLES, CAPITAL_TYPES, CAPITAL_METHODS, loanSchedule, capitalSummary, openingTotals, capitalInterest, capitalCheck, geoDistance, GEO_MIN_RADIUS, clockPlace, clockWhere, mustClock, isClockedIn, stockCapOf, stockShown, orderOuts, serveBlocked, kitchenOnly, CF_SECTIONS, CF_ROWS, cfRow, accountOf, cashLedger, openingCash, cfPeriods, cashFlow, cashPosition, isMobileMoney, momoNetwork, MOMO_USES, momoAccountsFor, calcMomoFee, validatePayment, saleTxnId, billTxnId, paymentFees, SHIP_STATUSES, COST_CATEGORIES, ADJ_REASONS, EXPENSE_CATS, saleTotals, saleTip, SOCIALS, socialLinks, computeAll, allocate, validateSale, lotCostAt, lotCostChanged, stampSaleCosts,
     servedUnpaid, tabReturned, stockMovements, MOVE_TYPES, orderNoText, venueClock, recipeShort, isBatch, saleUses, takeawayOf, validateTakeaway, takeawayStage, RESTO_FEATURES, VENUE_TYPES, venueLabel, VENUE_PLANS, venueStations, stationOf, MENU_CATS, DRINK_CATS, hhActive, menuPrice, menuUnits, allocUpTo, allocMenu, tabLines, validateMenuOrder, orderState, loyaltyPoints, RESV_STATUSES, menuKind,
     PERMS, ROLES, permsFor, SELL_UNITS, SIZE_UNITS, convertSize, sizeLabel, saleFacts, stockReport, groupBy, summarize, inventoryHealth, projections, addDays, daysBetween };

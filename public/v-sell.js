@@ -42,7 +42,7 @@ const isWsLine = (l) => { const px = K.C.prodX[l.productId]; return px && num(l.
 function cartFlagged() {
   if (!(K.info && K.info.edition === 'import')) return [];
   return K.cart.lines.map((l) => { if (l.bundleId) { const pk = cartPack(l); if (!pk) return null; const pp = KC.packPrices(pk, K.C, K.raw.products); const f = KC.packFlag(pp, l.unitPrice); return f ? { name: pk.name, f, price: num(l.unitPrice), lim: f === 'low' ? pp.low : pp.high } : null; }
-    const p = byId('products', l.productId); const f = p ? KC.priceFlag(K.C, p, l.unitPrice, l.qty, cartCust()) : ''; return f ? { name: p.name, f, price: num(l.unitPrice), lim: f === 'low' ? KC.priceFloor(K.C, l.productId, l.qty, cartCust()) : num(p.priceHigh) } : null; }).filter(Boolean);
+    const p = byId('products', l.productId); const f = p ? KC.priceFlag(K.C, p, l.unitPrice, l.qty, cartCust()) : ''; return f ? { name: p.name, f, price: num(l.unitPrice), lim: f === 'low' ? KC.priceFloor(K.C, l.productId, l.qty, cartCust()) : num((K.C.prodX[p.id] || {}).priceHigh || p.priceHigh) } : null; }).filter(Boolean);
 }
 const cartTotal = () => K.cart.lines.reduce((a, l) => a + num(l.qty) * num(l.unitPrice), 0);
 const cartCount = () => K.cart.lines.reduce((a, l) => a + (lineDec(l) ? 1 : num(l.qty)), 0); // a weighed line (1.2 kg, 4 cups) is one item
@@ -70,7 +70,7 @@ function gridHTML() {
 function cartLineNote(l) {
   const px = K.C.prodX[l.productId] || {}; const p = byId('products', l.productId) || { name: l.name }; const price = num(l.unitPrice); let warn = '';
   if (seeCost() && px.avgCost && price < px.avgCost) warn = '<div class="tiny" style="color:var(--bad)">Below cost (' + fmt(px.avgCost) + ')</div>';
-  else if (K.info && K.info.edition === 'import' && KC.priceFlag(K.C, p, price, l.qty, cartCust())) warn = KC.priceFlag(K.C, p, price, l.qty, cartCust()) === 'low' ? '<div class="tiny" style="color:var(--warn)">Under the lowest price ' + fmt(KC.priceFloor(K.C, l.productId, l.qty, cartCust())) + ' · flagged</div>' : '<div class="tiny" style="color:var(--warn)">Over the highest price ' + fmt(p.priceHigh) + ' · flagged</div>';
+  else if (K.info && K.info.edition === 'import' && KC.priceFlag(K.C, p, price, l.qty, cartCust())) warn = KC.priceFlag(K.C, p, price, l.qty, cartCust()) === 'low' ? '<div class="tiny" style="color:var(--warn)">Under the lowest price ' + fmt(KC.priceFloor(K.C, l.productId, l.qty, cartCust())) + ' · flagged</div>' : '<div class="tiny" style="color:var(--warn)">Over the highest price ' + fmt(px.priceHigh || p.priceHigh) + ' · flagged</div>';
   else if (price < KC.priceFloor(K.C, l.productId, l.qty, cartCust())) warn = '<div class="tiny" style="color:' + (can('discount') ? 'var(--warn)' : 'var(--bad)') + '">Below minimum ' + fmt(KC.priceFloor(K.C, l.productId, l.qty, cartCust())) + (can('discount') ? '' : ' — not allowed') + '</div>';
   if (isWsLine(l)) warn += '<div class="tiny" style="color:var(--info)">Wholesale price' + (KC.isWholesale(cartCust()) ? '' : ' (bulk ' + px.bulkQty + '+)') + '</div>';
   return warn + (px.promo && price === px.promo.price ? '<div class="tiny promo-t">' + esc(px.promo.name) + ' · usual ' + fmt(px.priceMax) + '</div>' : price !== num(px.priceMax) ? '<div class="tiny faint">Usual price ' + fmt(px.priceMax) + '</div>' : '');
@@ -375,16 +375,66 @@ function readMomo(v) {
   return { method, account: acc ? acc.number : '', phone, ref };
 }
 
+/* ---------- advances (Brocan): money a customer left before choosing what to buy, kept at the branch that received it ---------- */
+const advOn = () => !!K.info && K.info.edition === 'import';
+/** what a customer still has here (notSale: as if that sale were not paid yet) */
+const advHeld = (cid, loc, notSale) => (advOn() && cid ? Math.max(0, KC.advances(K.raw._full || K.raw, { customerId: cid, loc: loc || K.loc || 'main', notSale }).held) : 0);
+const PM_LABEL = (m, o) => (m === KC.ADVANCE ? tr('Their advance') + ' (' + fmt(o.adv) + ')' : m);
+/** an advance pays a sale only up to what is held; true when fine */
+function advEnough(p, cid, loc) {
+  if (!p || p.method !== KC.ADVANCE) return true; const h = advHeld(cid, loc);
+  if (p.amount > h + 0.5) { toast(tr('This customer has only') + ' ' + F(h) + ' ' + tr('of advance here'), true); return false; } return true;
+}
+A.custAdvNew = (el) => {
+  const d = (el && el.dataset.d) || todayStr(); const st = { cid: (el && el.dataset.id) || '' };
+  const sh = openSheet({ title: tr('Advance without an order'), body: '', foot: '<button class="btn grow" data-a="sheetClose">Cancel</button><button class="btn pri grow" id="avGo">' + ic('check') + tr('Record the advance') + '</button>' }); sh.classList.add('adv-sheet');
+  const draw = () => { const cu = st.cid && byId('customers', st.cid); setSheetBody(sh, '<div class="col"><div class="hint">' + tr('Money a customer leaves before choosing what to buy. It is kept for them at') + ' <b>' + esc(locName(K.loc)) + '</b> ' + tr('until they buy, or you give it back. It is not a sale.') + '</div>' +
+    '<button type="button" class="cust-pill" id="avCust"><div class="av">' + (cu ? esc(initials(cu.name)) : ic('users', 'sm')) + '</div><div class="grow"><div class="b">' + (cu ? esc(cu.name) : tr('Choose the customer')) + '</div>' + (cu && advHeld(cu.id) ? '<div class="tiny muted">' + tr('Already holds') + ' ' + F(advHeld(cu.id)) + '</div>' : '') + '</div>' + ic('chev', 'sm') + '</button>' +
+    payFields('') + field('Note (optional)', inp('advNote', '')) + (can('capital') ? '<label class="toggle"><input type="checkbox" name="advOpen">' + tr('Held before we started with Aahsso (no money comes in now)') + '</label>' : '') + '</div>');
+    $('[name=payDate]', sh).value = d; setFieldLabel($('#payAmount', sh), tr('Amount received') + ' (' + baseSym() + ')'); syncPayCharges(sh);
+    $('#avCust', sh).onclick = () => pickCustomer((id) => { const keep = formVals(sh); st.cid = id; draw(); $('#payAmount', sh).value = keep.payAmount || ''; $('[name=payDate]', sh).value = keep.payDate || d; }); };
+  draw();
+  $('#avGo', sh).onclick = async (e) => {
+    const v = formVals(sh); const cu = st.cid && byId('customers', st.cid); if (!cu) return toast(tr('Choose the customer'), true);
+    const open = !!v.advOpen; const p = open ? { date: v.payDate || d, method: 'Cash', amount: num(v.payAmount) } : readPayment(Object.assign(v, { payFee: 0 })); if (p === false) return; if (!p || !(p.amount > 0)) return toast('Enter an amount', true);
+    if (p.date > todayStr()) return toast(tr('The date cannot be in the future'), true);
+    const o = { id: uid('av_'), no: 'AV-' + String((K.raw.deposits || []).length + 1).padStart(4, '0'), customerId: cu.id, customerName: cu.name, date: p.date, amount: p.amount, method: p.method, account: p.account || '', ref: p.ref || '', phone: p.phone || '', note: v.advNote || '', locationId: K.loc || 'main', opening: open, refunds: [], by: K.me.name || '', byId: K.me.id || '' };
+    e.target.disabled = true; if (await save('deposits', o)) { closeSheet(); refreshSheets(); scheduleRender(); toast(tr('Advance recorded') + ' · ' + F(o.amount)); } e.target.disabled = false;
+  };
+};
+/** give back (part of) an advance: the money leaves today */
+A.custAdvBack = (el) => {
+  const dep = byId('deposits', el.dataset.id); if (!dep) return; const back = (dep.refunds || []).reduce((a, r) => a + num(r.amount), 0); const max = Math.min(num(dep.amount) - back, advHeld(dep.customerId, dep.locationId));
+  if (!(max > 0)) return toast(tr('This advance was already used or given back'), true);
+  const sh = openSheet({ title: tr('Give back') + ' · ' + dep.customerName, body: '<div class="col"><div class="hint">' + tr('Still held:') + ' <b>' + F(max) + '</b></div><div class="grid2">' + field('Amount (' + baseSym() + ')', inp('amount', max, 'inputmode="numeric"')) + field('Date', inp('date', todayStr(), 'type="date" max="' + todayStr() + '"')) + '</div>' + field('How', sel('method', KC.SALE_PAY_METHODS, dep.method)) + '</div>', foot: '<button class="btn grow" data-a="sheetClose">Cancel</button><button class="btn pri grow" id="abGo">' + tr('Give back') + '</button>' });
+  $('#abGo', sh).onclick = async (e) => {
+    const v = formVals(sh); const a = Math.round(num(v.amount)); if (!(a > 0)) return toast('Enter an amount', true); if (a > max) return toast(tr('Only') + ' ' + F(max) + ' ' + tr('is still held'), true); if (!v.date || v.date > todayStr() || v.date < dep.date) return toast(tr('Check the date'), true);
+    const cur = JSON.parse(JSON.stringify(byId('deposits', dep.id))); cur.refunds = (cur.refunds || []).concat([{ id: uid('ar_'), date: v.date, amount: a, method: v.method, by: K.me.name || '', byId: K.me.id || '', at: new Date().toISOString() }]);
+    e.target.disabled = true; if (await save('deposits', cur)) { closeSheet(); refreshSheets(); scheduleRender(); toast(tr('Given back') + ' · ' + F(a)); } e.target.disabled = false;
+  };
+};
+A.custAdvDel = async (el) => {
+  const dep = byId('deposits', el.dataset.id); if (!dep) return; if (advHeld(dep.customerId, dep.locationId) < num(dep.amount) - 0.5) return toast(tr('Part of this advance was already used on a sale'), true);
+  const why = await askReason(tr('Remove this advance?'), ['Entered by mistake', 'Duplicate', 'Other'], tr('Remove')); if (why === null) return;
+  if (await save('deposits', Object.assign({}, dep, { deleted: true, deletedBy: K.me.name || '', deletedAt: new Date().toISOString(), deleteReason: why }))) { refreshSheets(); scheduleRender(); toast(tr('Advance removed')); }
+};
+/** on a customer's page: what they left, and what was done with it */
+function custAdvance(c) {
+  if (!advOn()) return ''; const L = (K.raw.deposits || []).filter((d) => d.customerId === c.id && !d.deleted).sort((a, b) => b.date.localeCompare(a.date)); if (!L.length && !can('payments')) return '';
+  const places = allLocs().map((l) => [l, advHeld(c.id, l.id)]).filter((x) => x[1] > 0);
+  return '<div class="card mb"><div class="pad row between wrap gap6"><div><b>' + tr('Advance held') + '</b><div class="tiny muted">' + (places.length ? places.map(([l, v]) => (allLocs().length > 1 ? esc(l.name) + ': ' : '') + F(v)).join(' · ') : tr('Nothing held for this customer.')) + '</div></div>' + (can('payments') ? '<button class="btn sm" data-a="custAdvNew" data-id="' + c.id + '">' + ic('plus', 'sm') + tr('Record an advance') + '</button>' : '') + '</div>' +
+    (L.length ? '<div class="list">' + L.map((d) => { const back = (d.refunds || []).reduce((a, r) => a + num(r.amount), 0); const mine = (d.locationId || 'main') === K.loc || can('allLocations'); return '<div class="li" style="cursor:default"><div class="grow"><div class="t">' + F(d.amount) + '</div><div class="tiny muted">' + esc([fmtDate(d.date), d.no, d.opening ? tr('held before we started') : d.method, allLocs().length > 1 ? locName(d.locationId) : '', d.by].filter(Boolean).join(' · ')) + (back ? '<br>' + tr('Given back') + ' ' + F(back) : '') + (d.note ? '<br>' + esc(d.note) : '') + '</div></div>' + (mine && (can('returns') || can('cancel')) && back < num(d.amount) && advHeld(c.id, d.locationId) > 0 ? '<button class="btn sm" data-a="custAdvBack" data-id="' + d.id + '">' + tr('Give back') + '</button>' : '') + (mine && can('cancel') && !back ? '<button class="icon-btn" data-a="custAdvDel" data-id="' + d.id + '" aria-label="' + esc(tr('Remove')) + '">' + ic('trash', 'sm') + '</button>' : '') + '</div>'; }).join('') + '</div>' : '') + '</div>';
+}
 function payFields(defAmount, opts = {}) {
   const kind = opts.kind || 'sale', cur = opts.currency || baseCode(), sym = esc(curSym(cur));
   const sale = kind === 'sale';
-  const methods = opts.methods || (sale ? ['Cash', 'Mobile Money'] : payMethodsFor(kind));
+  const methods = (opts.methods || (sale ? ['Cash', 'Mobile Money'] : payMethodsFor(kind))).concat(sale && opts.adv > 0 ? [KC.ADVANCE] : []);
   const net = sale && KC.isMobileMoney(opts.method) ? opts.method : '';
   const defMethod = net ? 'Mobile Money' : methods.indexOf(opts.method) >= 0 ? opts.method : 'Cash';
   const mm = net || KC.isMobileMoney(defMethod) || defMethod === 'Mobile Money';
   const sug = net || KC.isMobileMoney(defMethod) ? payFeeSuggest(net || defMethod, defAmount, cur) : 0;
   return '<div class="col" id="payBox" data-kind="' + kind + '" data-cur="' + esc(cur) + '"><div class="grid2">' + field((sale ? 'Sale amount' : 'Amount paid') + ' (' + sym + ')', inp('payAmount', defAmount, 'inputmode="decimal" id="payAmount"')) + field('Date', inp('payDate', todayStr(), 'type="date"')) + '</div>' +
-    field('Payment mode', '<div class="seg" id="pm" style="flex-wrap:wrap">' + methods.map((m) => '<button type="button" class="' + (m === defMethod ? 'on' : '') + '" data-a="pmPick" data-v="' + esc(m) + '">' + esc(m) + '</button>').join('') + '</div><input type="hidden" name="payMethod" value="' + esc(defMethod) + '">') +
+    field('Payment mode', '<div class="seg" id="pm" style="flex-wrap:wrap">' + methods.map((m) => '<button type="button" class="' + (m === defMethod ? 'on' : '') + '" data-a="pmPick" data-v="' + esc(m) + '"' + (m === KC.ADVANCE ? ' data-max="' + opts.adv + '"' : '') + '>' + esc(PM_LABEL(m, opts)) + '</button>').join('') + '</div><input type="hidden" name="payMethod" value="' + esc(defMethod) + '">') +
     '<div id="pmCharges" class="' + (mm ? '' : 'hide') + '">' +
       '<div class="grid2">' + field('Withdrawal / MoMo charges (' + sym + ')', inp('payFee', sug || '', 'inputmode="decimal" id="payFee" placeholder="0"')) +
         field(sale ? 'Customer sends' : 'You send', '<div class="inp" id="payGross" style="display:flex;align-items:center;background:var(--bg, #f6f6f6)">' + money(num(defAmount) + sug, cur) + '</div>') + '</div>' +
@@ -453,7 +503,8 @@ A.pmPick = (el) => {
   $('[name=payMethod]', root).value = el.dataset.v;
   const accSel = $('select#payAccount', root);
   if (accSel) { accSel.innerHTML = accountOpts(el.dataset.v).map(([v, l]) => '<option value="' + esc(v) + '">' + esc(l) + '</option>').join('') + '<option value="__other">Other number…</option>'; const o = $('#payAccOther', root); if (o) o.classList.add('hide'); }
-  $('#pmExtra', root).classList.toggle('hide', el.dataset.v === 'Cash'); // cash needs no number or transaction ID
+  if (el.dataset.max) { const a = $('#payAmount', root); if (a && num(a.value) > num(el.dataset.max)) a.value = num(el.dataset.max); } // never more than what they left
+  $('#pmExtra', root).classList.toggle('hide', el.dataset.v === 'Cash' || el.dataset.v === KC.ADVANCE); // cash needs no number or transaction ID
   const feeEl = $('#payFee', root); if (feeEl) feeEl.dataset.auto = '1';
   syncPayCharges(root); syncPayFrom(root, true);
 };
@@ -596,7 +647,7 @@ A.checkout = () => {
     setSheetBody(el, '<div class="col">' +
       '<div class="cust-pill" data-a="pickCustomer">' + (cu ? '<div class="av">' + esc(initials(cu.name)) + '</div><div class="grow"><div class="b">' + esc(cu.name) + '</div><div class="tiny muted">' + esc(cu.phone || '') + creditTag(cu) + '</div></div>' : '<div class="av">' + ic('users', 'sm') + '</div><div class="grow b">Walk-in customer — tap to select</div>') + ic('chev', 'sm') + '</div>' +
       srcPicker(cartSrc()) +
-      (cartFlagged().length ? '<div class="alert warn">' + ic('alert', 'sm') + '<div><b>' + tr('Price outside the allowed range') + '</b> · ' + tr('the sale is allowed and flagged for the manager') + '<div class="tiny">' + cartFlagged().map((x) => esc(x.name) + ': ' + fmt(x.price) + ' (' + tr(x.f === 'low' ? 'lowest' : 'highest') + ' ' + fmt(x.lim) + ')').join(' · ') + '</div></div></div>' : '') +
+      (cartFlagged().length ? '<div class="alert warn">' + ic('alert', 'sm') + '<div><b>' + tr('Price outside the allowed range') + '</b> · ' + tr({ ask: 'a manager must approve this sale', block: 'this sale cannot be recorded: change the price' }[S().priceRule] || 'the sale is allowed and flagged for the manager') + '<div class="tiny">' + cartFlagged().map((x) => esc(x.name) + ': ' + fmt(x.price) + ' (' + tr(x.f === 'low' ? 'lowest' : 'highest') + ' ' + fmt(x.lim) + ')').join(' · ') + '</div></div></div>' : '') +
       '<div class="card pad"><div class="row between"><span class="muted">Subtotal (' + cartCount() + ' items)</span><span class="money b">' + F(sub) + '</span></div>' +
       (canOrAsk('discount') ? '<div class="row between mt"><span class="muted">Discount (' + baseSym() + ')' + (can('discount') ? '' : ' <span class="tiny">· manager approves</span>') + '</span><input class="inp price-in" inputmode="numeric" id="discIn" value="' + (disc || '') + '" placeholder="0"></div>' : '') +
       '<hr class="sep"><div class="row between"><span class="b">Total</span><span class="money b" style="font-size:19px" id="totOut">' + F(total) + '</span></div>' +
@@ -604,7 +655,7 @@ A.checkout = () => {
       (tipsOn() || (editing && num(editing.tip)) ? '<div class="row between mt"><span class="muted">Tip (optional)</span><input class="inp price-in" inputmode="numeric" name="tip" id="tipIn" value="' + (editing && num(editing.tip) ? num(editing.tip) : '') + '" placeholder="0"></div>' : '') +
       '<div id="dueRow" class="row between b mt hide"><span>Total to pay</span><span class="money" id="dueOut"></span></div>' +
       (editing ? '<div class="row between small mt"><span class="muted">Already paid</span><span class="money">' + F(t.paid) + '</span></div>' : '') + '</div>' +
-      (can('payments') ? '<div class="co-pay"><h3>Payment' + (editing ? ' <span class="hint">(additional)</span>' : '') + '</h3><span class="hint">Less than the total = deposit · 0 = unpaid order</span></div>' + payFields(Math.max(0, due)) : '<div class="alert info">The order will be saved unpaid. A cashier records the payment.</div>') +
+      (can('payments') ? '<div class="co-pay"><h3>Payment' + (editing ? ' <span class="hint">(additional)</span>' : '') + '</h3><span class="hint">Less than the total = deposit · 0 = unpaid order</span></div>' + payFields(Math.max(0, due), { adv: cu ? advHeld(cu.id, K.loc) : 0 }) : '<div class="alert info">The order will be saved unpaid. A cashier records the payment.</div>') +
       coSection('delivery', 'Delivery', '<div id="pickField">' + field('Collected by the customer?', sel('delivered', [['yes', 'Yes — collected now'], ['no', 'No — left at the shop, to pick up later']], editing ? (editing.delivered ? 'yes' : 'no') : 'yes')) + '</div>' + (has('delivery') ? deliveryFields(cartDelivery(), true) : '')) +
       coSection('cond', 'Item condition', cartConditionFields(true)) +
       coSection('more', 'Date, pay-by & note', '<div class="grid2">' + field('Sale date', inp('saleDate', editing ? saleDate(editing) : todayStr(), 'type="date"')) + field('If not fully paid: pay by', inp('dueDate', editing && editing.dueDate ? editing.dueDate : KC.addDays(todayStr(), num(S().creditDays) || 14), 'type="date"')) + '</div>' + field('Note (optional)', inp('notes', editing ? editing.notes : ''))) + '</div>');
@@ -626,6 +677,7 @@ async function completeSale(v) {
     if (bad) { toast('Price for ' + bad.name + ' is below the minimum. Ask a manager.', true); return false; }
     K.cart.discount = 0;
   }
+  if (S().priceRule === 'block' && cartFlagged().length) { toast(tr('Price outside the allowed range') + ': ' + cartFlagged().map((x) => x.name).join(', '), true); return false; }
   const lines = []; const ex2 = Object.assign({}, extra); const took = (al) => al.forEach((x) => (ex2[x.lotId] = num(ex2[x.lotId]) - num(x.qty))); // one lot is not taken twice (an item alone and in a pack)
   for (const l of K.cart.lines) {
     if (l.bundleId) { // a pack: each item inside leaves stock, the pack price shared between them
@@ -652,7 +704,7 @@ async function completeSale(v) {
   const dl = readCartDelivery(); if (dl.error) { toast(dl.error, true); return false; }
   let pay = null;
   if (can('payments')) {
-    if (num(v.payAmount)) { pay = readPayment(v); if (pay === false) return false; }
+    if (num(v.payAmount)) { pay = readPayment(v); if (pay === false) return false; if (!advEnough(pay, cu && cu.id, K.loc)) return false; }
   }
   // what the client must pay = goods + delivery fee (when they pay it to us)
   const total = cartTotal() - num(K.cart.discount) + KC.deliveryFeeDue({ delivery: dl.delivery }) + tip;
@@ -980,10 +1032,10 @@ A.payDel = async (el) => {
 };
 A.addPay = (el) => {
   const s = byId('sales', el.dataset.id); const x = K.C.saleX[s.id]; const d = el.dataset.d && el.dataset.d !== todayStr() ? el.dataset.d : '';
-  const sh = openSheet({ title: 'Add payment · ' + s.no, body: '<div class="alert info mb">Balance due: <b class="money">' + F(x.balance) + '</b>' + (s.customerName ? ' · ' + esc(s.customerName) : '') + (d ? '<br>Recorded on <b>' + esc(fmtDate(d)) + '</b>' : '') + '</div>' + payFields(x.balance), foot: '<button class="btn grow" data-a="sheetClose">Cancel</button><button class="btn pri grow" id="pSave">Save payment</button>' });
+  const sh = openSheet({ title: 'Add payment · ' + s.no, body: '<div class="alert info mb">Balance due: <b class="money">' + F(x.balance) + '</b>' + (s.customerName ? ' · ' + esc(s.customerName) : '') + (d ? '<br>Recorded on <b>' + esc(fmtDate(d)) + '</b>' : '') + '</div>' + payFields(x.balance, { adv: advHeld(s.customerId, s.locationId) }), foot: '<button class="btn grow" data-a="sheetClose">Cancel</button><button class="btn pri grow" id="pSave">Save payment</button>' });
   syncPayCharges(sh);
   $('#pSave', sh).onclick = async () => {
-    const p = readPayment(formVals(sh)); if (p === false) return; if (!p) return toast('Enter an amount', true); if (d) p.date = d; p.later = true; // paid after the sale: a debt payment in the Cash handover
+    const p = readPayment(formVals(sh)); if (p === false) return; if (!p) return toast('Enter an amount', true); if (!advEnough(p, s.customerId, s.locationId)) return; if (d) p.date = d; p.later = true; // paid after the sale: a debt payment in the Cash handover
     const cur = byId('sales', s.id);
     const next = applySaleTxnId(Object.assign({}, cur, { payments: (cur.payments || []).concat([p]) }));
     if (await save('sales', next)) { closeSheet(); refreshSheets(); scheduleRender(); toast('Payment recorded'); Printer.auto(next); }
@@ -995,7 +1047,7 @@ A.returnSale = (el) => {
   const sh = openSheet({
     title: 'Return items · ' + s.no,
     body: '<div class="card pad">' + (rows || '<div class="empty small">Everything was already returned.</div>') + '</div><div class="col mt">' + field('Returned items go', sel('restock', [['yes', 'Back to stock (resellable)'], ['no', 'Damaged — write off']], 'yes')) +
-      '<div class="grid2">' + field('Refund amount (' + baseSym() + ')', inp('refund', '', 'inputmode="numeric" id="refundAmt"')) + field('Refund mode', sel('refMethod', KC.SALE_PAY_METHODS, ((s.payments || []).find((p) => num(p.amount) > 0 && KC.SALE_PAY_METHODS.includes(p.method)) || {}).method || 'Cash')) + '</div><div class="tiny muted">Leave refund at 0 for an exchange or credit.</div>' + field('Reason', sel('reason', KC.RETURN_REASONS, KC.RETURN_REASONS[0])) + field('Details (optional)', inp('reasonNote', '')) + '</div>',
+      '<div class="grid2">' + field('Refund amount (' + baseSym() + ')', inp('refund', '', 'inputmode="numeric" id="refundAmt"')) + field('Refund mode', sel('refMethod', KC.SALE_PAY_METHODS.concat(advOn() && s.customerId ? [[KC.ADVANCE, tr('Keep it as their advance')]] : []), ((s.payments || []).find((p) => num(p.amount) > 0 && KC.SALE_PAY_METHODS.includes(p.method)) || {}).method || 'Cash')) + '</div><div class="tiny muted">Leave refund at 0 for an exchange or credit.</div>' + field('Reason', sel('reason', KC.RETURN_REASONS, KC.RETURN_REASONS[0])) + field('Details (optional)', inp('reasonNote', '')) + '</div>',
     foot: '<button class="btn grow" data-a="sheetClose">Cancel</button><button class="btn pri grow" id="rSave">Record return</button>',
   });
   const calc = () => { let v = 0; $$('[data-ret]', sh).forEach((i) => { const l = s.lines[+i.dataset.ret]; v += Math.min(num(i.value), num(i.dataset.max)) * num(l.unitPrice) * x.factor; }); $('#refundAmt', sh).value = Math.round(Math.min(v, Math.max(0, x.paid))); };

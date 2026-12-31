@@ -637,7 +637,7 @@ A.purchByRcpt = (el) => { while (K.sheets.length) closeSheet(); K.ui.buyBy = 'rc
 function lotRefs() { const s = JSON.stringify(Object.entries(K.raw).filter(([k]) => k !== 'lots' && k !== 'products' && k !== 'settings').map(([, v]) => v)); return (id) => s.includes('"' + id + '"'); }
 function lotRepeats(lots, used) {
   used = used || lotRefs();
-  const free = (l) => { const x = K.C.lotX[l.id] || {}; return !num(x.sold) && !num(x.out) && !num(x.adj) && !used(l.id); };
+  const free = (l) => { const x = K.C.lotX[l.id] || {}; return !l.split && !num(x.sold) && !num(x.out) && !num(x.adj) && !used(l.id); };
   const key = (l) => [l.productId, l.condition || 'New', l.working || '', l.expiry || '', l.shipmentId || '', l.inWarehouse ? 1 : 0, l.locationId || '', l.collected === false ? 0 : 1, l.reservedFor || '', l.currency || 'USD'].join('|');
   const m = new Map(); let held = 0; const odd = [];
   lots.forEach((l) => { const k = key(l); if (!m.has(k)) m.set(k, []); m.get(k).push(l); });
@@ -770,8 +770,9 @@ A.pmMoveAll = async (el) => { const sh = el.closest('.scrim'); if (!sh._mv) retu
 async function splitLot(lot, qty, patch) {
   qty = Math.floor(qty); const total = num(lot.qty); if (qty <= 0) return true;
   if (qty >= total) return save('lots', Object.assign({}, lot, patch));
-  const part = Object.assign({}, lot, patch, { id: uid('l_'), qty, splitFrom: lotGroup(lot) }); delete part.createdAt; delete part.updatedAt; ['recvMissing', 'recvDamaged'].forEach((k) => delete part[k]);
-  return (await save('lots', Object.assign({}, lot, { qty: total - qty }))) && save('lots', part);
+  const part = Object.assign({}, lot, patch, { id: uid('l_'), qty, splitFrom: lotGroup(lot) }); delete part.createdAt; delete part.updatedAt; ['recvMissing', 'recvDamaged', 'split'].forEach((k) => delete part[k]);
+  const rest = Object.assign({}, lot, { qty: total - qty }); delete rest.split; // shared between branches again when it is received
+  return (await save('lots', rest)) && save('lots', part);
 }
 /** The Move window: which container a line is in — never the container's step (that is moved on the container itself,
  *  with its one Next button). Waiting to ship → a container → (bought locally / taken out) straight to stock. */
@@ -1040,13 +1041,17 @@ function openShip(id, tab) {
       body += '<div class="mb">' + costTiles(s) + '</div>' +
         '<div class="tiny muted mb">' + tr('Tap a box to add or change it. Each cost is for the whole container: it is spread over its items by purchase value, so expensive items carry more of the freight and customs.') + '</div>' + tbl('US') + tbl('CM');
     } else {
+      const canSplit = trGapsOn() && allLocs().length > 1; const home = sh._recvLoc || s.locationId || K.loc; const others = canSplit ? allLocs().filter((L) => L.id !== home) : []; const inStock = KC.stepOf(s.status) >= 3;
+      const spCell = (l) => others.map((L) => '<td class="r">' + (inStock ? (num((l.split || {})[L.id]) ? fmtQ(num(l.split[L.id])) : '—') : '<input class="inp sq-in" inputmode="numeric" data-sp="' + esc(L.id) + '" data-id="' + l.id + '" value="' + ((l.split || {})[L.id] || '') + '" placeholder="0" aria-label="' + esc(L.name) + '">') + '</td>').join('');
       body += '<div class="alert info mb">' + tr('Count the whole container once: enter only what was missing or damaged. Then tap Received · put in stock — all its items can be sold.') + '</div>' +
-        '<div class="card tw"><table class="t"><thead><tr><th>' + tr('Product ID') + '</th><th>Item</th><th class="r">Shipped</th><th class="r">Missing</th><th class="r">Damaged</th></tr></thead><tbody>' +
-        lots.map((l) => { const p = byId('products', l.productId) || {}; return '<tr><td class="nowrap">' + (p.code ? '<span class="pid-t" title="' + esc(tr('Batch') + ' ' + lotBatch(l)) + '">' + esc(p.code) + '</span>' : '—') + '</td><td class="si-item"><div class="ph-row">' + photoBtn(p, 32, 9) + '<div>' + esc(p.name) + '</div></div></td><td class="r">' + l.qty + '</td><td class="r"><input class="inp sq-in" inputmode="numeric" data-rv="recvMissing" data-id="' + l.id + '" value="' + (l.recvMissing || '') + '" placeholder="0"></td><td class="r"><input class="inp sq-in" inputmode="numeric" data-rv="recvDamaged" data-id="' + l.id + '" value="' + (l.recvDamaged || '') + '" placeholder="0"></td></tr>'; }).join('') + '</tbody></table></div>' +
-        (allLocs().length > 1 ? '<div class="mt">' + field('Unload into', sel('recvLoc', allLocs().map((L) => [L.id, L.name]), s.locationId || K.loc, 'id="recvLoc"')) + '</div>' : '') +
+        '<div class="card tw"><table class="t"><thead><tr><th>' + tr('Product ID') + '</th><th>Item</th><th class="r">Shipped</th><th class="r">Missing</th><th class="r">Damaged</th>' + others.map((L) => '<th class="r">' + tr('To') + ' ' + esc(L.name) + '</th>').join('') + '</tr></thead><tbody>' +
+        lots.map((l) => { const p = byId('products', l.productId) || {}; return '<tr><td class="nowrap">' + (p.code ? '<span class="pid-t" title="' + esc(tr('Batch') + ' ' + lotBatch(l)) + '">' + esc(p.code) + '</span>' : '—') + '</td><td class="si-item"><div class="ph-row">' + photoBtn(p, 32, 9) + '<div>' + esc(p.name) + '</div></div></td><td class="r">' + l.qty + '</td><td class="r"><input class="inp sq-in" inputmode="numeric" data-rv="recvMissing" data-id="' + l.id + '" value="' + (l.recvMissing || '') + '" placeholder="0"></td><td class="r"><input class="inp sq-in" inputmode="numeric" data-rv="recvDamaged" data-id="' + l.id + '" value="' + (l.recvDamaged || '') + '" placeholder="0"></td>' + spCell(l) + '</tr>'; }).join('') + '</tbody></table></div>' +
+        (others.length && !inStock ? '<p class="hint mt">' + tr('Sharing it between branches? Type what goes straight to each one. The rest stays at') + ' <b>' + esc(locName(home)) + '</b>.</p>' : '') +
+        (allLocs().length > 1 ? '<div class="mt">' + field('Unload into', sel('recvLoc', allLocs().map((L) => [L.id, L.name]), home, 'id="recvLoc"')) + '</div>' : '') +
         '<div class="row wrap mt"><button class="btn" data-a="shSaveRecv" data-id="' + id + '">Save counts</button>' + (KC.stepOf(s.status) < 3 ? '<button class="btn pri" data-a="shReceive" data-id="' + id + '">' + ic('check') + tr('Received · put in stock') + '</button>' : '<span class="badge ok">' + tr('Received') + ' ' + fmtDate(s.receivedAt) + '</span>') + '</div>';
     }
     setSheetBody(sh, body);
+    const rl = $('#recvLoc', sh); if (rl && trGapsOn() && KC.stepOf(s.status) < 3) rl.onchange = async () => { const to = rl.value; if ((await saveRecv(rl, true)) === false) { rl.value = sh._recvLoc || s.locationId || K.loc; return; } sh._recvLoc = to; sh._refresh(); };
   };
   sh._refresh();
 }
@@ -1072,9 +1077,24 @@ A.shAdvance = async (el) => {
   const dk = { in_transit: 'departedAt', at_port: 'arrivedAt' }[next]; const o = Object.assign({}, s, { status: next }); if (dk && !o[dk]) o[dk] = todayStr();
   if (await save('shipments', o)) { refreshSheets(); scheduleRender(); toast((s.name || 'Shipment') + ': ' + tr(KC.SHIP_STEPS[i + 1][1]).toLowerCase()); }
 };
-A.shReceive = async (el) => { const s = byId('shipments', el.dataset.id); if (needsItems(s)) return; await saveRecv(el); if (!(await confirmBox(tr('Put everything in') + ' "' + (s.name || 'container') + '" ' + tr('in stock? All its items become available for sale.'), tr('Received · put in stock')))) return; const rl = $('#recvLoc', el.closest('.scrim') || document); await save('shipments', Object.assign({}, byId('shipments', s.id), { status: 'received', receivedAt: todayStr(), locationId: rl ? rl.value : (s.locationId || K.loc) })); refreshSheets(); scheduleRender(); toast('Items are now in stock'); };
-async function saveRecv(el) { const sh = el.closest('.scrim'); for (const i of $$('[data-rv]', sh)) { const l = byId('lots', i.dataset.id); const v = Math.max(0, Math.floor(num(i.value))); if (num(l[i.dataset.rv]) !== v) await save('lots', Object.assign({}, byId('lots', l.id), { [i.dataset.rv]: v })); } }
-A.shSaveRecv = async (el) => { await saveRecv(el); refreshSheets(); scheduleRender(); toast('Counts saved'); };
+A.shReceive = async (el) => { const s = byId('shipments', el.dataset.id); if (needsItems(s)) return; if ((await saveRecv(el)) === false) return; if (!(await confirmBox(tr('Put everything in') + ' "' + (s.name || 'container') + '" ' + tr('in stock? All its items become available for sale.'), tr('Received · put in stock')))) return; const rl = $('#recvLoc', el.closest('.scrim') || document); if (!(await save('shipments', Object.assign({}, byId('shipments', s.id), { status: 'received', receivedAt: todayStr(), locationId: rl ? rl.value : (s.locationId || K.loc) })))) return; refreshSheets(); scheduleRender(); toast('Items are now in stock'); };
+/** save the counts, and what goes to each other branch (the rest stays where the container is unloaded); false: refused */
+async function saveRecv(el, moving) {
+  const sh = el.closest('.scrim'); const m = new Map(); const at = (id) => { if (!m.has(id)) m.set(id, {}); return m.get(id); };
+  $$('[data-rv]', sh).forEach((i) => (at(i.dataset.id)[i.dataset.rv] = Math.max(0, Math.floor(num(i.value)))));
+  $$('[data-sp]', sh).forEach((i) => { const o = at(i.dataset.id); o.split = o.split || {}; const v = Math.max(0, num(i.value)); if (v) o.split[i.dataset.sp] = v; });
+  const todo = [];
+  for (const [id, v] of m) {
+    const l = byId('lots', id); if (!l) continue; const n = Object.assign({}, l, v); if (!v.split) n.split = l.split; if (n.split && !Object.keys(n.split).length) delete n.split;
+    if (moving && n.split) delete n.split[$('#recvLoc', sh).value]; // what goes to the place it is unloaded into is simply the rest
+    const sum = Object.values(v.split || {}).reduce((a, x) => a + x, 0), got = num(l.qty) - num(n.recvMissing) - num(n.recvDamaged);
+    if (sum > got + 1e-9) { toast(((byId('products', l.productId) || {}).name || '?') + ': ' + tr('you share') + ' ' + fmtQ(sum) + ', ' + tr('but only') + ' ' + fmtQ(Math.max(0, got)) + ' ' + tr('arrived'), true); return false; }
+    if (num(l.recvMissing) !== num(n.recvMissing) || num(l.recvDamaged) !== num(n.recvDamaged) || JSON.stringify(l.split || {}) !== JSON.stringify(n.split || {})) todo.push(n);
+  }
+  for (const n of todo) if (!(await save('lots', n))) return false;
+  return true;
+}
+A.shSaveRecv = async (el) => { if ((await saveRecv(el)) === false) return; refreshSheets(); scheduleRender(); toast('Counts saved'); };
 A.shRemoveLot = async (el) => { const l = byId('lots', el.dataset.id); if (K.C.lotX[l.id].sold > 0) return toast('Item already has sales', true); await unshipUnits(l, num(l.qty)); refreshSheets(); scheduleRender(); toast('Back to waiting to ship'); };
 A.shAddItems = (el) => {
   const free = K.raw.lots.filter((l) => K.C.lotX[l.id].stage === 'us');
@@ -1287,6 +1307,17 @@ const priceCell = (b, a) => {
   const ch = b ? (a - b) / b * 100 : 0; const r = Math.abs(ch) >= 100 ? Math.round(Math.abs(ch)) : Math.round(Math.abs(ch) * 10) / 10;
   return '<span class="pc-v ' + (a > b ? 'up' : 'down') + '">' + fmt(a) + '</span><span class="pc-s">was ' + fmt(b) + '</span>' + (b ? '<span class="pc-d ' + (a > b ? 'up' : 'down') + '">' + (ch > 0 ? '+' : '−') + r + '%</span>' : '');
 };
+/** prices that start on a day, or hold for one branch: in force, replaced or still to come */
+function planRows(p) {
+  const L = (p.pricePlan || []).slice().sort((a, b) => b.from.localeCompare(a.from)); if (!L.length || !trGapsOn()) return ''; const t = todayStr();
+  const on = new Set(allLocs().map((l) => (KC.priceEntryAt(p, l.id, t) || {}).id));
+  return '<div class="ph-sub">' + tr('Planned prices') + '</div><div class="mini-list">' + L.map((e) => '<div class="mini" style="cursor:default"><div class="grow"><div class="mini-t">' + esc(e.loc ? locName(e.loc) : tr('All branches')) + ' · ' + tr('from') + ' ' + esc(fmtDate(e.from)) + '</div><div class="mini-d">' + tr('Lowest') + ' ' + (num(e.min) ? fmt(e.min) : '—') + (num(e.high) ? ' · ' + tr('Highest') + ' ' + fmt(e.high) : '') + ' · ' + tr('Wholesale') + ' ' + (num(e.ws) ? fmt(e.ws) : '—') + (e.note ? ' · ' + esc(e.note) : '') + (e.by ? ' · ' + esc(e.by) : '') + '</div></div><div class="right"><div class="mini-v">' + F(e.max) + '</div><span class="badge ' + (e.from > t ? 'info' : on.has(e.id) ? 'ok' : '') + '">' + tr(e.from > t ? 'To come' : on.has(e.id) ? 'In force' : 'Replaced') + '</span></div>' + (can('stockEdit') ? '<button class="icon-btn" data-a="planDel" data-id="' + p.id + '" data-e="' + esc(e.id) + '" aria-label="' + esc(tr('Remove')) + '">' + ic('trash', 'sm') + '</button>' : '') + '</div>').join('') + '</div>';
+}
+A.planDel = async (el) => {
+  const p = byId('products', el.dataset.id); const e = (p.pricePlan || []).find((x) => x.id === el.dataset.e); if (!e) return;
+  if (!(await confirmBox(tr('Remove this planned price? The price before it applies again. Sales already made do not change.'), tr('Remove'), true))) return;
+  if (await save('products', Object.assign({}, p, { pricePlan: p.pricePlan.filter((x) => x.id !== e.id) }))) { scheduleRender(); reopenHistory(p.id); toast(tr('Planned price removed')); }
+};
 function priceHistoryCard(p) {
   const x = K.C.prodX[p.id]; const hist = (p.priceHistory || []).slice().reverse();
   const promos = (K.raw.promos || []).filter((pr) => KC.promoCovers(pr, p)).sort((a, b) => (b.start || '').localeCompare(a.start || ''));
@@ -1295,6 +1326,7 @@ function priceHistoryCard(p) {
     '<div class="pchips">' + (mp.unit ? chip('Per ' + esc(mp.unitName), mp.unit) : '') + (mp.crate ? chip('Per ' + esc(mp.packName) + ' of ' + mp.size, mp.crate) : '') + (seeCost() ? chip('Cost', x.avgCost, 'cost') : '') + '</div>' + (mp.line ? '<div class="hint ph-empty">Set on the menu — the same in Stock, at the till, on the QR menu and the flyer.</div>' : '<div class="hint ph-empty">Not on the menu yet: put it on the menu to give it a price.</div>') + '</section>'; }
   return '<section class="card mb ph-card"><div class="ph-head"><h3>Prices</h3><div class="row wrap gap6">' + (can('stockEdit') ? '<button class="btn sm pri" data-a="priceSet" data-id="' + p.id + '">' + ic('tag', 'sm') + 'Change price</button><button class="btn sm" data-a="promoFor" data-id="' + p.id + '">Launch a promotion</button>' : '') + '</div></div>' +
     '<div class="pchips">' + (x.promo ? chip('Promo price · ' + esc(x.promo.name), x.promo.price, 'promo') : '') + chip('Selling price', x.priceMax) + chip('Lowest allowed', x.priceMin) + chip('Wholesale', x.priceWholesale) + (seeCost() ? chip('Landed cost', x.avgCost, 'cost') : '') + '</div>' +
+    planRows(p) +
     '<div class="ph-sub">Price changes' + (hist.length ? ' <span class="hint">(' + hist.length + ')</span>' : '') + '</div>' +
     (hist.length ? '<div class="ph-tw"><table class="pch-t"><colgroup><col class="c-when"><col class="c-pr"><col class="c-pr"><col class="c-pr"><col class="c-by"><col class="c-how"></colgroup>' +
       '<thead><tr><th class="w-when">When</th><th class="r w-pr">Selling</th><th class="r w-pr">Lowest</th><th class="r w-pr">Wholesale</th><th class="w-by">Changed by</th><th class="w-how">How · reason</th></tr></thead><tbody>' +
@@ -1310,12 +1342,13 @@ function priceHistoryCard(p) {
 }
 A.priceSet = (el) => {
   if (barPrices()) return A.priceOnMenu(el); // a bar sets prices on the menu
-  const p = byId('products', el.dataset.id); const x = K.C.prodX[p.id];
+  const p = byId('products', el.dataset.id); const x = K.C.prodX[p.id]; const dated = trGapsOn();
   const sh = openSheet({ title: 'Change price · ' + p.name, body: '<div class="col">' +
     (seeCost() ? '<div class="hint">' + costWord(true) + ': <b>' + F(x.avgCost) + '</b> per unit</div>' : '') +
-    '<div class="' + (K.info.edition === 'import' ? 'grid4' : 'grid3') + '">' + field('Selling price (' + baseSym() + ')', inp('pmax', x.priceMax, 'inputmode="numeric" id="psMax"')) + field('Lowest allowed', inp('pmin', x.priceMin, 'inputmode="numeric"')) + (K.info.edition === 'import' ? field('Highest allowed', inp('phigh', p.priceHigh || '', 'inputmode="numeric" placeholder="Optional"')) : '') + field('Wholesale', inp('pws', x.priceWholesale, 'inputmode="numeric"')) + '</div>' +
+    '<div class="' + (K.info.edition === 'import' ? 'grid4' : 'grid3') + '">' + field('Selling price (' + baseSym() + ')', inp('pmax', x.priceMax, 'inputmode="numeric" id="psMax"')) + field('Lowest allowed', inp('pmin', x.priceMin, 'inputmode="numeric"')) + (K.info.edition === 'import' ? field('Highest allowed', inp('phigh', x.priceHigh || '', 'inputmode="numeric" placeholder="Optional"')) : '') + field('Wholesale', inp('pws', x.priceWholesale, 'inputmode="numeric"')) + '</div>' +
     ((p.packs || []).filter((k) => num(k.size) > 1).length ? '<div class="grid3">' + (p.packs || []).map((k, i) => num(k.size) > 1 ? field('Price per ' + esc(k.name || 'pack') + ' of ' + num(k.size) + ' (' + baseSym() + ')', inp('pk' + i, k.price || '', 'inputmode="numeric" placeholder="Not sold by the ' + esc(k.name || 'pack') + '"')) : '').join('') + '</div>' : '') +
     '<div class="hint" id="psMargin"></div>' +
+    (dated ? '<div class="grid2">' + field('Starts on', inp('from', todayStr(), 'type="date" min="' + todayStr() + '"')) + (allLocs().length > 1 ? field('For', sel('ploc', [['', tr('All branches')]].concat(allLocs().map((l) => [l.id, l.name])), '')) : '') + '</div><div class="hint">' + tr('Today and for all branches: the price changes now, everywhere, and ends any planned price already started. Otherwise it starts by itself on that day.') + '</div>' : '') +
     field('Reason <span class="hint">(optional)</span>', inp('note', '', 'placeholder="e.g. new stock cost more, market price, clearing old stock"')) + '</div>',
     foot: '<button class="btn grow" data-a="sheetClose">Cancel</button><button class="btn pri grow" id="psSave">Save price</button>' });
   const margin = () => { const m = $('#psMargin', sh); if (!m || !seeCost() || !x.avgCost) return; const v = num($('#psMax', sh).value); m.textContent = v ? 'Profit per unit: ' + F(v - x.avgCost) + ' (' + pct((v - x.avgCost) / x.avgCost * 100) + ' markup)' : ''; };
@@ -1329,8 +1362,16 @@ A.priceSet = (el) => {
     const hi = num(v.phigh); if (v.phigh !== undefined && hi && hi < mx) return toast('The highest price cannot be under the selling price', true);
     const packs = (p.packs || []).map((k, i) => (v['pk' + i] === undefined ? k : Object.assign({}, k, { price: num(v['pk' + i]) > 0 ? num(v['pk' + i]) : null }))); // per crate / case
     const np = Object.assign({}, p, { priceMax: mx, priceMin: mn || null, priceWholesale: ws || null, packs }, v.phigh !== undefined ? { priceHigh: hi || null } : {});
-    const logged = withPriceLog(p, np, 'Price change', v.note);
-    if (logged === np && JSON.stringify(packs) === JSON.stringify(p.packs || []) && num(np.priceHigh) === num(p.priceHigh)) { closeSheet(); return toast('No change'); }
+    if (dated && ((v.from && v.from !== todayStr()) || v.ploc)) { // starts later, or for one branch only
+      if (v.from < todayStr()) return toast(tr('The price cannot start before today'), true);
+      const e = { id: uid('pp_'), from: v.from || todayStr(), loc: v.ploc || '', max: mx, min: mn || null, high: hi || null, ws: ws || null, note: String(v.note || '').trim(), by: K.me.name || '', at: new Date().toISOString() };
+      const plan = (p.pricePlan || []).filter((q) => !(q.from === e.from && (q.loc || '') === e.loc)).concat([e]); const bad = KC.pricePlanCheck(plan); if (bad) return toast(bad, true);
+      if (await save('products', Object.assign({}, p, { pricePlan: plan }))) { closeSheet(); scheduleRender(); reopenHistory(p.id); toast(tr('Price planned') + ' · ' + F(mx) + ' · ' + fmtDate(e.from) + (e.loc ? ' · ' + locName(e.loc) : '')); }
+      return;
+    }
+    if (dated && (p.pricePlan || []).length) np.pricePlan = p.pricePlan.filter((e) => e.from > todayStr());
+    const logged = withPriceLog(dated ? KC.pricedAt(p, K.loc, todayStr()) : p, np, 'Price change', v.note);
+    if (logged === np && JSON.stringify(packs) === JSON.stringify(p.packs || []) && num(np.priceHigh) === num(x.priceHigh !== undefined ? x.priceHigh : p.priceHigh) && JSON.stringify(np.pricePlan || []) === JSON.stringify(p.pricePlan || [])) { closeSheet(); return toast('No change'); }
     if (await save('products', logged)) { closeSheet(); scheduleRender(); reopenHistory(p.id); toast('Price saved · ' + F(mx)); }
   };
 };
@@ -1348,12 +1389,14 @@ const trCanReceive = (t) => t.status === 'in_transit' && K.loc === (t.to || 'mai
 const trCanCancel = (t) => t.status === 'in_transit' && can('transfers') && K.loc === (t.from || 'main');
 const trCanSettle = (t) => trManager() && [t.from || 'main', KC.hoOf(S())].includes(K.loc);
 /** who does the next step, when it is not done here */
-const trWaitNote = (t) => t.status === 'in_transit' && K.loc !== (t.to || 'main') ? '<p class="small muted mb">' + ic('clock', 'sm') + ' ' + tr('Counted and received at') + ' <b>' + esc(locName(t.to)) + '</b>' + (allLocs().length > 1 && myLocs().some((l) => l.id === t.to) ? ' · ' + tr('switch to that place at the top to receive it') : '') + '.</p>' : KC.trState(t) === 'gap' && !trCanSettle(t) ? '<p class="small muted mb">' + tr('A manager settles the difference at') + ' ' + esc(locName(KC.hoOf(S()))) + (t.from && t.from !== KC.hoOf(S()) ? ' ' + tr('or') + ' ' + esc(locName(t.from)) : '') + '.</p>' : '';
+const trCanAsk = () => trGapsOn() && allLocs().length > 1 && (can('transfers') || can('sell') || can('stockEdit'));
+const trCanSend = (t) => t.status === 'requested' && can('transfers') && K.loc === (t.from || 'main');
+const trWaitNote = (t) => t.status === 'requested' ? '<p class="small muted mb">' + ic('clock', 'sm') + ' ' + tr('Nothing has left yet.') + ' ' + (trCanSend(t) ? tr('Send all or part of it, or refuse it.') : tr('Waiting for') + ' <b>' + esc(locName(t.from)) + '</b> ' + tr('to send it.')) + '</p>' : t.status === 'in_transit' && K.loc !== (t.to || 'main') ? '<p class="small muted mb">' + ic('clock', 'sm') + ' ' + tr('Counted and received at') + ' <b>' + esc(locName(t.to)) + '</b>' + (allLocs().length > 1 && myLocs().some((l) => l.id === t.to) ? ' · ' + tr('switch to that place at the top to receive it') : '') + '.</p>' : KC.trState(t) === 'gap' && !trCanSettle(t) ? '<p class="small muted mb">' + tr('A manager settles the difference at') + ' ' + esc(locName(KC.hoOf(S()))) + (t.from && t.from !== KC.hoOf(S()) ? ' ' + tr('or') + ' ' + esc(locName(t.from)) : '') + '.</p>' : '';
 const TR_STATE = { way: ['On the way', 'info'], ok: ['Confirmed', 'ok'], short: ['Short', 'bad'], extra: ['Extra', 'warn'], fixed: ['Corrected', 'ok'], settled: ['Settled', ''] };
 const trLineBadge = (l) => { const L = KC.trLine(l); const [t, c] = TR_STATE[L.state]; return '<span class="badge ' + c + '">' + t + (L.open ? ' ' + fmtQ(Math.abs(L.gap)) : '') + '</span>'; };
 /** a received transfer whose gaps were closed: what was lost (or found extra) is said in its status */
 const trClosedGap = (t) => (t.lines || []).reduce((a, l) => { const L = KC.trLine(l); return a + (L.state === 'settled' ? L.gap : 0); }, 0);
-const trBadge = (t) => t.gaps ? (KC.trState(t) === 'done' && trClosedGap(t) ? '<span class="badge ' + (trClosedGap(t) < 0 ? 'bad' : 'warn') + '">' + tr('Received') + ' · ' + fmtQ(Math.abs(trClosedGap(t))) + ' ' + tr(trClosedGap(t) < 0 ? 'missing' : 'extra') + '</span>' : ({ cancelled: '<span class="badge">Cancelled</span>', way: '<span class="badge info">On the way</span>', gap: '<span class="badge warn">Gap to settle</span>', done: '<span class="badge ok">Received</span>' })[KC.trState(t)]) : t.status === 'cancelled' ? '<span class="badge">Cancelled</span>' : t.status === 'in_transit' ? '<span class="badge info">On the way</span>' : (t.lines || []).some((l) => l.receivedQty !== undefined && num(l.receivedQty) < num(l.qty)) ? '<span class="badge bad">Received short</span>' : '<span class="badge ok">Received</span>';
+const trBadge = (t) => t.gaps ? (KC.trState(t) === 'done' && trClosedGap(t) ? '<span class="badge ' + (trClosedGap(t) < 0 ? 'bad' : 'warn') + '">' + tr('Received') + ' · ' + fmtQ(Math.abs(trClosedGap(t))) + ' ' + tr(trClosedGap(t) < 0 ? 'missing' : 'extra') + '</span>' : ({ cancelled: '<span class="badge">' + (t.declined ? 'Refused' : 'Cancelled') + '</span>', asked: '<span class="badge warn">Requested</span>', way: '<span class="badge info">On the way</span>', gap: '<span class="badge warn">Gap to settle</span>', done: '<span class="badge ok">Received</span>' })[KC.trState(t)]) : t.status === 'cancelled' ? '<span class="badge">Cancelled</span>' : t.status === 'in_transit' ? '<span class="badge info">On the way</span>' : (t.lines || []).some((l) => l.receivedQty !== undefined && num(l.receivedQty) < num(l.qty)) ? '<span class="badge bad">Received short</span>' : '<span class="badge ok">Received</span>';
 VIEWS.transfers = {
   render() {
     const L = allLocs();
@@ -1361,46 +1404,91 @@ VIEWS.transfers = {
     const list = K.raw.transfers.slice().sort((a, b) => (b.date + b.createdAt).localeCompare(a.date + a.createdAt));
     const waiting = list.filter((t) => t.status === 'in_transit' && t.to === K.loc);
     const gaps = list.filter((t) => KC.trState(t) === 'gap' && (can('allLocations') || t.to === K.loc || t.from === K.loc));
-    const row = (t) => { const n = (t.lines || []).reduce((a, l) => a + num(l.qty), 0); return '<div class="li" data-a="openTransfer" data-id="' + t.id + '"><div class="av' + (t.status === 'cancelled' ? ' ink' : '') + '">' + ic('ship', 'sm') + '</div><div class="grow"><div class="t">' + esc(locName(t.from)) + ' → ' + esc(locName(t.to)) + '</div><div class="tiny muted">' + fmtDate(t.date) + ' · ' + n + ' unit(s) · ' + esc(t.reason || '') + (t.by ? ' · ' + esc(t.by) : '') + '</div></div>' + trBadge(t) + '</div>'; };
+    const asked = list.filter((t) => t.status === 'requested' && t.from === K.loc);
     return '<p class="muted small mb">' + tr('Stock leaves a branch when it is sent, and enters the other branch only when it is counted there.') + ' ' + tr(trGapsOn() ? 'A difference stays open until a manager settles it.' : 'Anything missing is recorded as a loss.') + '</p>' +
+      (asked.length ? '<h2 class="mb">' + tr('Requests to answer') + '</h2>' + trTable(asked, 'trAsked') : '') +
       (waiting.length ? '<h2 class="mb">Arriving at ' + esc(locName(K.loc)) + '</h2>' + trTable(waiting, 'trWaiting') : '') +
       (gaps.length ? '<h2 class="mb">Gaps to settle</h2>' + trTable(gaps, 'trGaps') : '') +
-      (can('transfers') ? '<div class="row wrap mb"><button class="btn pri" data-a="newTransfer">' + ic('plus') + 'Send stock to a branch</button></div>' : '') +
+      (can('transfers') || trCanAsk() ? '<div class="row wrap mb">' + (can('transfers') ? '<button class="btn pri" data-a="newTransfer">' + ic('plus') + 'Send stock to a branch</button>' : '') + (trCanAsk() ? '<button class="btn' + (can('transfers') ? '' : ' pri') + '" data-a="askStock">' + ic('dl') + 'Ask another branch for stock</button>' : '') + '</div>' : '') +
       trTable(list, 'trList');
   },
 };
-A.newTransfer = () => {
-  const L = myLocs().length > 1 || can('allLocations') ? allLocs() : allLocs(); const st = { from: K.loc, to: (L.find((l) => l.id !== K.loc) || {}).id, lines: [] };
-  const sh = openSheet({ title: 'Send stock', wide: true, body: '', foot: '<button class="btn grow" data-a="sheetClose">Cancel</button><button class="btn pri grow" id="trGo">' + ic('ship') + 'Send</button>' });
+const trNo = () => { const d = new Date(); return 'T' + String(d.getFullYear()).slice(2) + pad2(d.getMonth() + 1) + pad2(d.getDate()) + '-' + Math.random().toString(36).slice(2, 5).toUpperCase(); };
+/* ---------- ask another branch for stock (Brocan): the request becomes the transfer when that branch sends it ---------- */
+A.askStock = (el) => {
+  const old = el && el.dataset && el.dataset.id ? byId('transfers', el.dataset.id) : null; const to = old ? old.to : K.loc; const places = allLocs().filter((l) => l.id !== to); if (!places.length) return;
+  const st = { from: old ? old.from : (places.find((l) => l.id === KC.hoOf(S())) || places[0]).id, days: 14, note: old ? old.requestNote || '' : '', lines: old ? old.lines.map((l) => ({ productId: l.productId, reqQty: num(l.reqQty) })) : [] };
+  const sh = openSheet({ title: (old ? tr('Change the request') : tr('Ask for stock')) + ' · ' + locName(to), wide: true, body: '', foot: '<button class="btn grow" data-a="sheetClose">Cancel</button><button class="btn pri grow" id="rqGo">' + ic('check') + (old ? 'Save' : 'Send the request') + '</button>' });
+  const at = (pid, loc) => Math.max(0, num(((K.C.prodX[pid] || {}).byLoc || {})[loc])); const nm = (pid) => (byId('products', pid) || {}).name || '?';
+  const base = old ? Object.assign({}, K.raw, { transfers: K.raw.transfers.filter((t) => t.id !== old.id) }) : K.raw; // its own request is not "already asked"
+  const put = (pid, q) => { const ex = st.lines.find((l) => l.productId === pid); if (ex) ex.reqQty = q; else st.lines.push({ productId: pid, reqQty: q }); };
+  const draw = (q) => {
+    const sug = KC.requestSuggest(base, K.C, to, st.from, todayStr(), st.days).filter((x) => !st.lines.some((l) => l.productId === x.productId));
+    const prods = q ? K.raw.products.filter((p) => !p.archived && at(p.id, st.from) > 0 && p.name.toLowerCase().includes(q.toLowerCase())).sort((a, b) => a.name.localeCompare(b.name)).slice(0, 30) : [];
+    setSheetBody(sh, '<div class="grid2 mb">' + field('Ask', sel('from', places.map((l) => [l.id, l.name]), st.from, 'id="rqFrom"')) + field('Note (optional)', inp('note', st.note, 'id="rqNote" maxlength="300"')) + '</div>' +
+      (st.lines.length ? '<div class="card pad mb"><h3 class="mb">' + tr('Asking for') + '</h3>' + st.lines.map((l, i) => '<div class="row between cl"><span>' + esc(nm(l.productId)) + ' <span class="tiny faint">' + fmtQ(at(l.productId, to)) + ' ' + tr('here') + ' · ' + fmtQ(at(l.productId, st.from)) + ' ' + tr('at') + ' ' + esc(locName(st.from)) + '</span></span><div class="row gap6"><input class="inp" style="width:80px" inputmode="numeric" value="' + l.reqQty + '" data-rqq="' + i + '" aria-label="' + esc(nm(l.productId)) + '"><button class="icon-btn" data-rqrm="' + i + '" aria-label="' + esc(tr('Remove')) + '">' + ic('trash', 'sm') + '</button></div></div>').join('') + '</div>' : '') +
+      '<div class="card mb"><div class="pad row between wrap gap6"><div><b>' + tr('Suggested') + '</b><div class="tiny muted">' + tr('From what you sold in the last 30 days, what is left here and what is already coming.') + '</div></div><div class="row gap6">' + sel('days', [[7, tr('For 7 days')], [14, tr('For 14 days')], [30, tr('For 30 days')], [60, tr('For 60 days')]], st.days, 'id="rqDays" aria-label="Days"') + (sug.length ? '<button type="button" class="btn sm pri" id="rqAll">' + tr('Use all') + '</button>' : '') + '</div></div>' +
+        (sug.length ? '<div class="tw"><table class="t"><thead><tr><th>Item</th><th class="r">' + tr('Sold (30 days)') + '</th><th class="r">' + tr('Here') + '</th><th class="r">' + tr('Coming') + '</th><th class="r">' + tr('There') + '</th><th class="r">' + tr('Suggested') + '</th><th></th></tr></thead><tbody>' + sug.slice(0, 40).map((x) => '<tr><td>' + esc(x.name) + '</td><td class="r">' + fmtQ(x.sold) + '</td><td class="r">' + fmtQ(x.here) + '</td><td class="r">' + (x.coming ? fmtQ(x.coming) : '—') + '</td><td class="r">' + fmtQ(x.there) + '</td><td class="r"><b>' + fmtQ(x.suggest) + '</b></td><td class="r"><button type="button" class="btn sm" data-rqadd="' + esc(x.productId) + '" data-q="' + x.suggest + '">' + tr('Add') + '</button></td></tr>').join('') + '</tbody></table></div>' : '<div class="empty small">' + (st.lines.length ? tr('Nothing more to suggest.') : tr('Nothing to suggest: enough stock here, or no sales yet.')) + '</div>') + '</div>' +
+      '<div class="search mb">' + ic('search') + '<input class="inp" id="rqQ" placeholder="' + esc(tr('Search item at') + ' ' + locName(st.from)) + '" value="' + esc(q || '') + '"></div>' + (q ? '<div class="card list">' + (prods.map((p) => '<div class="li" data-rqadd="' + p.id + '" data-q="1">' + thumb(p, 36, 9) + '<div class="grow t">' + esc(p.name) + '</div><span class="small muted">' + fmtQ(at(p.id, st.from)) + ' ' + tr('there') + '</span>' + ic('plus', 'sm') + '</div>').join('') || '<div class="empty small">' + tr('No stock at this branch.') + '</div>') + '</div>' : ''));
+    $('#rqFrom', sh).onchange = (e) => { st.from = e.target.value; draw(); }; $('#rqNote', sh).oninput = (e) => { st.note = e.target.value; }; $('#rqDays', sh).onchange = (e) => { st.days = num(e.target.value); draw(q); };
+    if ($('#rqAll', sh)) $('#rqAll', sh).onclick = () => { sug.forEach((x) => put(x.productId, x.suggest)); draw(); };
+    $$('[data-rqadd]', sh).forEach((b) => (b.onclick = () => { if (!st.lines.some((l) => l.productId === b.dataset.rqadd)) put(b.dataset.rqadd, num(b.dataset.q)); draw(); }));
+    $$('[data-rqq]', sh).forEach((i) => (i.oninput = () => { st.lines[+i.dataset.rqq].reqQty = Math.max(0, num(i.value)); }));
+    $$('[data-rqrm]', sh).forEach((b) => (b.onclick = () => { st.lines.splice(+b.dataset.rqrm, 1); draw(q); }));
+    $('#rqQ', sh).oninput = (e) => { clearTimeout(sh._t); sh._t = setTimeout(() => { draw(e.target.value); const i = $('#rqQ', sh); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250); };
+  };
+  draw();
+  $('#rqGo', sh).onclick = async (e) => {
+    const lines = st.lines.filter((l) => l.reqQty > 0).map((l) => ({ productId: l.productId, qty: 0, reqQty: l.reqQty, alloc: [] })); if (!lines.length) return toast(tr('Choose the items you need'), true);
+    e.target.disabled = true; const d = new Date();
+    const t = Object.assign({}, old || { id: uid('t_'), no: trNo(), to, date: todayStr(), reqDate: todayStr(), reqBy: K.me.name || '', reqById: K.me.id || '', reqAt: d.toISOString(), reason: KC.TRANSFER_REASONS[0] }, { from: st.from, status: 'requested', gaps: true, requestNote: st.note.trim(), lines });
+    if (await save('transfers', t)) { closeSheet(); if (old) closeSheet(); scheduleRender(); toast(tr('Request sent to') + ' ' + locName(st.from)); trOpenGaps(byId('transfers', t.id)); }
+    e.target.disabled = false;
+  };
+};
+A.newTransfer = () => sendStock();
+/** send stock: a new transfer, or the answer to a request (req) — all of it, a part, or other items too */
+function sendStock(req) {
+  const L = myLocs().length > 1 || can('allLocations') ? allLocs() : allLocs(); const st = { from: K.loc, to: req ? req.to : (L.find((l) => l.id !== K.loc) || {}).id, date: todayStr(), lines: [] };
+  const sh = openSheet({ title: req ? tr('Send') + ' ' + (req.no || '') + ' · ' + locName(req.to) : 'Send stock', wide: true, body: '', foot: '<button class="btn grow" data-a="sheetClose">Cancel</button><button class="btn pri grow" id="trGo">' + ic('ship') + 'Send</button>' });
   const availAt = (pid, loc) => { const x = K.C.prodX[pid]; return x ? Math.max(0, x.byLoc[loc] || 0) : 0; };
+  if (req) { st.reason = req.reason; st.lines = (req.lines || []).map((l) => ({ productId: l.productId, reqQty: num(l.reqQty), qty: Math.min(num(l.reqQty), availAt(l.productId, st.from)) })); }
   const fromOpts = L.filter((l) => l.id === K.loc); // stock leaves from the place you are working at (switch place at the top to send from another)
   const draw = (q) => {
     const prods = K.raw.products.filter((p) => availAt(p.id, st.from) > 0 && (!q || p.name.toLowerCase().includes(q.toLowerCase()))).sort((a, b) => a.name.localeCompare(b.name)).slice(0, 60);
-    setSheetBody(sh, '<div class="grid2 mb">' + field('From', sel('from', fromOpts.map((l) => [l.id, l.name]), st.from, 'id="trFrom"')) + field('To', sel('to', L.filter((l) => l.id !== st.from).map((l) => [l.id, l.name]), st.to, 'id="trTo"')) + field('Reason', sel('reason', KC.TRANSFER_REASONS, st.reason || KC.TRANSFER_REASONS[0], 'id="trReason"')) + field('Carried by (driver / staff)', inp('carrier', st.carrier || '', 'id="trCarrier"')) + '</div>' +
-      (st.lines.length ? '<div class="card pad mb"><h3 class="mb">Sending</h3>' + st.lines.map((l, i) => '<div class="row between cl"><span>' + esc((byId('products', l.productId) || {}).name) + ' <span class="tiny faint">' + availAt(l.productId, st.from) + ' here · ' + Math.max(0, availAt(l.productId, st.from) - l.qty) + ' left after</span></span><div class="row gap6"><input class="inp" style="width:80px" inputmode="numeric" value="' + l.qty + '" data-trq="' + i + '"><button class="icon-btn" data-trrm="' + i + '">' + ic('trash', 'sm') + '</button></div></div>').join('') + '</div>' : '') +
+    setSheetBody(sh, '<div class="grid2 mb">' + field('From', sel('from', fromOpts.map((l) => [l.id, l.name]), st.from, 'id="trFrom"')) + field('To', sel('to', L.filter((l) => (req ? l.id === req.to : l.id !== st.from)).map((l) => [l.id, l.name]), st.to, 'id="trTo"')) + field('Reason', sel('reason', KC.TRANSFER_REASONS, st.reason || KC.TRANSFER_REASONS[0], 'id="trReason"')) + field('Carried by (driver / staff)', inp('carrier', st.carrier || '', 'id="trCarrier"')) + (trGapsOn() ? field('Sent on', inp('sentOn', st.date, 'type="date" id="trDate" max="' + todayStr() + '"')) : '') + '</div>' + (req && req.requestNote ? '<div class="alert info mb">' + esc(req.reqBy || '') + ': ' + esc(req.requestNote) + '</div>' : '') +
+      (st.lines.length ? '<div class="card pad mb"><h3 class="mb">Sending</h3>' + st.lines.map((l, i) => '<div class="row between cl"><span>' + esc((byId('products', l.productId) || {}).name) + (l.reqQty ? ' <b class="tiny">' + tr('asked') + ' ' + fmtQ(l.reqQty) + '</b>' : '') + ' <span class="tiny faint">' + availAt(l.productId, st.from) + ' here · ' + Math.max(0, availAt(l.productId, st.from) - l.qty) + ' left after</span></span><div class="row gap6"><input class="inp" style="width:80px" inputmode="numeric" value="' + l.qty + '" data-trq="' + i + '"><button class="icon-btn" data-trrm="' + i + '">' + ic('trash', 'sm') + '</button></div></div>').join('') + '</div>' : '') +
       '<div class="search mb">' + ic('search') + '<input class="inp" id="trQ" placeholder="Search item at ' + esc(locName(st.from)) + '" value="' + esc(q || '') + '"></div><div class="card list">' + (prods.map((p) => '<div class="li" data-tradd="' + p.id + '">' + thumb(p, 36, 9) + '<div class="grow t">' + esc(p.name) + '</div><span class="small muted">' + availAt(p.id, st.from) + ' here</span>' + ic('plus', 'sm') + '</div>').join('') || '<div class="empty small">No stock at this branch.</div>') + '</div>');
     $('#trFrom', sh).onchange = (e) => { st.from = e.target.value; st.lines = []; if (st.to === st.from) st.to = (L.find((l) => l.id !== st.from) || {}).id; draw(); };
     $('#trTo', sh).onchange = (e) => { st.to = e.target.value; };
     $('#trReason', sh).onchange = (e) => { st.reason = e.target.value; };
-    $('#trCarrier', sh).oninput = (e) => { st.carrier = e.target.value; };
+    $('#trCarrier', sh).oninput = (e) => { st.carrier = e.target.value; }; if ($('#trDate', sh)) $('#trDate', sh).onchange = (e) => { st.date = e.target.value || todayStr(); };
     $('#trQ', sh).oninput = (e) => { clearTimeout(sh._t); sh._t = setTimeout(() => { draw(e.target.value); const i = $('#trQ', sh); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250); };
     $$('[data-tradd]', sh).forEach((el) => (el.onclick = () => { const pid = el.dataset.tradd; const ex = st.lines.find((l) => l.productId === pid); if (ex) ex.qty = Math.min(ex.qty + 1, availAt(pid, st.from)); else st.lines.push({ productId: pid, qty: 1 }); draw($('#trQ', sh).value); }));
     $$('[data-trq]', sh).forEach((el) => (el.oninput = () => { const l = st.lines[+el.dataset.trq]; const have = availAt(l.productId, st.from); l.qty = Math.max(0, Math.min(Math.floor(num(el.value)), have));
       const lab = el.closest('.cl') && el.closest('.cl').querySelector('.tiny.faint'); if (lab) lab.textContent = tr(have + ' here · ' + Math.max(0, have - l.qty) + ' left after');
       el.classList.toggle('bad', num(el.value) > have); }));
-    $$('[data-trrm]', sh).forEach((el) => (el.onclick = () => { st.lines.splice(+el.dataset.trrm, 1); draw($('#trQ', sh).value); }));
+    $$('[data-trrm]', sh).forEach((el) => (el.onclick = () => { const l = st.lines[+el.dataset.trrm]; if (l.reqQty) l.qty = 0; else st.lines.splice(+el.dataset.trrm, 1); draw($('#trQ', sh).value); }));
   };
   draw();
   $('#trGo', sh).onclick = async (e) => {
     if (!st.to || st.from === st.to) return toast('Choose two different branches', true);
     const lines = []; for (const l of st.lines.filter((x) => x.qty > 0)) { const alloc = KC.allocate(K.C, K.raw.lots, l.productId, l.qty, {}, null, st.from); if (!alloc) return toast('Not enough ' + (byId('products', l.productId) || {}).name + ' at ' + locName(st.from), true); lines.push({ productId: l.productId, qty: l.qty, alloc }); }
     if (!lines.length) return toast('Add items to send', true);
+    if (st.date > todayStr()) return toast(tr('The day it was sent cannot be in the future'), true);
+    if (req) {
+      const cur = JSON.parse(JSON.stringify(byId('transfers', req.id) || req)); if (cur.status !== 'requested') return toast(tr('This request was already answered'), true);
+      const by = {}; lines.forEach((l) => (by[l.productId] = l)); const out = cur.lines.map((l) => { const s = by[l.productId]; delete by[l.productId]; return { productId: l.productId, reqQty: num(l.reqQty), qty: s ? s.qty : 0, alloc: s ? s.alloc : [] }; }).concat(Object.values(by));
+      e.target.disabled = true;
+      if (await save('transfers', Object.assign(cur, { status: 'in_transit', date: st.date, reason: st.reason || cur.reason, carrier: st.carrier || '', lines: out, by: K.me.name || '', byId: K.me.id || '', sentAt: new Date().toISOString() }))) { closeSheet(); closeSheet(); scheduleRender(); toast(tr('Sent') + ' · ' + locName(cur.to) + ' ' + tr('counts it on arrival')); trOpenGaps(byId('transfers', cur.id)); }
+      e.target.disabled = false; return;
+    }
     e.target.disabled = true;
     const d = new Date();
-    if (await save('transfers', { id: uid('t_'), no: 'T' + String(d.getFullYear()).slice(2) + pad2(d.getMonth() + 1) + pad2(d.getDate()) + '-' + Math.random().toString(36).slice(2, 5).toUpperCase(), date: todayStr(), from: st.from, to: st.to, reason: st.reason || KC.TRANSFER_REASONS[0], carrier: st.carrier || '', lines, status: 'in_transit', gaps: trGapsOn(), by: K.me.name || '', byId: K.me.id || '', sentAt: d.toISOString() })) { closeSheet(); scheduleRender(); toast(tr('Sent') + ' · ' + locName(st.to) + ' ' + tr('counts it on arrival')); }
+    if (await save('transfers', { id: uid('t_'), no: trNo(), date: st.date, from: st.from, to: st.to, reason: st.reason || KC.TRANSFER_REASONS[0], carrier: st.carrier || '', lines, status: 'in_transit', gaps: trGapsOn(), by: K.me.name || '', byId: K.me.id || '', sentAt: d.toISOString() })) { closeSheet(); scheduleRender(); toast(tr('Sent') + ' · ' + locName(st.to) + ' ' + tr('counts it on arrival')); }
     e.target.disabled = false;
   };
-};
+}
 A.openTransfer = (el) => {
   const t = byId('transfers', el.dataset.id); if (!t) return;
   if (t.gaps) return trOpenGaps(t);
@@ -1428,27 +1516,37 @@ A.openTransfer = (el) => {
 /* ---------- a transfer with open gaps: count on arrival, then settle any difference ---------- */
 function trOpenGaps(t) {
   const P = (l) => byId('products', l.productId) || { name: l.name || '?' };
-  const way = t.status === 'in_transit'; const canReceive = trCanReceive(t); const mgr = trCanSettle(t);
+  const way = t.status === 'in_transit', asked = t.status === 'requested' || (t.status === 'cancelled' && !!t.reqDate && !t.sentAt); const hasReq = (t.lines || []).some((l) => num(l.reqQty)); const rq = (l) => (hasReq ? '<td class="r">' + (num(l.reqQty) ? fmtQ(num(l.reqQty)) : '—') + '</td>' : ''); const canReceive = trCanReceive(t); const mgr = trCanSettle(t);
   const was = (now, orig) => (now !== orig ? '<s class="faint">' + fmtQ(orig) + '</s> ' : '') + '<b>' + fmtQ(now) + '</b>';
   const rows = (t.lines || []).map((l, i) => { const L = KC.trLine(l);
-    if (way) return '<tr><td>' + esc(P(l).name) + '</td><td class="r"><b>' + fmtQ(L.sent) + '</b></td><td class="r">' + (canReceive ? '<input class="inp r tr-cnt" data-rq="' + i + '" inputmode="decimal" placeholder="0" aria-label="Counted">' : '—') + '</td><td></td></tr>';
-    return '<tr><td>' + esc(P(l).name) + (l.cause && L.gap ? '<div class="tiny muted">' + esc(l.cause) + '</div>' : '') + '</td><td class="r">' + was(L.sent, num(l.qty)) + '</td><td class="r">' + was(L.got, num(l.receivedQty)) + '</td><td class="r nowrap">' + trLineBadge(l) +
+    if (asked) return '<tr><td>' + esc(P(l).name) + '</td>' + rq(l) + (trCanSend(t) ? '<td class="r">' + fmtQ(Math.max(0, num(((K.C.prodX[l.productId] || {}).byLoc || {})[t.from]))) + '</td>' : '') + '</tr>';
+    if (!num(l.qty) && num(l.reqQty)) return '<tr><td>' + esc(P(l).name) + '</td>' + rq(l) + '<td class="r">0</td><td class="r">—</td><td class="r"><span class="badge">' + tr('Not sent') + '</span></td></tr>'; // asked for, not sent
+    if (way) return '<tr><td>' + esc(P(l).name) + '</td>' + rq(l) + '<td class="r"><b>' + fmtQ(L.sent) + '</b></td><td class="r">' + (canReceive ? '<input class="inp r tr-cnt" data-rq="' + i + '" inputmode="decimal" placeholder="0" aria-label="Counted">' : '—') + '</td><td></td></tr>';
+    return '<tr><td>' + esc(P(l).name) + (l.cause && L.gap ? '<div class="tiny muted">' + esc(l.cause) + '</div>' : '') + '</td>' + rq(l) + '<td class="r">' + was(L.sent, num(l.qty)) + '</td><td class="r">' + was(L.got, num(l.receivedQty)) + '</td><td class="r nowrap">' + trLineBadge(l) +
       (mgr && (L.open || L.state === 'fixed' || L.state === 'settled') ? ' <button type="button" class="btn sm' + (L.open ? ' pri' : '') + '" data-trfix="' + i + '">' + (L.open ? 'Settle' : 'Change') + '</button>' : '') + '</td></tr>'; }).join('');
   const st = KC.trState(t);
   const sh = openSheet({ title: (t.no ? t.no + ' · ' : '') + locName(t.from) + ' → ' + locName(t.to), wide: true,
-    body: '<div class="row between mb"><div class="tiny muted">' + tr('Sent') + ' ' + fmtDate(t.date) + ' · ' + esc(t.by || '—') + (t.carrier ? ' · ' + tr('carried by') + ' ' + esc(t.carrier) : '') + (t.receivedBy ? '<br>' + tr('Counted by') + ' ' + esc(t.receivedBy) + ' · ' + fmtDT(t.receivedAt) : '') + '</div>' + trBadge(t) + '</div>' +
+    body: '<div class="row between mb"><div class="tiny muted">' + trSteps(t).map((x) => '<div><b>' + esc(x[0]) + '</b> ' + esc(x[1]) + '</div>').join('') + '</div>' + trBadge(t) + '</div>' +
       (canReceive ? '<div class="row between mb gap6"><span class="small muted">' + tr('Count what arrived and type it. Only that enters') + ' ' + esc(locName(t.to)) + '.</span><button type="button" class="btn sm" id="trAll">All arrived</button></div>' : '') +
+      (canReceive ? '<div class="grid2 mb">' + field('Received on', inp('recvOn', todayStr(), 'type="date" id="trRDate" min="' + esc(KC.trSentDay(t)) + '" max="' + todayStr() + '"')) + '</div>' : '') +
       trWaitNote(t) +
-      '<div class="tw"><table class="t tr-tbl"><thead><tr><th>Item</th><th class="r">Sent</th><th class="r">' + (way ? 'Counted' : 'Received') + '</th><th class="r"></th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+      '<div class="tw"><table class="t tr-tbl"><thead><tr><th>Item</th>' + (hasReq ? '<th class="r">Asked</th>' : '') + (asked ? (trCanSend(t) ? '<th class="r">' + tr('In stock here') + '</th>' : '') : '<th class="r">Sent</th><th class="r">' + (way ? 'Counted' : 'Received') + '</th><th class="r"></th>') + '</tr></thead><tbody>' + rows + '</tbody></table></div>' +
       ((t.fixLog || []).length ? '<details class="mt"><summary class="small muted">Changes (' + t.fixLog.length + ')</summary><ul class="tiny muted tr-log">' + t.fixLog.slice().reverse().map((g) => '<li>' + fmtDT(g.at) + ' · ' + esc(g.by || '') + ' · ' + esc(P(t.lines[g.line] || {}).name) + ': ' + ({ sentFix: 'sent', recvFix: 'received', cause: 'cause', settled: 'closed' })[g.field] + ' ' + esc(String(g.from ?? '—')) + ' → ' + esc(String(g.to ?? '—')) + '</li>').join('') + '</ul></details>' : ''),
-    foot: '<button class="btn" id="trSlip">' + ic('dl', 'sm') + 'Slip</button>' + (trCanCancel(t) ? '<button class="btn danger" id="trCancel">Cancel</button>' : '') + (canReceive ? '<button class="btn pri grow" id="trRecv">' + ic('check') + 'Receive at ' + esc(locName(t.to)) + '</button>' : '<button class="btn grow" data-a="sheetClose">Close</button>') });
-  $('#trSlip', sh).onclick = () => trSlip(byId('transfers', t.id));
+    foot: '<button class="btn" id="trSlip">' + ic('dl', 'sm') + 'Slip</button><button class="btn" id="trWa">' + ic('copy', 'sm') + 'Copy for WhatsApp</button>' +
+      (t.status === 'requested' && K.loc === t.to && trCanAsk() ? '<button class="btn danger" id="trBack">' + tr('Take it back') + '</button><button class="btn" data-a="askStock" data-id="' + t.id + '">' + tr('Change') + '</button>' : '') + (trCanSend(t) ? '<button class="btn danger" id="trRefuse">' + tr('Refuse') + '</button><button class="btn pri grow" id="trSend">' + ic('ship') + tr('Send it') + '</button>' : '') + (trCanCancel(t) ? '<button class="btn danger" id="trCancel">Cancel</button>' : '') + (canReceive ? '<button class="btn pri grow" id="trRecv">' + ic('check') + 'Receive at ' + esc(locName(t.to)) + '</button>' : trCanSend(t) ? '' : '<button class="btn grow" data-a="sheetClose">Close</button>') });
+  sh.classList.add('tr-sheet');
+  $('#trSlip', sh).onclick = () => trSlip(byId('transfers', t.id)); $('#trWa', sh).onclick = () => copyText(trText(byId('transfers', t.id)));
+  const close = async (why, msg) => { if (await save('transfers', Object.assign({}, byId('transfers', t.id), { status: 'cancelled', declined: K.loc !== t.to, cancelReason: why, cancelledBy: K.me.name || '', cancelledAt: new Date().toISOString() }))) { closeSheet(); scheduleRender(); toast(msg); } };
+  if ($('#trBack', sh)) $('#trBack', sh).onclick = async () => { if (await confirmBox(tr('Take this request back? Nothing has been sent yet.'), tr('Take it back'), true)) close('', tr('Request taken back')); };
+  if ($('#trRefuse', sh)) $('#trRefuse', sh).onclick = async () => { const why = await askReason(tr('Refuse this request?'), ['Not enough stock', 'Asked by mistake', 'Will be sent later', 'Other'], tr('Refuse')); if (why !== null) close(why, tr('Request refused')); };
+  if ($('#trSend', sh)) $('#trSend', sh).onclick = () => sendStock(byId('transfers', t.id));
   if ($('#trAll', sh)) $('#trAll', sh).onclick = () => $$('[data-rq]', sh).forEach((x) => (x.value = KC.trLine(t.lines[+x.dataset.rq]).sent));
   if ($('#trCancel', sh)) $('#trCancel', sh).onclick = async () => { if (await confirmBox('Cancel this transfer? The stock goes back to ' + locName(t.from) + '.', 'Cancel transfer', true)) { await save('transfers', Object.assign({}, byId('transfers', t.id), { status: 'cancelled' })); closeSheet(); scheduleRender(); } };
   if ($('#trRecv', sh)) $('#trRecv', sh).onclick = async (e) => {
     const ins = $$('[data-rq]', sh); const empty = ins.find((x) => x.value.trim() === '');
     if (empty) { empty.focus(); return toast('Type what you counted for every item (0 if nothing came)', true); }
-    const cur = JSON.parse(JSON.stringify(byId('transfers', t.id))); ins.forEach((x) => (cur.lines[+x.dataset.rq].receivedQty = Math.max(0, num(x.value))));
+    const on = ($('#trRDate', sh) || {}).value || todayStr(); if (on < KC.trSentDay(t) || on > todayStr()) return toast(tr('The day it was received cannot be before the day it was sent, or in the future'), true);
+    const cur = JSON.parse(JSON.stringify(byId('transfers', t.id))); cur.receivedDate = on; cur.lines.forEach((l) => { if (!num(l.qty)) l.receivedQty = 0; }); ins.forEach((x) => (cur.lines[+x.dataset.rq].receivedQty = Math.max(0, num(x.value))));
     const open = cur.lines.filter((l) => KC.trLine(l).open).length;
     if (open && !(await confirmBox(open + ' item' + (open === 1 ? '' : 's') + ' ' + tr('do not match what was sent.') + ' ' + locName(t.to) + ' ' + tr('gets what you counted, and the difference stays open for a manager to settle.'), 'Receive'))) return;
     e.target.disabled = true; cur.status = 'received';
@@ -1484,13 +1582,30 @@ function trSettle(tid, i) {
     e.target.disabled = false;
   };
 }
-/** the delivery slip: travels with the goods; the receiver writes the count and signs */
+/** the stages of a transfer: [stage, who and when] */
+function trSteps(t) {
+  const w = (d, by, more) => [d ? fmtDate(String(d).slice(0, 10)) : '', by, more].filter(Boolean).join(' · '); const out = [];
+  if (t.reqDate) out.push([tr('Requested'), w(t.reqDate, t.reqBy, t.requestNote)]);
+  if (t.status === 'cancelled') { if (t.sentAt || !t.reqDate) out.push([tr('Sent'), w(t.date, t.by)]); out.push([tr(t.declined ? 'Refused' : 'Cancelled'), w(t.cancelledAt, t.cancelledBy, t.cancelReason ? tr(t.cancelReason) : '')]); return out; }
+  if (t.status !== 'requested') out.push([tr('Sent'), w(t.date, t.by, t.carrier ? tr('carried by') + ' ' + t.carrier : '')]);
+  if (t.status === 'received') out.push([tr('Received'), w(KC.trRecvDay(t), t.receivedBy, t.receiveNote)]);
+  return out;
+}
+/** the same slip as text, for WhatsApp */
+function trText(t) {
+  const st = KC.trState(t); const T = { asked: 'Stock request', way: 'Delivery slip', gap: 'Receipt slip', done: 'Receipt slip', cancelled: 'Cancelled transfer' }[st];
+  return ['*' + tr(T) + ' ' + (t.no || '') + '*', locName(t.from) + ' → ' + locName(t.to)].concat(trSteps(t).map((x) => x[0] + ': ' + x[1])).concat(['']).concat((t.lines || []).map((l) => { const L = KC.trLine(l); const p = [];
+    if (num(l.reqQty)) p.push(tr('asked') + ' ' + fmtQ(num(l.reqQty))); if (st !== 'asked' && (t.sentAt || !t.reqDate)) p.push(tr('sent') + ' ' + fmtQ(L.sent)); if (L.got !== null && num(l.qty)) p.push(tr('received') + ' ' + fmtQ(L.got) + (L.gap ? ' (' + (L.gap > 0 ? '+' : '') + fmtQ(L.gap) + ')' : ''));
+    return '• ' + ((byId('products', l.productId) || {}).name || l.name || '?') + ': ' + p.join(' · '); })).join('\n');
+}
+/** one slip for every stage (request, delivery, receipt): it travels with the goods; the receiver writes the count and signs */
 function trSlip(t) {
   const P = (l) => byId('products', l.productId) || { name: l.name || '?' }; const B = S();
-  const rows = (t.lines || []).map((l) => { const L = KC.trLine(l); return '<tr><td>' + esc(P(l).name) + '</td><td class="r">' + fmtQ(L.sent) + '</td><td class="r">' + (L.got === null ? '' : fmtQ(L.got)) + '</td><td class="r">' + (L.gap ? (L.gap > 0 ? '+' : '') + fmtQ(L.gap) : '') + '</td></tr>'; }).join('');
+  const st = KC.trState(t), hasReq = (t.lines || []).some((l) => num(l.reqQty)); const asked = st === 'asked';
+  const rows = (t.lines || []).map((l) => { const L = KC.trLine(l); return '<tr><td>' + esc(P(l).name) + '</td>' + (hasReq ? '<td class="r">' + (num(l.reqQty) ? fmtQ(num(l.reqQty)) : '') + '</td>' : '') + '<td class="r">' + (asked ? '' : fmtQ(L.sent)) + '</td><td class="r">' + (L.got === null ? '' : fmtQ(L.got)) + '</td><td class="r">' + (L.gap ? (L.gap > 0 ? '+' : '') + fmtQ(L.gap) : '') + '</td></tr>'; }).join('');
   const html = '<!doctype html><html><head><meta charset="utf-8"><title>' + esc(t.no || 'Transfer') + '</title><style>body{font:13px/1.4 system-ui,sans-serif;margin:24px;color:#111}h1{font-size:18px;margin:0 0 4px}.m{color:#555;margin:0 0 14px}table{width:100%;border-collapse:collapse;margin-top:8px}th,td{border:1px solid #ccc;padding:6px 8px;text-align:left}th{background:#f4f4f4}.r{text-align:right}.sig{display:flex;gap:24px;margin-top:40px}.sig div{flex:1;border-top:1px solid #999;padding-top:6px;color:#555}</style></head><body>' +
-    '<h1>' + esc(B.businessName || '') + ' · ' + tr('Delivery slip') + ' ' + esc(t.no || '') + '</h1><p class="m">' + esc(locName(t.from)) + ' → ' + esc(locName(t.to)) + ' · ' + tr('sent') + ' ' + fmtDate(t.date) + (t.by ? ' · ' + esc(t.by) : '') + (t.carrier ? ' · ' + tr('carried by') + ' ' + esc(t.carrier) : '') + '</p>' +
-    '<table><thead><tr><th>' + tr('Item') + '</th><th class="r">' + tr('Sent') + '</th><th class="r">' + tr('Received') + '</th><th class="r">' + tr('Difference') + '</th></tr></thead><tbody>' + rows + '</tbody></table>' +
+    '<h1>' + esc(B.businessName || '') + ' · ' + tr(asked ? 'Stock request' : st === 'way' ? 'Delivery slip' : st === 'cancelled' ? 'Cancelled transfer' : 'Receipt slip') + ' ' + esc(t.no || '') + '</h1><p class="m"><b>' + esc(locName(t.from)) + ' → ' + esc(locName(t.to)) + '</b>' + trSteps(t).map((x) => '<br>' + esc(x[0]) + ': ' + esc(x[1])).join('') + '</p>' +
+    '<table><thead><tr><th>' + tr('Item') + '</th>' + (hasReq ? '<th class="r">' + tr('Asked') + '</th>' : '') + '<th class="r">' + tr('Sent') + '</th><th class="r">' + tr('Received') + '</th><th class="r">' + tr('Difference') + '</th></tr></thead><tbody>' + rows + '</tbody></table>' +
     '<div class="sig"><div>' + tr('Sender: name, date, signature') + '</div><div>' + tr('Receiver: name, date, signature') + '</div></div></body></html>';
   const f = document.createElement('iframe'); f.style.cssText = 'position:fixed;width:0;height:0;border:0;right:0;bottom:0'; document.body.appendChild(f);
   f.contentDocument.open(); f.contentDocument.write(html); f.contentDocument.close(); setTimeout(() => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { } setTimeout(() => f.remove(), 2000); }, 250);
@@ -1538,7 +1653,7 @@ function shipTable(ships, tid, empty, mode) {
   });
 }
 function trTable(list, id) {
-  const units = (t) => (t.lines || []).reduce((a, l) => a + (t.gaps ? KC.trLine(l).sent : num(l.qty)), 0);
+  const units = (t) => t.status === 'requested' ? '' : (t.lines || []).reduce((a, l) => a + (t.gaps ? KC.trLine(l).sent : num(l.qty)), 0); const req = (t) => (t.lines || []).reduce((a, l) => a + num(l.reqQty), 0) || ''; const anyReq = list.some((t) => req(t));
   const live = (t) => t.status !== 'cancelled'; // a cancelled transfer moved nothing
   const got = (t) => t.status === 'received' ? (t.lines || []).reduce((a, l) => a + (t.gaps ? KC.trLine(l).got || 0 : num(l.receivedQty ?? l.qty)), 0) : '';
   return dataTable({
@@ -1548,8 +1663,9 @@ function trTable(list, id) {
       { k: 'date', label: 'Date', core: true, v: (t) => t.date, html: (t) => dtDate(t.date) },
       { k: 'from', label: 'From', core: true, v: (t) => locName(t.from), html: (t) => '<b>' + esc(locName(t.from)) + '</b>' },
       { k: 'to', label: 'To', core: true, v: (t) => locName(t.to), html: (t) => '<b>' + esc(locName(t.to)) + '</b>' },
-      { k: 'items', label: 'Items', wrap: true, v: (t) => (t.lines || []).map((l) => ((byId('products', l.productId) || {}).name || l.name || '?') + ' ×' + fmtQ(t.gaps ? KC.trLine(l).sent : l.qty)).join(', ') },
-      { k: 'units', label: 'Sent', core: true, num: true, v: units, total: (rows) => fmt(dtSum(rows.filter(live), units)) },
+      { k: 'items', label: 'Items', wrap: true, v: (t) => (t.lines || []).map((l) => ((byId('products', l.productId) || {}).name || l.name || '?') + ' ×' + fmtQ(t.status === 'requested' ? num(l.reqQty) : t.gaps ? KC.trLine(l).sent : l.qty)).join(', ') },
+      ...(anyReq ? [{ k: 'req', label: 'Asked', core: true, num: true, v: req, total: (rows) => fmt(dtSum(rows.filter(live), (t) => num(req(t)))) }] : []),
+      { k: 'units', label: 'Sent', core: true, num: true, v: units, total: (rows) => fmt(dtSum(rows.filter(live), (t) => num(units(t)))) },
       { k: 'got', label: 'Received', core: true, num: true, v: got, total: (rows) => fmt(dtSum(rows.filter((t) => live(t) && got(t) !== ''), got)) },
       { k: 'short', label: 'Gap', core: true, num: true, total: (rows) => { const g = dtSum(rows.filter((t) => live(t) && got(t) !== ''), (t) => got(t) - units(t)); return g ? (g > 0 ? '+' : '') + fmtQ(g) : '—'; }, v: (t) => got(t) === '' ? '' : (got(t) - units(t)) || '', html: (t) => got(t) !== '' && got(t) !== units(t) ? '<span class="badge ' + (got(t) < units(t) ? 'bad' : 'warn') + '">' + (got(t) > units(t) ? '+' : '') + fmtQ(got(t) - units(t)) + '</span>' : dtNil },
       { k: 'reason', label: 'Reason', core: true, v: (t) => t.reason || '' },
