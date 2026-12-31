@@ -876,6 +876,11 @@ app.put('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, res) 
       }
     }
     if (col === 'shipments' && !P.costs && prev) body.costs = prev.data.costs || [];
+    if (col === 'shipments') { // one spelling per shipping line; the planned dates keep their history
+      const now = new Date().toISOString(); const bad = prev ? KC.shipDatesCheck(body, prev.data, KC.addDays(now.slice(0, 10), 1)) : ''; if (bad) return { status: 400, error: bad };
+      if (body.carrier) body.carrier = KC.lineName(body.carrier);
+      const log = KC.logShipDates(body, prev ? prev.data : null, u.name, now).dateLog; if (log) body.dateLog = log; else delete body.dateLog;
+    }
     if (col === 'customers' && !P.credit && !P.settings) body.creditLimit = prev ? (prev.data.creditLimit ?? null) : null;
     if (col === 'handovers') {
       if (!P.handover) { if (body.userId !== u.id) return { status: 403, error: 'You can only submit your own handover' }; if (body.status === 'confirmed' || (prev && prev.data.status === 'confirmed')) return { status: 403, error: 'Only a manager can confirm a handover' }; }

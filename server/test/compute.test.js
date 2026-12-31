@@ -1259,3 +1259,26 @@ test('advances: received once, used on a sale without new money, owed until then
   const S = Object.assign({}, KC.DEFAULT_SETTINGS, raw.settings); const L = KC.moneyLedger(raw, S); const net = L.lines.reduce((t, e) => t + e.dir * e.amount, 0); assert.equal(net, 45000, 'cash in 50,000, given back 5,000, nothing for the sale');
   assert.equal(KC.owedAt(raw, '2026-11-03', 'main'), 0); assert.equal(KC.collectedBy(raw, 'u', '2026-11-01').total, 50000); assert.equal(KC.collectedBy(raw, 'u', '2026-11-03').total, 0);
 });
+
+/* ---------- containers: shipping line, ETD and ETA ---------- */
+test('shipping lines have one spelling and a tracking page', () => {
+  ['maersk', ' MAERSK  LINE ', 'Maersk'].forEach((v) => assert.equal(KC.lineName(v), 'Maersk')); assert.equal(KC.lineName('cma-cgm'), 'CMA CGM');
+  assert.equal(KC.lineName('sallaum', ['Sallaum']), 'Sallaum'); assert.equal(KC.lineName(''), '');
+  assert.match(KC.lineTrack('maersk', 'MSKU 123'), /MSKU123$/); assert.equal(KC.lineTrack('Sallaum', 'X'), '');
+});
+test('ETD and ETA: history, lateness against the first promise, what is overdue, line averages', () => {
+  let s = KC.logShipDates({ id: 'a', status: 'planning', carrier: 'MSC', etd: '2026-10-01', eta: '2026-11-01' }, null, 'A', '2026-09-20T10:00:00Z');
+  assert.equal(s.dateLog.length, 2); assert.equal(KC.firstPlan(s, 'eta'), '2026-11-01');
+  s = KC.logShipDates(Object.assign({}, s, { eta: '2026-11-02' }), s, 'A', '2026-09-20T11:00:00Z'); assert.equal(KC.firstPlan(s, 'eta'), '2026-11-02', 'a correction the same day is not a delay');
+  s = KC.logShipDates(Object.assign({}, s, { eta: '2026-11-08' }), s, 'B', '2026-10-10T10:00:00Z'); assert.equal(KC.firstPlan(s, 'eta'), '2026-11-02'); assert.equal(s.dateLog.filter((e) => e.from).length, 1);
+  assert.equal(KC.shipDates(s, '2026-10-03').sailOver, 2);
+  Object.assign(s, { status: 'in_transit', departedAt: '2026-10-07' }); let d = KC.shipDates(s, '2026-11-05'); assert.deepEqual([d.sailLate, d.sailOver, d.left, d.moved], [6, 0, 3, 6]);
+  assert.equal(KC.shipDates(s, '2026-11-10').arriveOver, 2);
+  Object.assign(s, { status: 'at_port', arrivedAt: '2026-11-12' }); d = KC.shipDates(s, '2026-11-20'); assert.deepEqual([d.arriveLate, d.arriveOver, d.left, d.transit], [10, 0, null, 36]);
+  const old = KC.logShipDates({ status: 'in_transit', eta: '2026-12-10' }, { status: 'in_transit', eta: '2026-12-01' }, 'A', '2026-11-20T00:00:00Z'); assert.equal(KC.firstPlan(old, 'eta'), '2026-12-01', 'a container from before the history');
+  const L = KC.lineStats([s, { status: 'in_transit', carrier: 'msc' }], '2026-11-20'); assert.deepEqual([L[0].line, L[0].n, L[0].sail, L[0].arrive, L[0].transit], ['MSC', 2, 6, 10, 36]);
+});
+test('container dates that cannot be right are refused, old ones left alone', () => {
+  const t = '2026-11-20'; assert.match(KC.shipDatesCheck({ etd: '2026-12-02', eta: '2026-12-01' }, {}, t), /ETA cannot be before/); assert.match(KC.shipDatesCheck({ departedAt: '2026-12-02' }, {}, t), /use the ETD/); assert.match(KC.shipDatesCheck({ departedAt: '2026-11-10', arrivedAt: '2026-11-02' }, {}, t), /before it sailed/);
+  const bad = { departedAt: '2026-11-10', arrivedAt: '2026-11-02' }; assert.equal(KC.shipDatesCheck(bad, bad, t), ''); assert.equal(KC.shipDatesCheck({}, {}, t), '');
+});

@@ -205,6 +205,57 @@
   /** 0–3: which of the 4 steps a shipment is at */
   const stepOf = (st) => ({ planning: 0, loading: 0, in_transit: 1, at_port: 2, cleared: 2, received: 3, closed: 3 })[st] ?? 0;
   const shipPhase = (st) => (['at_port', 'cleared'].includes(st) ? 'receive' : ['received', 'closed'].includes(st) ? 'sell' : 'ship');
+  /* ---------- shipping line, ETD (planned sailing) and ETA (planned arrival) of a container ----------
+   * etd / eta are the plan, departedAt / arrivedAt what really happened. A planned date that moves is kept in
+   * s.dateLog = [{ k: 'etd'|'eta', from, to, at, by }] (from '' = first time it was set; changes of one day count as one). */
+  const SHIP_LINES = [['MSC', 'https://www.msc.com/en/track-a-shipment', 'mediterranean shipping company|mediterranean shipping'], ['Maersk', 'https://www.maersk.com/tracking/{no}', 'maersk line|sealand'],
+    ['CMA CGM', 'https://www.cma-cgm.com/ebusiness/tracking', 'cma|cmacgm|cma-cgm'], ['Hapag-Lloyd', 'https://www.hapag-lloyd.com/en/online-business/track/track-by-container-solution.html', 'hapag lloyd|hapag|hapaglloyd'],
+    ['COSCO', 'https://elines.coscoshipping.com/ebusiness/cargotracking', 'cosco shipping'], ['ONE', 'https://ecomm.one-line.com/one-ecom/manage-shipment/cargo-tracking', 'ocean network express|one line'],
+    ['Evergreen', 'https://ct.shipmentlink.com/servlet/TDB1_CargoTracking.do', 'evergreen line'], ['ZIM', 'https://www.zim.com/tools/track-a-shipment', 'zim line'], ['PIL', '', 'pacific international lines'], ['Grimaldi', '', 'grimaldi lines']];
+  /** one spelling per line: "maersk", "MAERSK LINE" → Maersk; one not in the list keeps the spelling already used */
+  function lineName(v, used) {
+    const t = String(v || '').trim().replace(/\s+/g, ' ').slice(0, 60); if (!t) return ''; const k = t.toLowerCase();
+    const x = SHIP_LINES.find((l) => l[0].toLowerCase() === k || l[2].split('|').includes(k)); if (x) return x[0];
+    return (used || []).find((u) => String(u || '').trim().toLowerCase() === k) || t;
+  }
+  const lineTrack = (carrier, no) => { const n = lineName(carrier); const x = SHIP_LINES.find((l) => l[0] === n); return x && x[1] ? x[1].replace('{no}', encodeURIComponent(String(no || '').replace(/\s+/g, ''))) : ''; };
+  /** the record with its planned-date history brought up to date (prev: before the change; its history is the one trusted) */
+  function logShipDates(next, prev, by, now) {
+    let log = ((prev ? prev.dateLog : next.dateLog) || []).slice(-60).map((e) => Object.assign({}, e)); const day = String(now).slice(0, 10);
+    if (prev || !log.length) ['etd', 'eta'].forEach((k) => {
+      const a = String((prev && prev[k]) || ''), b = String(next[k] || ''); if (a === b) return;
+      const last = log.filter((e) => e.k === k).pop();
+      if (last && String(last.at).slice(0, 10) === day) { last.to = b; last.at = now; last.by = by; if (last.from === last.to) log = log.filter((e) => e !== last); } else log.push({ k, from: a, to: b, at: now, by });
+    });
+    const o = Object.assign({}, next); if (log.length) o.dateLog = log; else delete o.dateLog; return o;
+  }
+  /** the first date that was promised */
+  const firstPlan = (s, k) => { for (const e of (s.dateLog || []).filter((x) => x.k === k)) { if (e.from) return e.from; if (e.to) return e.to; } return s[k] || ''; };
+  /** plan against reality. sailLate / arriveLate: days after the first planned date (minus = early); null when not known.
+   *  sailOver / arriveOver: days past the planned date while it has not happened; left: days to the ETA */
+  function shipDates(s, today) {
+    const i = stepOf(s.status), sailed = s.departedAt || '', arrived = s.arrivedAt || (i === 3 ? s.receivedAt || '' : ''), etd0 = firstPlan(s, 'etd'), eta0 = firstPlan(s, 'eta'); const gap = (a, b) => (a && b ? daysBetween(a, b) : null);
+    const r = { sailed, arrived, etd0, eta0, sailLate: gap(etd0, sailed), arriveLate: gap(eta0, arrived), sailOver: 0, arriveOver: 0, left: null, moved: null, transit: gap(sailed, arrived) };
+    if (!sailed && i === 0 && s.etd && s.etd < today) r.sailOver = daysBetween(s.etd, today);
+    if (!arrived && i < 2 && s.eta) { const d = daysBetween(today, s.eta); if (d < 0) r.arriveOver = -d; else r.left = d; r.moved = gap(eta0, s.eta); }
+    return r;
+  }
+  /** a date that cannot be right: the error, or '' (only dates that change are looked at) */
+  function shipDatesCheck(n, prev, today) {
+    const ch = (k) => String(n[k] || '') !== String((prev || {})[k] || '');
+    for (const k of ['etd', 'eta', 'departedAt', 'arrivedAt']) if (n[k] && ch(k) && !/^\d{4}-\d{2}-\d{2}$/.test(n[k])) return 'Check the dates of the container';
+    if (n.etd && n.eta && (ch('etd') || ch('eta')) && n.eta < n.etd) return 'The ETA cannot be before the ETD';
+    if (n.departedAt && ch('departedAt') && n.departedAt > today) return '"Sailed on" is the day it really left. For a day still to come, use the ETD';
+    if (n.arrivedAt && ch('arrivedAt') && n.arrivedAt > today) return '"Arrived on" is the day it really arrived. For a day still to come, use the ETA';
+    if (n.departedAt && n.arrivedAt && (ch('departedAt') || ch('arrivedAt')) && n.arrivedAt < n.departedAt) return 'It cannot arrive before it sailed';
+    return '';
+  }
+  /** how each shipping line keeps its dates: averages over the containers where both dates are known */
+  function lineStats(ships, today) {
+    const m = {}; (ships || []).forEach((s) => { const k = lineName(s.carrier); if (!k) return; const o = (m[k] = m[k] || { line: k, n: 0, sail: [], arrive: [], transit: [] }); o.n++; const d = shipDates(s, today); if (d.sailLate !== null) o.sail.push(d.sailLate); if (d.arriveLate !== null) o.arrive.push(d.arriveLate); if (d.transit !== null && d.transit >= 0) o.transit.push(d.transit); });
+    const avg = (a) => (a.length ? Math.round(a.reduce((x, y) => x + y, 0) / a.length * 10) / 10 : null);
+    return Object.values(m).map((o) => ({ line: o.line, n: o.n, sail: avg(o.sail), arrive: avg(o.arrive), arrived: o.arrive.length, transit: avg(o.transit) })).sort((a, b) => b.n - a.n || a.line.localeCompare(b.line));
+  }
   /* ---------- Product IDs: P0001, P0002… one per item of the business ---------- */
   const codeNum = (c, pre) => { const m = new RegExp('^' + (pre || 'P') + '(\\d{1,9})$', 'i').exec(String(c || '').trim()); return m ? Number(m[1]) : 0; };
   const fmtCode = (n, pre, w) => (pre || 'P') + (String(n).length < (w || 4) ? String(n).padStart(w || 4, '0') : String(n));
@@ -2484,6 +2535,8 @@
     if (col === 'shipments') {
       const d = a || b; const nm = d.name || d.containerNo || 'container';
       if (!b) { push('Created ' + nm + (d.containerNo ? ' (' + d.containerNo + ')' : '')); return out; } if (!a) { push('Deleted ' + nm); return out; }
+      [['etd', 'ETD'], ['eta', 'ETA']].forEach(([k, l]) => { if ((b[k] || '') !== (a[k] || '')) push(nm + ': ' + l + ' ' + (b[k] ? b[k] + ' → ' : '') + (a[k] || 'removed')); });
+      if ((b.carrier || '') !== (a.carrier || '')) push(nm + ': shipping line ' + (b.carrier ? b.carrier + ' → ' : '') + (a.carrier || 'removed'));
       if (b.status !== a.status) push(nm + ' moved to ' + ((SHIP_STATUSES.find((x) => x[0] === a.status) || [0, a.status])[1]) + (a.status === 'received' ? ' at ' + L.loc(a.locationId) : ''));
       const cb = new Map((b.costs || []).map((c) => [c.id, c])), ca = new Map((a.costs || []).map((c) => [c.id, c]));
       ca.forEach((c, id) => { const old = cb.get(id); const amt = L.money ? L.money(c.amount, c.currency) : c.amount; if (!old) push('Added cost to ' + nm + ': ' + c.category + ' ' + amt + (c.paidTo ? ' (paid to ' + c.paidTo + ')' : ''), { reason: c.label || '' }); else if (n(old.amount) !== n(c.amount) || old.currency !== c.currency) push('Changed cost on ' + nm + ': ' + c.category + ' ' + (L.money ? L.money(old.amount, old.currency) : old.amount) + ' → ' + amt); });
@@ -2733,7 +2786,7 @@
   function customerBalance(raw, C, customerId) { return (raw.sales || []).reduce((a, s) => { const x = C.saleX[s.id]; return a + (s.customerId === customerId && x && x.status !== 'cancelled' ? Math.max(0, x.balance) : 0); }, 0); }
   function creditLimitOf(S, c) { if (!c) return null; const v = c.creditLimit; if (v !== undefined && v !== null && v !== '') return num(v); const d = S.defaultCreditLimit; return d !== undefined && d !== null && d !== '' ? num(d) : null; }
 
-  return { ADVANCE, advances, depositCheck, owedAt, requestSuggest, trSentDay, trRecvDay, lotPlaces, stockSig, STOCK_LOCK_COLS, priceEntryAt, pricedAt, settlePricePlan, pricePlanCheck, ORDER_SRC, SRC_DEFAULTS, sourcesOf, activeSources, srcOf, srcName, sourcesCheck, ASSET_CATS, ASSET_LIFE, ASSET_STATUSES, ASSET_GONE, DEP_METHODS, assetCost, assetStart, assetLife, assetMethod, assetBookOn, assetValue, assetDepreciation, assetTotals, assetSchedule, assetGone, assetCheck,
+  return { SHIP_LINES, lineName, lineTrack, logShipDates, firstPlan, shipDates, shipDatesCheck, lineStats, ADVANCE, advances, depositCheck, owedAt, requestSuggest, trSentDay, trRecvDay, lotPlaces, stockSig, STOCK_LOCK_COLS, priceEntryAt, pricedAt, settlePricePlan, pricePlanCheck, ORDER_SRC, SRC_DEFAULTS, sourcesOf, activeSources, srcOf, srcName, sourcesCheck, ASSET_CATS, ASSET_LIFE, ASSET_STATUSES, ASSET_GONE, DEP_METHODS, assetCost, assetStart, assetLife, assetMethod, assetBookOn, assetValue, assetDepreciation, assetTotals, assetSchedule, assetGone, assetCheck,
     PACK_NAMES, packsOf, packText, lineQtyText, STD_UOM, DEFAULT_UNITS, unitsOf, isStdUnit, uomKey, uomBase, uomFactor, uomDecimal, uomPlural, uomsOf, sellUnitsOf, uomAutoPrice, LOSS_CAUSES, lossCause, lossCauseOf, lossCheck, ACT_TYPES, describeChange, rolesWith, rateOf, histRate, fxHistWith, ACC_KINDS, COUNTRY_INFO, COUNTRY_CODES, BUILTIN_IDS, homeCountry, buyCountriesOf, countryOfCurrency, currencyFor, walletServices, normPhone, moneyAccounts, accountPicker, methodOfAccount, accountCheck, moveCheck, moveHome, moneyLedger, openingMoney, accountBalances, closingsOf, lockedThrough, overShort, placeAccounts, LOCK_COLS, lockCheck, closingCheck, netWorth, replacementCost, accLoc, placesOf, mainPlaceName, whereIs, HANDLE_SERVICES, readHandle, RETURN_REASONS, TRANSFER_REASONS, priceFlag, GAP_CAUSES, packPrices, packSplit, packAvail, packFlag, shownLines, trLine, trState, hoOf, branchAccount, branchStock, CURRENCIES, validateTransfer, isWholesale, autoPrice, priceFloor, collectedBy, billTotals, dueDateOf, lotCap, customerBalance, creditLimitOf, num, roundTo, DEFAULT_SETTINGS, DEFAULT_MOMO_FEE_TABLES, CATEGORIES, SOURCE_TYPES, EXPENSE_STAGES, EXPENSE_PHASES, expenseStage, allocTax, sellingPrices, PROMO_TYPES, promoStatus, promoActive, promoCovers, promoPriceOf, localDay, currencySymbolOf, shipPhase, SHIP_STEPS, stepOf, nextCode, batchOf, byCode, codeNum, lowAt, CARGO_CURS, cargoTotals, cargoByCustomer, CONDITIONS, WORKING, DELIVERY_MODES, OUR_DELIVERY, DELIVERY_PAY_WHEN, deliveryRule, handOverBlock, DELIVERY_PAYERS, DELIVERY_STATUSES, deliveryModeLabel, isDelivery, deliveryFeeDue, cleanDelivery, shopCatalog, FEATURES, FEATURE_KEYS, EDITIONS, EDITION_KEYS, editionOf, editionLabel, editionShort, BAR_CATEGORIES, locWord, limitLabel, editionHas, featuresOf, featureOn, anyOn, PERM_FEATURE, permFeatureOn, ROUTE_FEATURE, routeFeatureOn, COLLECTION_FEATURE, HIDDEN_WHEN_OFF, permsWithFeatures, staffIdOf, PAY_TYPES, isWeekKey, weekOf, inPeriod, payEvery, periodOf, LEAVE_TYPES, LEAVE_STATUS, CLOCK, STAFF_DEFAULTS, DEFAULT_SHIFTS, dowOf, shiftsOf, isOvernight, shiftMins, shiftTimes, rotaId, planOf, plannedShift, clockDayFor, staffRules, dayState, clockNext, leaveDates, leavePaid, leaveBalance, leaveOverlaps, staffMonth, payslipDraft, tillMoves, monthDays, datesBetween, shopSlugify, shopSlugError, SHOP_SLUG_RE, publicItem, validateShopOrder, orderHolds, freeUnits, ORDER_HOLDS, imagesOf, MAX_PHOTOS, PAY_METHODS, SALE_PAY_METHODS, PURCHASE_PAY_METHODS, newTxnId, EQUITY_ROLES, LENDER_ROLES, CAPITAL_TYPES, CAPITAL_METHODS, loanSchedule, capitalSummary, openingTotals, capitalInterest, capitalCheck, geoDistance, GEO_MIN_RADIUS, clockPlace, clockWhere, mustClock, isClockedIn, stockCapOf, stockShown, orderOuts, serveBlocked, kitchenOnly, CF_SECTIONS, CF_ROWS, cfRow, accountOf, cashLedger, openingCash, cfPeriods, cashFlow, cashPosition, isMobileMoney, momoNetwork, MOMO_USES, momoAccountsFor, calcMomoFee, validatePayment, saleTxnId, billTxnId, paymentFees, SHIP_STATUSES, COST_CATEGORIES, ADJ_REASONS, EXPENSE_CATS, saleTotals, saleTip, SOCIALS, socialLinks, computeAll, allocate, validateSale, lotCostAt, lotCostChanged, stampSaleCosts,
     servedUnpaid, tabReturned, stockMovements, MOVE_TYPES, orderNoText, venueClock, recipeShort, isBatch, saleUses, takeawayOf, validateTakeaway, takeawayStage, RESTO_FEATURES, VENUE_TYPES, venueLabel, VENUE_PLANS, venueStations, stationOf, MENU_CATS, DRINK_CATS, hhActive, menuPrice, menuUnits, allocUpTo, allocMenu, tabLines, validateMenuOrder, orderState, loyaltyPoints, RESV_STATUSES, menuKind,
     PERMS, ROLES, permsFor, SELL_UNITS, SIZE_UNITS, convertSize, sizeLabel, saleFacts, stockReport, groupBy, summarize, inventoryHealth, projections, addDays, daysBetween };

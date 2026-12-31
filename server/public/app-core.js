@@ -391,6 +391,7 @@ async function save(col, obj) {
   const prev = col === 'settings' ? JSON.parse(JSON.stringify(K.raw.settings || {})) : (K.raw[col] || []).find((x) => x.id === obj.id);
   const prevCopy = prev ? JSON.parse(JSON.stringify(prev)) : null;
   if (col === 'products' && prevCopy) obj = KC.settlePricePlan(obj, prevCopy, todayStr()); // a price changed now ends the planned ones already started
+  if (col === 'shipments') obj = KC.logShipDates(obj, prevCopy, K.me.name || '', new Date().toISOString()); // a planned date that moves is remembered
   if (prev !== obj && lockCol(col)) { const lk = KC.lockCheck(col, obj, prevCopy, K.raw, S()); if (lk) { toast(lk, true); return false; } } // a closed day stays as counted
   obj.updatedAt = new Date().toISOString();
   if (!obj.createdAt) obj.createdAt = obj.updatedAt;

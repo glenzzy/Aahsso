@@ -1225,7 +1225,7 @@ function recvCard(s) {
   const x = K.C.shipX[s.id]; const i = KC.stepOf(s.status); const lots = K.raw.lots.filter((l) => l.shipmentId === s.id);
   const goods = (K.raw.cargo || []).filter((g) => g.shipmentId === s.id && !g.cancelled); const owe = goods.filter((g) => KC.cargoTotals(g, S()).status === 'open').length;
   const P = (l) => byId('products', l.productId) || {};
-  const facts = [[tr('Container no.'), s.containerNo], [s.arrivedAt ? tr('Arrived') : 'ETA', s.arrivedAt ? fmtDate(s.arrivedAt) : s.eta ? fmtDate(s.eta) : ''], [tr('Items'), fmt(lots.length) + ' · ' + fmt(x ? x.units : 0) + ' ' + tr('units')], [tr('Clearing agent'), s.agent], seeCost() ? [tr('Customs & clearing'), x && x.cmX ? F(x.cmX) : tr('not added yet')] : null].filter((f) => f && f[1]);
+  const facts = [[tr('Shipping line'), s.carrier], [tr('Container no.'), s.containerNo], ['ETD', s.etd ? fmtDate(s.etd) : ''], [tr('Sailed'), s.departedAt ? fmtDate(s.departedAt) : ''], s.arrivedAt ? ['ETA', s.eta ? fmtDate(s.eta) : ''] : null, [s.arrivedAt ? tr('Arrived') : 'ETA', s.arrivedAt ? fmtDate(s.arrivedAt) : s.eta ? fmtDate(s.eta) : ''], [tr('Items'), fmt(lots.length) + ' · ' + fmt(x ? x.units : 0) + ' ' + tr('units')], [tr('Clearing agent'), s.agent], seeCost() ? [tr('Customs & clearing'), x && x.cmX ? F(x.cmX) : tr('not added yet')] : null].filter((f) => f && f[1]);
   return '<section class="card recv-card"><div class="recv-h" data-a="openShipD" data-id="' + s.id + '" role="button" tabindex="0"><div class="grow"><b>' + esc(shipName(s.id)) + '</b></div><span class="badge ' + (i === 3 ? 'ok' : 'info') + '">' + esc(tr(KC.SHIP_STEPS[i][1])) + '</span>' + ic('chev', 'sm') + '</div>' +
     (lots.length ? '' : '<div class="alert bad recv-empty">' + ic('alert', 'sm') + '<div><b>This shipment is empty.</b> Put the items you bought in it' + (waitingLots().length ? ' — ' + waitingLots().length + ' line' + (waitingLots().length === 1 ? ' is' : 's are') + ' waiting to ship.' : '.') + '</div>' + (waitingLots().length ? '<button class="btn sm pri" data-a="shAddItems" data-id="' + s.id + '">Add items</button>' : '') + '</div>') +
     '<div class="pad">' + shipSteps(i) +
@@ -1279,7 +1279,7 @@ function rcvListTable(mine, f) {
 /** every line in a container on its way or arrived: its batch, where it is, when it comes */
 function incomingTable(lots) {
   const words = (K.ui.rcvIQ || '').trim().toLowerCase().split(/\s+/).filter(Boolean); const P = (l) => byId('products', l.productId) || {}; const Sh = (l) => byId('shipments', l.shipmentId) || {};
-  const rows = lots.filter((l) => { if (!words.length) return true; const p = P(l), s = Sh(l); const t = [lotBatch(l), p.code, p.name, p.category, l.vendor, s.code, s.name, s.containerNo].filter(Boolean).join(' ').toLowerCase(); return words.every((w) => t.includes(w)); })
+  const rows = lots.filter((l) => { if (!words.length) return true; const p = P(l), s = Sh(l); const t = [lotBatch(l), p.code, p.name, p.category, l.vendor, s.code, s.name, s.containerNo, s.carrier].filter(Boolean).join(' ').toLowerCase(); return words.every((w) => t.includes(w)); })
     .sort((a, b) => KC.stepOf(Sh(b).status) - KC.stepOf(Sh(a).status) || (Sh(a).code || '').localeCompare(Sh(b).code || '') || (P(a).code || '').localeCompare(P(b).code || ''));
   return dataTable({ id: 'rcvItems', rows, noun: 'line', limit: 1000, empty: tr('No item matches your search.'),
     rowAttr: (l) => ' data-a="shTabOpen" data-id="' + l.shipmentId + '" data-v="items"',
@@ -1291,6 +1291,8 @@ function incomingTable(lots) {
       { k: 'ship', label: 'Container ID', core: true, v: (l) => Sh(l).code || '', html: (l) => Sh(l).code ? '<span class="pid-t" title="' + esc(Sh(l).name || '') + '">' + esc(Sh(l).code) + '</span>' : esc(Sh(l).name || '—') },
       { k: 'sname', label: 'Container', v: (l) => Sh(l).name || Sh(l).containerNo || '', cls: 'mut' },
       { k: 'step', label: 'Step', core: true, v: (l) => KC.stepOf(Sh(l).status), html: (l) => '<span class="badge info">' + esc(tr(KC.SHIP_STEPS[KC.stepOf(Sh(l).status)][1])) + '</span>' },
+      { k: 'line', label: 'Shipping line', v: (l) => Sh(l).carrier || '', cls: 'mut' },
+      { k: 'etd', label: 'ETD', v: (l) => Sh(l).etd || '', html: (l) => dtDate(Sh(l).etd) },
       { k: 'when', label: 'Arrived / ETA', core: true, v: (l) => Sh(l).arrivedAt || Sh(l).eta || '', html: (l) => dtDate(Sh(l).arrivedAt || Sh(l).eta) },
       { k: 'vendor', label: 'Supplier', v: (l) => l.vendor || P(l).supplier || '', cls: 'mut' },
       { k: 'qty', label: 'Units', core: true, num: true, v: (l) => num(l.qty), total: (rs) => fmt(rs.reduce((a, l) => a + num(l.qty), 0)) },
@@ -1403,6 +1405,7 @@ function cargoTable(list, id, empty) {
       { k: 'cbm', label: 'Volume (m³)', num: true, v: (g) => num(g.cbm) || '' },
       { k: 'cid', label: 'Container ID', core: true, cls: 'nowrap', v: (g) => Sh(g).code || '', html: (g) => Sh(g).code ? esc(Sh(g).code) : '<span class="faint">—</span>' },
       { k: 'ship', label: 'Container', v: (g) => Sh(g).name || '' , cls: 'mut' },
+      { k: 'eta', label: 'Arrived / ETA', v: (g) => Sh(g).arrivedAt || Sh(g).eta || '', html: (g) => dtDate(Sh(g).arrivedAt || Sh(g).eta) },
       { k: 'where', label: 'Where', core: true, v: (g) => cgWhere(g)[0], html: (g) => { const w = cgWhere(g); return '<span class="badge ' + w[1] + '">' + esc(w[0]) + '</span>'; } },
       { k: 'inv', label: 'Invoice (USD)', core: true, num: true, v: (g) => T(g).invoice, html: (g) => usdF(T(g).invoice), total: (rows) => usdF(dtSum(rows, (g) => T(g).invoice)) },
       { k: 'paid', label: 'Paid (USD)', core: true, num: true, v: (g) => T(g).paidUsd, html: (g) => usdF(T(g).paidUsd), total: (rows) => usdF(dtSum(rows, (g) => T(g).paidUsd)) },

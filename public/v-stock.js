@@ -974,8 +974,8 @@ function shipForm(id) {
   const sh = openSheet({
     title: id ? 'Edit shipment' : 'New shipment',
     body: '<div class="col"><div class="row"><div class="pid-f">' + field('Container ID', inp('code', s.code || '', 'maxlength="24" autocapitalize="characters" autocomplete="off" placeholder="' + esc(KC.nextCode(K.raw.shipments, 'C', 3)) + '"')) + '</div><div class="grow">' + field('Name', inp('name', s.name || 'Shipment #' + n + ' – ' + MONTHS[new Date().getMonth()] + ' ' + new Date().getFullYear())) + '</div></div>' + (id ? '' : shipPickHTML()) + '<h3 class="mt">Container</h3><div class="grid2">' + field('Booking no.', inp('bookingNo', s.bookingNo)) + field('Container no.', inp('containerNo', s.containerNo, 'placeholder="MSCU1234567"')) + field('Seal no.', inp('sealNo', s.sealNo)) + field('Size', sel('size', ["20'", "40'", "40' HC", "45' HC"], s.size)) +
-      field('Shipping line', inp('carrier', s.carrier, 'placeholder="MSC, Maersk, CMA CGM…"')) + field('Clearing agent (Douala)', inp('agent', s.agent)) + field('Ship from', inp('origin', s.origin)) + field('Ship to', inp('destination', s.destination)) + '</div><h3 class="mt">Progress</h3><div class="grid2">' +
-      (id ? field('Step', sel('status', KC.SHIP_STEPS.filter(([k]) => k !== 'received' || KC.stepOf(s.status) === 3), KC.SHIP_STEPS[KC.stepOf(s.status)][0]) + (KC.stepOf(s.status) < 3 ? '<div class="hint">' + tr('To put it in stock: Next step → count what arrived.') + '</div>' : '')) : '') + field('Loaded on', inp('loadedAt', s.loadedAt, 'type="date"')) + field('Sailed on', inp('departedAt', s.departedAt, 'type="date"')) + field('ETA in Cameroon', inp('eta', s.eta, 'type="date"')) + field('Arrived on', inp('arrivedAt', s.arrivedAt, 'type="date"')) + (s.receivedAt ? field('Received on', inp('receivedAt', s.receivedAt, 'type="date"')) : '') + '</div>' + field('Notes', '<textarea class="inp" name="notes">' + esc(s.notes || '') + '</textarea>') + '</div>',
+      field('Shipping line', inp('carrier', s.carrier, 'list="shLines" autocomplete="off" placeholder="MSC, Maersk, CMA CGM…"') + '<datalist id="shLines">' + shipLines().map((l) => '<option value="' + esc(l) + '">').join('') + '</datalist>') + field('Clearing agent (Douala)', inp('agent', s.agent)) + field('Ship from', inp('origin', s.origin)) + field('Ship to', inp('destination', s.destination)) + '</div><h3 class="mt">Progress</h3><div class="grid2">' +
+      (id ? field('Step', sel('status', KC.SHIP_STEPS.filter(([k]) => k !== 'received' || KC.stepOf(s.status) === 3), KC.SHIP_STEPS[KC.stepOf(s.status)][0]) + (KC.stepOf(s.status) < 3 ? '<div class="hint">' + tr('To put it in stock: Next step → count what arrived.') + '</div>' : '')) : '') + field('Loaded on', inp('loadedAt', s.loadedAt, 'type="date"')) + field('ETD (planned sailing)', inp('etd', s.etd, 'type="date"')) + field('Sailed on', inp('departedAt', s.departedAt, 'type="date"')) + field('ETA (planned arrival)', inp('eta', s.eta, 'type="date"')) + field('Arrived on', inp('arrivedAt', s.arrivedAt, 'type="date"')) + (s.receivedAt ? field('Received on', inp('receivedAt', s.receivedAt, 'type="date"')) : '') + '</div>' + field('Notes', '<textarea class="inp" name="notes">' + esc(s.notes || '') + '</textarea>') + '</div>',
     foot: (id ? '<button class="btn danger" id="sDel">' + ic('trash') + '</button>' : '') + '<button class="btn grow" data-a="sheetClose">Cancel</button><button class="btn pri grow" id="sSave">Save</button>',
   });
   $('#sSave', sh).onclick = async () => { const v = formVals(sh); Object.keys(v).filter((k) => k.startsWith('sq_') || k.startsWith('sp_')).forEach((k) => delete v[k]); v.fxRates = Object.assign({}, s.fxRates || S().fxRates || {}); v.fxRate = v.fxRates.USD || num(s.fxRate) || num(S().fxRate) || 600;
@@ -985,12 +985,38 @@ function shipForm(id) {
     if (!v.code) delete v.code; // left empty: keep its ID (a new one gets the next C number)
     const dup = v.code && K.raw.shipments.find((x) => x.id !== id && String(x.code || '').toUpperCase() === v.code);
     if (dup) return toast(tr('Container ID') + ' ' + v.code + ' ' + tr('is already used by') + ' ' + (dup.name || dup.code) + '.', true);
+    v.carrier = KC.lineName(v.carrier, shipLines()); { const bad = KC.shipDatesCheck(Object.assign({}, s, v), id ? s : null, todayStr()); if (bad) return toast(tr(bad), true); }
     const o = Object.assign({ costs: [] }, s, v, { id: id || uid('sh_') }); const pick = id ? [] : readShipPick(sh);
     if (pick === false) return;
     if (await save('shipments', o)) { for (const [lid, q] of pick) { const l = byId('lots', lid); if (l) await shipUnits(l, q, o.id); } closeSheet(); scheduleRender(); refreshSheets(); if (!id) { openShip(o.id); toast(pick.length ? fmt(pick.reduce((a, x) => a + x[1], 0)) + ' units put in ' + (o.name || 'the shipment') : 'Shipment created — add its items on the Items tab'); } } };
   if (!id) wireShipPick(sh);
   if (id) $('#sDel', sh).onclick = async () => { if (K.raw.lots.some((l) => l.shipmentId === id)) return toast('Remove its items first', true); if (await confirmBox('Delete this shipment?', 'Delete', true)) { await remove('shipments', id); while (K.sheets.length) closeSheet(); scheduleRender(); } };
 }
+/** the shipping lines to choose from: the usual ones, and any other already used */
+const shipLines = () => [...new Set(KC.SHIP_LINES.map((l) => l[0]).concat(K.raw.shipments.map((s) => KC.lineName(s.carrier)).filter(Boolean)))];
+const nDays = (n) => fmt(n) + ' ' + tr(n === 1 ? 'day' : 'days');
+/** beside a planned date: how it compares with what happened, or how long is left. → [text, tone] or null */
+function shipNote(s, k) {
+  const d = KC.shipDates(s, todayStr());
+  if (k === 'etd') return d.sailed ? (d.sailLate > 0 ? [nDays(d.sailLate) + ' ' + tr('late'), 'warn'] : d.sailLate === null ? null : [tr('sailed on time'), 'ok']) : d.sailOver ? [nDays(d.sailOver) + ' ' + tr('past, not sailed'), 'bad'] : null;
+  if (d.arrived) return d.arriveLate === null ? null : d.arriveLate > 0 ? [nDays(d.arriveLate) + ' ' + tr('late'), 'warn'] : [tr('arrived on time'), 'ok'];
+  if (d.arriveOver) return [nDays(d.arriveOver) + ' ' + tr('past, not arrived'), 'bad'];
+  return d.left === null ? null : [d.left ? tr('arrives in') + ' ' + nDays(d.left) : tr('arrives today'), d.left <= 5 ? 'warn' : ''];
+}
+// the one thing to know about a container's dates now: late to sail, arriving in…, past the ETA, or how late it came
+const shipTiming = (s) => KC.shipDates(s, todayStr()).sailOver ? shipNote(s, 'etd') : shipNote(s, 'eta');
+const shipNoteCell = (n) => n ? '<span class="sd-t ' + n[1] + '">' + esc(n[0]) + '</span>' : dtNil;
+const shipDue = (s) => { const d = KC.shipDates(s, todayStr()); return d.arrived ? '' : d.sailOver ? -d.sailOver : d.arriveOver ? -d.arriveOver : d.left ?? ''; }; // for sorting: the most overdue first
+/** the shipping line and its dates, planned and real (container page) */
+function shipWhen(s) {
+  const f = (l, v, n) => '<div><span>' + l + '</span><b>' + (v ? esc(v) : '—') + '</b>' + (n ? '<i class="sd-n ' + n[1] + '">' + esc(n[0]) + '</i>' : '') + '</div>'; const D = (d) => (d ? fmtDate(d) : '');
+  const no = s.containerNo || s.bookingNo; const url = KC.lineTrack(s.carrier, no); const moves = (s.dateLog || []).filter((e) => e.from);
+  return '<div class="recv-facts sd-f">' + f(tr('Shipping line'), s.carrier) + f(tr('Container no.'), s.containerNo) + f(tr('Booking no.'), s.bookingNo) + f('ETD', D(s.etd), shipNote(s, 'etd')) + f(tr('Sailed'), D(s.departedAt)) + f('ETA', D(s.eta), shipNote(s, 'eta')) + f(tr('Arrived'), D(s.arrivedAt)) + '</div>' +
+    (url ? '<button type="button" class="btn sm mt" data-a="shipTrack" data-id="' + s.id + '">' + ic('ship', 'sm') + tr('Track with') + ' ' + esc(KC.lineName(s.carrier)) + '</button>' : '') +
+    (moves.length ? '<details class="mt"><summary class="small muted">' + tr('Planned dates changed') + ' (' + moves.length + ')</summary><ul class="tiny muted tr-log">' + moves.slice().reverse().map((e) => '<li>' + (e.k === 'etd' ? 'ETD' : 'ETA') + ' ' + esc(fmtDate(e.from)) + ' → ' + esc(e.to ? fmtDate(e.to) : '—') + ' · ' + esc(fmtDate(String(e.at).slice(0, 10))) + (e.by ? ' · ' + esc(e.by) : '') + '</li>').join('') + '</ul></details>' : '');
+}
+/** open the line's own tracking page; the number is copied, ready to paste there */
+A.shipTrack = (el) => { const s = byId('shipments', el.dataset.id); if (!s) return; const no = s.containerNo || s.bookingNo; if (no) copyText(no); window.open(KC.lineTrack(s.carrier, no), '_blank', 'noopener'); };
 A.openShip = (el) => openShip(el.dataset.id);
 function openShip(id, tab) {
   const sh = openSheet({ title: 'Shipment', wide: true, body: '' }); sh._tab = tab || 'sum'; sh.classList.add('pu-xw'); // the wider window: the Items table has many columns
@@ -1003,8 +1029,8 @@ function openShip(id, tab) {
     let body = '<div class="row wrap between mb"><div class="seg">' + T.map(([k, l]) => '<button class="' + (sh._tab === k ? 'on' : '') + '" data-a="shTab" data-v="' + k + '">' + l + '</button>').join('') + '</div><button class="btn sm" data-a="editShip" data-id="' + id + '">' + ic('edit', 'sm') + 'Details</button></div>';
     if (sh._tab === 'sum') {
       const i = KC.stepOf(s.status);
-      body += '<div class="card pad mb"><div class="row between"><div><div class="tiny muted">' + esc([s.containerNo, s.size, s.carrier].filter(Boolean).join(' · ') || 'Add container details') + '</div><div class="b">' + esc(s.origin || '') + ' → ' + esc(s.destination || '') + '</div></div><span class="badge brand">' + esc(tr(KC.SHIP_STEPS[i][1])) + '</span></div>' + shipSteps(i) +
-        '<div class="tiny muted mt">' + esc([s.loadedAt ? tr('Loaded') + ' ' + fmtDate(s.loadedAt) : '', s.departedAt ? tr('Sailed') + ' ' + fmtDate(s.departedAt) : '', s.eta && !s.arrivedAt ? 'ETA ' + fmtDate(s.eta) : '', s.arrivedAt ? tr('Arrived') + ' ' + fmtDate(s.arrivedAt) : '', s.receivedAt ? tr('Received') + ' ' + fmtDate(s.receivedAt) : ''].filter(Boolean).join(' · ')) + '</div>' +
+      body += '<div class="card pad mb"><div class="row between"><div><div class="tiny muted">' + esc([s.containerNo, s.size].filter(Boolean).join(' · ') || 'Add container details') + '</div><div class="b">' + esc(s.origin || '') + ' → ' + esc(s.destination || '') + '</div></div><span class="badge brand">' + esc(tr(KC.SHIP_STEPS[i][1])) + '</span></div>' + shipSteps(i) +
+        shipWhen(s) + '<div class="tiny muted mt">' + esc([s.loadedAt ? tr('Loaded') + ' ' + fmtDate(s.loadedAt) : '', s.receivedAt ? tr('Received') + ' ' + fmtDate(s.receivedAt) : ''].filter(Boolean).join(' · ')) + '</div>' +
         (can('containers') ? shipNextBtn(s, 'mt') : '') + '</div>' +
         (seeCost() ? '<div class="mb">' + costTiles(s) + '</div>' : '') +
         '<div class="kpis mb">' + kpi('Goods cost', F(x.goodsX), 'tax included, in ' + baseCode()) + kpi('Shipping & receiving', F(x.costsX), 'shipping ' + fmt(x.usX) + ' · receiving ' + fmt(x.cmX)) + kpi('Total landed', F(x.landedX), x.units ? fmt(x.landedX / x.units) + ' F / unit avg' : '') + kpi('Discount captured', F(Math.max(0, x.regularX - x.goodsX)), 'vs regular prices') + '</div>' +
@@ -1627,7 +1653,10 @@ function shipTable(ships, tid, empty, mode) {
       { k: 'name', label: 'Shipment', core: true, v: (s) => s.name || 'Container', html: (s) => '<b>' + esc(s.name || 'Container') + '</b>' },
       { k: 'no', label: 'Container no.', core: R, v: (s) => s.containerNo || '', cls: 'mut' },
       { k: 'book', label: 'Booking no.', v: (s) => s.bookingNo || '', cls: 'mut' },
-      { k: 'carrier', label: 'Carrier', v: (s) => s.carrier || '' },
+      { k: 'carrier', label: 'Shipping line', core: true, v: (s) => s.carrier || '' },
+      { k: 'etd', label: 'ETD', core: !R, v: (s) => s.etd || '', html: (s) => dtDate(s.etd) },
+      { k: 'eta', label: 'ETA', core: true, v: (s) => s.eta || '', html: (s) => dtDate(s.eta) },
+      { k: 'when', label: 'Timing', core: true, v: shipDue, html: (s) => shipNoteCell(shipTiming(s)) },
       { k: 'origin', label: 'From', v: (s) => s.origin || '' },
       { k: 'dest', label: 'To', v: (s) => s.destination || '' },
       { k: 'status', label: 'Step', core: true, v: (s) => KC.stepOf(s.status), html: (s) => '<span class="badge ' + (KC.stepOf(s.status) === 3 ? 'ok' : 'info') + '">' + esc(tr(stLabel(s))) + '</span>' },
@@ -1635,7 +1664,8 @@ function shipTable(ships, tid, empty, mode) {
       { k: 'lines', label: 'Items', core: !R, num: true, v: (s) => K.raw.lots.filter((l) => l.shipmentId === s.id).length },
       { k: 'cg', label: 'Customer goods', num: true, v: (s) => (K.raw.cargo || []).filter((g) => g.shipmentId === s.id && !g.cancelled).length },
       { k: 'loaded', label: 'Loaded', v: (s) => s.loadedAt || '', html: (s) => dtDate(s.loadedAt) },
-      { k: 'eta', label: 'ETA', core: true, v: (s) => s.eta || '', html: (s) => dtDate(s.eta) },
+      { k: 'sailed', label: 'Sailed', v: (s) => s.departedAt || '', html: (s) => dtDate(s.departedAt) },
+      { k: 'sdelay', label: 'Sailing delay', v: (s) => { const d = KC.shipDates(s, todayStr()); return d.sailed ? d.sailLate ?? '' : ''; }, html: (s) => shipNoteCell(s.departedAt ? shipNote(s, 'etd') : null) },
       { k: 'arrived', label: 'Arrived', core: R, v: (s) => s.arrivedAt || '', html: (s) => dtDate(s.arrivedAt) },
       { k: 'received', label: 'Received', core: R, v: (s) => s.receivedAt || '', html: (s) => dtDate(s.receivedAt) },
       { k: 'units', label: 'Units', core: true, num: true, v: (s) => X(s).units, total: (rows) => fmt(dtSum(rows, (s) => X(s).units)) },

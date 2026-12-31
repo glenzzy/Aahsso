@@ -20,6 +20,15 @@ function homeTodos() {
   const t = todayStr(); const w = num(S().expiryWarnDays) || 60, low = num(S().lowStock) || 3; const out = [];
   const add = (level, icon, title, detail, attrs) => out.push({ level, icon, title, detail, attrs });
   if ((can('sell') || can('payments')) && has('onlineShop')) { const o = newOrders(); if (o.length) add('info', 'sell', o.length + ' online order' + (o.length === 1 ? '' : 's') + ' to confirm', F(o.reduce((a, x) => a + num(x.subtotal), 0)), 'data-a="go" data-r="orders"'); }
+  if (can('containers')) { // containers: customs money to prepare, dates that passed, no arrival date
+    const go = (L) => (L.length === 1 ? 'data-a="openShip" data-id="' + L[0].s.id + '"' : 'data-a="go" data-r="ship"'); const nm = (L) => L.slice(0, 3).map((o) => shipName(o.s.id)).join(', ');
+    const L = K.raw.shipments.filter((s) => KC.stepOf(s.status) < 2 && shipAtPlace(s)).map((s) => ({ s, d: KC.shipDates(s, t) })); const c = (n) => n + ' ' + tr(n === 1 ? 'container' : 'containers') + ' ';
+    const over = L.filter((o) => o.d.arriveOver), soon = L.filter((o) => o.d.left !== null && o.d.left <= 5), sail = L.filter((o) => o.d.sailOver), none = L.filter((o) => KC.stepOf(o.s.status) === 1 && !o.s.eta);
+    if (over.length) add('bad', 'ship', c(over.length) + tr('past the ETA, not marked arrived'), nm(over) + ' — ' + tr('mark it arrived, or change its ETA'), go(over));
+    if (soon.length) add('warn', 'ship', c(soon.length) + tr('arriving within 5 days'), nm(soon) + ' — ' + tr('prepare the customs and clearing money'), go(soon));
+    if (sail.length) add('warn', 'ship', c(sail.length) + tr('past the ETD, not marked sailed'), nm(sail) + ' — ' + tr('mark it on the way, or change its ETD'), go(sail));
+    if (none.length) add('info', 'ship', c(none.length) + tr('on the way without an ETA'), nm(none), go(none));
+  }
   if (can('containers')) { // bought abroad but in no shipment yet: they can never reach the shop until they are put in one
     const wl = K.raw.lots.filter((l) => (K.C.lotX[l.id] || {}).stage === 'us'); const wu = wl.reduce((a, l) => a + num(l.qty), 0);
     if (wl.length) add('warn', 'ship', fmt(wu) + ' unit' + (wu === 1 ? '' : 's') + ' waiting to ship', 'Put them in a shipment so they can reach the shop', 'data-a="go" data-r="ship"');

@@ -131,3 +131,10 @@ test('other editions keep working as before', async () => {
   no(await put(t, 'deposits', 'd', { customerId: 'x', amount: 5, method: 'Cash', date: day(0) }), 400, /not available/); no(await put(t, 'transfers', 't', { from: 'main', to: 'x', status: 'requested', lines: [] }), 400);
   ok(await put(t, 'products', 'p', { name: 'P', priceMax: 10, pricePlan: [{ id: 'a', from: day(0), max: 5 }] })); assert.ok(!(await one(t, 'products', 'p')).pricePlan);
 });
+
+test('containers: one spelling per shipping line, and the server keeps the history of ETD and ETA', async () => {
+  const c = { name: 'C9', status: 'planning', fxRate: 600, costs: [], carrier: 'maersk line', etd: day(-5), eta: day(-40) };
+  ok(await put(S.o, 'shipments', 'c9', c)); let s = await one(S.o, 'shipments', 'c9'); assert.equal(s.carrier, 'Maersk'); assert.equal(s.dateLog.length, 2);
+  no(await put(S.o, 'shipments', 'c9', Object.assign({}, s, { eta: day(0) })), 400, /ETA cannot be before/); no(await put(S.o, 'shipments', 'c9', Object.assign({}, s, { departedAt: day(-9) })), 400, /use the ETD/);
+  ok(await put(S.m, 'shipments', 'c9', Object.assign({}, s, { eta: day(-45), dateLog: [] }))); s = await one(S.o, 'shipments', 'c9'); assert.equal(s.dateLog.length, 2, 'the history cannot be wiped'); assert.equal(s.dateLog[1].by, 'm');
+});

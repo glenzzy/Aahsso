@@ -4114,6 +4114,8 @@ button.cost-tile:hover{border-color:var(--brand)}
 .recv-facts div{display:flex;flex-direction:column;min-width:90px}
 .recv-facts span{font-size:10px;text-transform:uppercase;letter-spacing:.04em;color:var(--ink3)}
 .recv-facts b{font-weight:500;font-size:13px}
+.sd-t{white-space:nowrap;color:var(--ink2)}.sd-t.ok{color:var(--ok)}.sd-t.warn{color:var(--warn)}.sd-t.bad{color:var(--bad)}
+.sd-n{font-size:11px;font-style:normal;color:var(--ink3);white-space:nowrap}.sd-n.ok{color:var(--ok)}.sd-n.warn{color:var(--warn)}.sd-n.bad{color:var(--bad)}
 /* Reports → Stock & categories */
 .rs-sigs{margin:0}
 .rs-sig{font-size:17px !important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
