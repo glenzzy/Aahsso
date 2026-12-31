@@ -1,3 +1,5 @@
 # multi-currency reference demo (not part of the app)
 docs/aahsso-multicurrency/
 docs/aahsso-multicurrency*.zip
+# real business records: never in git
+docs/recent/
