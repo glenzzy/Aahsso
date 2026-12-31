@@ -3332,6 +3332,8 @@ table.pu-t2>tbody>tr[data-r]::before{vertical-align:middle;font-weight:500;color
   .pv-t>tbody>tr>td:first-child::before{position:absolute;left:0;top:2px;min-width:18px}
 }
 /* matching a file to the purchase template */
+/* products from a spreadsheet: what each row will do */
+.pi .pi-what{white-space:normal;min-width:220px;font-size:12px}.pi-ul{list-style:none;margin:0;padding:0;line-height:1.55}.pi-bad{color:var(--bad)}.pi-note{color:var(--ink3);font-size:11.5px}.pi .chip:disabled{opacity:.45;cursor:default}.pi-busy .sb{pointer-events:none;opacity:.6}
 .cm-t td{vertical-align:middle}
 .cm-t td:first-child{width:28%}
 .cm-t td:nth-child(2){width:32%}

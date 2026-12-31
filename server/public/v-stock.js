@@ -1926,7 +1926,7 @@ VIEWS.products = {
     const cats = new Set(live.map((p) => p.category).filter(Boolean)), sups = new Set(live.map((p) => p.supplier || prodLastVendor(p)).filter(Boolean));
     const nB = live.filter(prodBought).length;
     const chip = (k, l) => '<button type="button" class="chip' + (f === k ? ' on' : '') + '" data-a="plF" data-v="' + k + '">' + esc(tr(l)) + ' <span class="chip-n">' + fmt(all.filter(PL_F[k]).filter(hit).length) + '</span></button>';
-    return '<div class="row wrap between mb st-top"><div class="row wrap gap6">' + (can('stockEdit') ? '<button class="btn pri" data-a="plNew">' + ic('plus') + tr('New product') + '</button>' : '') + '</div>' +
+    return '<div class="row wrap between mb st-top"><div class="row wrap gap6">' + (can('stockEdit') ? '<button class="btn pri" data-a="plNew">' + ic('plus') + tr('New product') + '</button><button class="btn" data-a="plUpload">' + ic('up') + tr('Upload Excel') + '</button>' : '') + '</div>' +
       (can('export') ? '<div class="row wrap gap6"><button class="btn ghost" data-a="plXlsx">' + ic('dl') + 'Excel</button></div>' : '') + '</div>' +
       '<div class="kpis mb2">' + kpi(tr('Products'), fmt(live.length), all.length > live.length ? fmt(all.length - live.length) + ' ' + tr('archived') : '', true) + kpi(tr('Categories'), fmt(cats.size)) + kpi(tr('Suppliers'), fmt(sups.size)) +
         kpi(tr('Bought before'), fmt(nB), fmt(live.length - nB) + ' ' + tr('never bought yet')) + '</div>' +
@@ -1947,10 +1947,14 @@ function prodListTable(list, empty) {
       { k: 'code', label: 'Product ID', core: true, v: (p) => p.code || '', html: (p) => p.code ? '<span class="pid-t">' + esc(p.code) + '</span>' : '—' },
       { k: 'name', label: 'Product name', core: true, wrap: true, cls: 'si-item', v: (p) => p.name, html: (p) => '<b>' + esc(p.name) + '</b>' },
       { k: 'cat', label: 'Category', core: true, v: (p) => p.category || '' },
+      { k: 'sub', label: 'Subcategory', v: (p) => p.subcategory || '' },
+      { k: 'lo', label: 'Lowest price ' + baseCode(), core: true, money: true, v: (p) => num(p.priceMin) || '' },
+      { k: 'sp', label: 'Target sell price ' + baseCode(), core: true, money: true, v: (p) => num(p.priceMax) || '', html: (p) => num(p.priceMax) ? fmt(p.priceMax) : '—' },
+      { k: 'hi', label: 'Highest price ' + baseCode(), core: true, money: true, v: (p) => num(p.priceHigh) || '' },
       { k: 'unit', label: 'Unit', core: true, v: (p) => p.unit || 'piece' },
       cost ? { k: 'cu', label: 'Cost price USD', core: true, num: true, v: (p) => usd(p) || prodLastUsd(p) || '', html: (p) => usd(p) ? money(usd(p), 'USD') : prodLastUsd(p) ? '<span class="pl-last" title="' + esc(tr('Last price paid (no cost price typed)')) + '">' + money(prodLastUsd(p), 'USD') + '</span>' : '—' } : null,
       cost ? { k: 'cb', label: 'Cost price ' + baseCode(), core: true, money: true, v: (p) => Math.round((usd(p) || prodLastUsd(p)) * r) || '', html: (p) => { const v = Math.round((usd(p) || prodLastUsd(p)) * r); return v ? (usd(p) ? fmt(v) : '<span class="pl-last">' + fmt(v) + '</span>') : '—'; } } : null,
-      { k: 'sp', label: 'Target sell price ' + baseCode(), core: true, money: true, v: (p) => num(p.priceMax) || '', html: (p) => num(p.priceMax) ? fmt(p.priceMax) : '—' },
+      { k: 'ws', label: 'Wholesale price ' + baseCode(), money: true, v: (p) => num(p.priceWholesale) || '' },
       { k: 'low', label: 'Low stock level', num: true, v: (p) => p.lowStock ?? '', html: (p) => p.lowStock != null && p.lowStock !== '' ? fmt(p.lowStock) : '<span class="faint">' + fmt(KC.lowAt(p, S())) + '</span>' },
       { k: 'moq', label: 'MOQ', num: true, v: (p) => num(p.moq) || '', html: (p) => num(p.moq) ? fmt(p.moq) : '—' },
       { k: 'sup', label: 'Supplier', core: true, v: (p) => p.supplier || prodLastVendor(p), html: (p) => p.supplier ? esc(p.supplier) : prodLastVendor(p) ? '<span class="pl-last" title="' + esc(tr('Last bought from (no supplier typed)')) + '">' + esc(prodLastVendor(p)) + '</span>' : '—' },
@@ -1964,9 +1968,9 @@ A.plNew = () => prodListForm(null);
 A.plEdit = (el) => prodListForm(el.dataset.id);
 A.plXlsx = () => {
   const r = prodUsdRate();
-  const rows = K.raw.products.filter((p) => !KC.kitchenOnly(p)).sort((a, b) => KC.codeNum(a.code) - KC.codeNum(b.code)).map((p) => Object.assign({ 'Product ID': p.code || '', 'Product Name': p.name, Category: p.category || '', Unit: p.unit || 'piece' },
+  const rows = K.raw.products.filter((p) => !KC.kitchenOnly(p)).sort((a, b) => KC.codeNum(a.code) - KC.codeNum(b.code)).map((p) => Object.assign({ 'Product ID': p.code || '', 'Product Name': p.name, Category: p.category || '', Subcategory: p.subcategory || '', Unit: p.unit || 'piece' },
     seeCost() ? { 'Cost Price USD': num(p.costUsd) || '', ['Cost Price ' + baseCode()]: num(p.costUsd) ? Math.round(num(p.costUsd) * r) : '', 'Last Paid USD': prodLastUsd(p) || '' } : {},
-    { ['Target Sell Price ' + baseCode()]: num(p.priceMax) || '', 'Low Stock Level': p.lowStock ?? '', MOQ: num(p.moq) || '', Supplier: p.supplier || '', Notes: p.notes || '', Archived: p.archived ? 'Yes' : '' }));
+    { ['Lowest Price ' + baseCode()]: num(p.priceMin) || '', ['Target Sell Price ' + baseCode()]: num(p.priceMax) || '', ['Highest Price ' + baseCode()]: num(p.priceHigh) || '', ['Wholesale Price ' + baseCode()]: num(p.priceWholesale) || '', 'Low Stock Level': p.lowStock ?? '', MOQ: num(p.moq) || '', Supplier: p.supplier || '', Brand: p.brand || '', Model: p.model || '', Condition: p.condition || 'New', Size: num(p.size) || '', 'Size Unit': p.sizeUnit || '', Barcode: p.barcode || '', Notes: p.notes || '', Archived: p.archived ? 'Yes' : '' }));
   xlsxDownload('Products-' + todayStr() + '.xlsx', { Products: rows });
 };
 /** add or change a product: the workbook's columns, nothing else (photos, barcode, markups: "More settings") */
@@ -2015,6 +2019,161 @@ function prodListForm(id) {
     const np = Object.assign({}, p, v, { id: id || uid('pr_') }, id ? {} : { condition: 'New', subcategory: (subOpts(v.category) || [])[0] || '', markup: null, minMarkup: null, priceMin: null, barcode: '', size: null, packs: [] });
     if (await save('products', id ? withPriceLog(p, np, 'Product list') : np)) { closeSheet(); scheduleRender(); toast(id ? tr('Saved') : (np.code || '') + ' ' + tr('added to your products')); }
   };
+}
+/* ---------- products from a spreadsheet (product-import.js reads it; nothing is saved before the person has checked it) ----------
+ * 1 choose the file · 2 match its columns (done by name, the person checks) · 3 see what each row will do · save. */
+A.plUpload = () => {
+  const sh = openSheet({ title: tr('Upload products'), body: '<div class="col"><p class="small">' + tr('Upload the Excel or CSV list you already have: your own column names are fine. You choose which column is which, then check everything before it is saved.') + '</p>' +
+      '<div class="alert info">' + ic('info', 'sm') + '<div>' + tr('This fills your product list: names, IDs, categories, prices… It adds no stock: stock comes when you buy (Buy).') + '</div></div>' +
+      '<p class="small muted">' + tr('No list yet? Download the template, fill it and upload it here.') + '</p></div>',
+    foot: '<button class="btn" id="piTpl">' + ic('dl') + tr('Template') + '</button><button class="btn pri grow" id="piFile">' + tr('Choose a file') + '</button>' });
+  $('#piTpl', sh).onclick = prodTemplate;
+  $('#piFile', sh).onclick = async () => {
+    if (!window.XLSX || !window.ProductImport) return toast('Excel library still loading — try again in a moment', true);
+    const f = await pickFile('.xlsx,.xls,.csv'); if (!f) return;
+    let wb, pick;
+    try { wb = await readSheet(f); pick = ProductImport.pickSheet(wb.SheetNames.map((n) => ({ name: n, rows: piRows(wb, n) })), untr, [baseCode(), baseSym()]); }
+    catch (e) { return toast(/password|encrypt/i.test(e.message || '') ? tr('This file has a password. Open it in Excel, remove the password, save it, then upload it again.') : tr('Could not read this file') + ': ' + e.message, true); }
+    if (!pick) return toast('This file has no rows to read', true);
+    if (K.sheets.includes(sh)) closeSheet();
+    prodImport(wb, f.name, pick);
+  };
+};
+const piRows = (wb, n) => { const ws = wb.Sheets[n]; return ws && ws['!ref'] ? colRows(ws) : []; };
+const piLabel = (k) => (k === 'costBase' ? tr('Cost price') + ' (' + baseSym() + ')' : tr(ProductImport.LABEL[k]));
+const PI_COST = ['costUsd', 'costBase', 'priceMax', 'priceMin', 'priceHigh', 'priceWholesale'];
+function prodTemplate() {
+  if (!window.XLSX) return toast('Excel library still loading — try again in a moment', true);
+  const c = catOpts(); const B = ' ' + baseCode();
+  const row = (o) => Object.assign({ 'Product ID': '', 'Product Name': '', Category: '', Subcategory: '', Unit: 'piece' }, seeCost() ? { 'Cost Price USD': '', ['Lowest Price' + B]: '', ['Selling Price' + B]: '', ['Highest Price' + B]: '', ['Wholesale Price' + B]: '' } : {}, { 'Low Stock Level': '', MOQ: '', Supplier: '', Brand: '', Size: '', 'Size Unit': '', Barcode: '', Notes: '' }, o);
+  const P = (a, b, d, e, f) => (seeCost() ? { 'Cost Price USD': a, ['Lowest Price' + B]: b, ['Selling Price' + B]: d, ['Highest Price' + B]: e, ['Wholesale Price' + B]: f } : {});
+  xlsxDownload('Products-template.xlsx', { Products: [
+    row(Object.assign({ 'Product Name': 'Quaker Oats Old Fashioned', Category: c[0] || 'Other', Subcategory: subOpts(c[0])[0] || '', 'Low Stock Level': 5, Supplier: 'Costco', Brand: 'Quaker', Size: 2.6, 'Size Unit': 'kg', Notes: 'Example: delete this row' }, P(9.98, 9000, 10000, 12000, 8500))),
+    row(Object.assign({ 'Product Name': 'Tide Pods 152 ct', Category: c[1] || c[0] || 'Other', Unit: 'box', 'Low Stock Level': 3, Supplier: "Sam's Club", Brand: 'Tide', Notes: 'Example: delete this row' }, P(28.98, 25000, 28000, 30000, 24000))),
+  ] });
+}
+/** why a row is left out, or what to know about it */
+function piSay(m, no) {
+  const [k, a, b] = m; const q = (v) => '“' + v + '”'; const n = (v) => fmt(v);
+  switch (k) {
+    case 'not read': return tr(a) + ': ' + tr('could not read') + ' ' + q(b);
+    case 'long id': return tr('The Product ID is longer than 24 characters');
+    case 'other name': return tr('This Product ID is already') + ' ' + q(a) + ' ' + tr('in your list');
+    case 'unknown id': return tr('No product name, and this Product ID is not in your list');
+    case 'two names': return tr('Several of your products have this name: add the Product ID');
+    case 'twice': return tr('Same product as row') + ' ' + no(a);
+    case 'have': return tr('Already in your list');
+    case 'keeps id': return tr('Found by its name: it keeps its Product ID') + ' ' + a;
+    case 'barcode': return tr('Barcode not used: another product has it') + ' (' + a + ')';
+    case 'unit': return tr('Unit not known, not used') + ': ' + q(a);
+    case 'unit kept': return tr('Its stock is counted by') + ' ' + tr(a) + ': ' + tr('the unit stays');
+    case 'no rate': return tr('Cost price not used: set the USD rate in Settings first');
+    case 'no right': return tr('Prices not used: you do not have the permission to see costs');
+    case 'negative': return tr('A price is below zero');
+    case 'from high': return tr('No selling price in the file: the highest price is used');
+    case 'low over high': return tr('The lowest price') + ' ' + n(a) + ' ' + tr('is above the highest price') + ' ' + n(b);
+    case 'low over price': return tr('The lowest price') + ' ' + n(a) + ' ' + tr('is above the selling price') + ' ' + n(b);
+    case 'high under price': return tr('The highest price') + ' ' + n(a) + ' ' + tr('is under the selling price') + ' ' + n(b);
+    case 'wholesale over price': return tr('The wholesale price') + ' ' + n(a) + ' ' + tr('is above the selling price') + ' ' + n(b);
+    default: return k;
+  }
+}
+function prodImport(wb, fileName, pick) {
+  const PI = ProductImport; const COLS = PI.COLS.filter((c) => seeCost() || !PI_COST.includes(c[0])); const base = [baseCode(), baseSym()];
+  const st = { step: 1, sheet: pick.sheet, rows: pick.rows, hr: pick.hr, map: pick.map, why: pick.why, existing: 'update', rename: false, f: '' };
+  const off = () => { const ref = (wb.Sheets[st.sheet] || {})['!ref']; return ref ? XLSX.utils.decode_range(ref).s : { r: 0, c: 0 }; };
+  const no = (i) => String(i + 1 + off().r); // the row number Excel shows
+  const sig = () => 'products|' + st.sheet + '|' + (st.rows[st.hr] || []).map(colNorm).join('|');
+  const recall = () => { st.same = false; try { const r = JSON.parse(localStorage.getItem(COLMAP_KEY) || '{}')[sig()]; if (r && r.map) { st.map = r.map; st.why = {}; st.same = true; } } catch (e) { /* not remembered */ } };
+  recall();
+  const sh = openSheet({ title: tr('Upload products'), wide: true, body: '<div id="piBody"></div>', foot: '<button class="btn grow" id="piBack"></button><button class="btn pri grow" id="piGo"></button>' });
+  sh._sticky = true; sh.classList.add('pi');
+  const map = () => Object.fromEntries(Object.entries(st.map).filter(([k]) => COLS.some((c) => c[0] === k)));
+  const read = () => PI.read(st.rows, st.hr, map());
+  const makePlan = () => { const used = new Set(K.raw.lots.map((l) => l.productId)); return PI.plan(read().items, K.raw.products, { existing: st.existing, rename: st.rename, cost: seeCost(), rate: prodUsdRate(), units: KC.unitsOf(S()).map((u) => u.name), cats: stockCats(), used: (id) => used.has(id), en: untr, tr }); };
+  const step1 = () => {
+    const head = st.rows[st.hr] || []; const W = st.rows.reduce((a, r) => Math.max(a, (r || []).length), 0); const rd = read(); const n = rd.items.length;
+    const colName = (c) => colLetter(c + off().c) + ' · ' + (cellTxt(head[c]).replace(/\s*\n\s*/g, ' / ') || '(' + tr('no name') + ')');
+    const cols = Array.from({ length: W }, (_, c) => c).filter((c) => cellTxt(head[c]) || st.rows.some((r, i) => i > st.hr && cellTxt((r || [])[c])));
+    const ex = (k) => { const c = st.map[k]; const out = []; if (c === undefined) return ''; for (let i = st.hr + 1; i < st.rows.length && out.length < 3; i++) { const v = cellTxt((st.rows[i] || [])[c]); if (v && !out.includes(v)) out.push(v); } return out.length ? out.map((v) => '<span class="cm-ex" translate="no">' + esc(v.slice(0, 42)) + '</span>').join('') : '<span class="faint">' + tr('empty') + '</span>'; };
+    const row = ([k]) => '<tr' + (k === 'name' && st.map.name === undefined ? ' class="cm-miss"' : '') + '><td><b translate="no">' + esc(piLabel(k)) + '</b>' + (k === 'name' ? ' <span class="cm-req">*</span>' : '') + (k === 'costBase' || k === 'packOf' ? '<span class="sub">' + tr(k === 'packOf' ? 'a pack gets its size in its name when the single has the same name' : 'used when there is no cost in USD') + '</span>' : '') + (st.why[k] ? '<span class="sub">' + esc(tr(st.why[k])) + '</span>' : '') + '</td>' +
+      '<td><select class="inp" data-pi="' + k + '" aria-label="' + esc(piLabel(k)) + '"><option value="">' + tr('— not in my file —') + '</option>' + cols.map((c) => '<option translate="no" value="' + c + '"' + (st.map[k] === c ? ' selected' : '') + '>' + esc(colName(c)) + '</option>').join('') + '</select></td><td class="cm-exs">' + ex(k) + '</td></tr>';
+    const inFile = COLS.filter((c) => st.map[c[0]] !== undefined || c[0] === 'name'), others = COLS.filter((c) => !inFile.includes(c));
+    const left = cols.filter((c) => !Object.values(map()).includes(c) && cellTxt(head[c]));
+    $('#piBody', sh).innerHTML = '<p class="small mb"><b translate="no">' + esc(fileName) + '</b> · ' + tr('Check which column holds each detail. Nothing in your file is changed.') + '</p>' +
+      '<div class="grid2 mb">' + (wb.SheetNames.length > 1 ? field(tr('Tab'), sel('piTab', wb.SheetNames, st.sheet, 'translate="no"')) : '<div></div>') +
+        field(tr('Column names are on row'), sel('piHr', Array.from({ length: Math.min(25, st.rows.length) }, (_, i) => [String(i), no(i) + ' · ' + (st.rows[i] || []).map(cellTxt).filter(Boolean).slice(0, 3).join(', ').replace(/\s*\n\s*/g, ' / ').slice(0, 60)]), String(st.hr), 'translate="no"')) + '</div>' +
+      (st.same ? '<div class="alert info mb">' + ic('check', 'sm') + '<div>' + tr('Same layout as a file you used before — matched the same way.') + '</div></div>' : '') +
+      (n > PI.MAX_ROWS ? '<div class="alert bad mb">' + tr('This file is too long: at most') + ' ' + fmt(PI.MAX_ROWS) + ' ' + tr('products at a time. Split it in two.') + '</div>' : n ? '<div class="alert ok mb cm-sum">' + ic('check', 'sm') + '<div><b>' + fmt(n) + '</b> <span>' + tr(n === 1 ? 'product found' : 'products found') + '</span>' + (rd.blank ? '<span class="sub">' + fmt(rd.blank) + ' ' + tr('other rows left out (totals, notes, no name)') + '</span>' : '') + '</div></div>'
+        : '<div class="alert bad mb">' + tr('No products found yet: choose the column with the product names.') + '</div>') +
+      '<div class="card tw"><table class="t nonum cm-t"><thead><tr><th>' + tr('Detail') + '</th><th>' + tr('Column in your file') + '</th><th>' + tr('First values') + '</th></tr></thead><tbody>' + inFile.map(row).join('') + '</tbody></table></div>' +
+      (others.length ? '<details class="cm-more mt"' + (st.more ? ' open' : '') + '><summary>' + tr('Other details, not found in your file') + ' (' + others.length + ')</summary><div class="card tw mt"><table class="t nonum cm-t"><tbody>' + others.map(row).join('') + '</tbody></table></div></details>' : '') +
+      (left.length ? '<p class="tiny muted mt">' + tr('Not used from your file') + ': <span translate="no">' + esc(left.map((c) => cellTxt(head[c]).replace(/\s*\n\s*/g, ' / ')).join(' · ').slice(0, 400)) + '</span></p>' : '');
+    const d = $('.cm-more', sh); if (d) d.addEventListener('toggle', () => { st.more = d.open; });
+    $('#piBack', sh).textContent = tr('Cancel'); $('#piGo', sh).textContent = tr('Next: check the products'); $('#piGo', sh).disabled = !n || n > PI.MAX_ROWS;
+  };
+  const step2 = () => {
+    const pl = (st.plan = makePlan()); const N = pl.n; const todo = N.new + N.change;
+    const GR = [['new', 'New products', N.new], ['change', 'To update', N.change], ['same', 'No change', N.same + N.skip], ['bad', 'Left out', N.bad]];
+    if (!GR.some((g) => g[0] === st.f && g[2])) st.f = (GR.find((g) => g[2]) || GR[0])[0];
+    const list = pl.rows.filter((R) => (st.f === 'same' ? ['same', 'skip'].includes(R.status) : R.status === st.f));
+    const val = (R, k) => (R.status === 'bad' ? R.item : R.next || R.product)[k]; const V = (k, v) => (v === undefined || v === null || v === '' ? '—' : k === 'archived' ? tr(v ? 'Yes' : 'No') : k === 'costUsd' ? money(v, 'USD') : typeof v === 'number' ? fmtQ(v) : String(v));
+    const what = (R) => (R.status === 'bad' || R.status === 'skip' ? '<li class="' + (R.status === 'bad' ? 'pi-bad' : 'muted') + '">' + esc(piSay(R.why, no)) + '</li>' : '') + R.changes.map((c) => '<li><span class="muted">' + esc(tr(PI.LABEL[c.k] || c.k)) + '</span> ' + esc(V(c.k, c.from)) + ' → <b>' + esc(V(c.k, c.to)) + '</b></li>').join('') + (R.status === 'bad' ? [] : R.notes).map((m) => '<li class="pi-note">' + esc(piSay(m, no)) + '</li>').join('');
+    const cats = Object.keys(pl.newCats).filter((c) => !stockCats()[c]);
+    const price = (k, label) => ({ k, label, core: true, num: true, v: (R) => num(val(R, k)) || '' });
+    $('#piBody', sh).innerHTML = '<div class="chips mb">' + GR.map(([k, l, n]) => '<button type="button" class="chip' + (st.f === k ? ' on' : '') + '" data-pif="' + k + '"' + (n ? '' : ' disabled') + '>' + tr(l) + ' <span class="chip-n">' + fmt(n) + '</span></button>').join('') + '</div>' +
+      (pl.have ? '<div class="card pad mb col"><div class="row wrap between gap6"><b>' + tr('Products you already have') + '</b><div class="seg">' + [['update', 'Update them'], ['skip', 'Leave them as they are']].map(([k, l]) => '<button type="button" class="' + (st.existing === k ? 'on' : '') + '" data-pie="' + k + '">' + tr(l) + '</button>').join('') + '</div></div>' +
+        '<div class="hint">' + tr('Found by their Product ID, else by their name. An empty cell in your file never erases anything.') + '</div>' +
+        (pl.renames ? '<label class="toggle"><input type="checkbox" id="piRen"' + (st.rename ? ' checked' : '') + '><span>' + tr('Same Product ID but another name: give them the name in the file') + ' (' + fmt(pl.renames) + ')</span></label>' : '') + '</div>' : '') +
+      (cats.length ? '<div class="alert info mb">' + ic('info', 'sm') + '<div>' + tr(can('settings') ? 'New categories, added to your list' : 'New categories') + ': <b translate="no">' + esc(cats.slice(0, 12).join(' · ')) + '</b>' + (cats.length > 12 ? ' +' + (cats.length - 12) : '') + '</div></div>' : '') +
+      (N.bad ? '<div class="alert warn mb">' + ic('info', 'sm') + '<div><b>' + fmt(N.bad) + '</b> <span>' + tr(N.bad === 1 ? 'row is left out: see why under Left out. Fix it in your file and upload it again; the others can be saved now.' : 'rows are left out: see why under Left out. Fix them in your file and upload it again; the others can be saved now.') + '</span></div></div>' : '') +
+      '<div class="card">' + dataTable({ id: 'piPrev', bar: false, limit: 200, rows: list, noun: 'product', empty: tr('Nothing here'), cols: [
+        { k: 'row', label: 'Row', core: true, num: true, v: (R) => Number(no(R.row)) },
+        { k: 'code', label: 'Product ID', core: true, v: (R) => val(R, 'code') || '', html: (R) => (val(R, 'code') ? '<span class="pid-t">' + esc(val(R, 'code')) + '</span>' : dtNil) },
+        { k: 'name', label: 'Product name', core: true, wrap: true, cls: 'si-item', v: (R) => R.item.name || val(R, 'name') || '', html: (R) => '<b translate="no">' + esc(R.item.name || val(R, 'name') || '') + '</b>' },
+        { k: 'what', label: 'What happens', core: true, cls: 'pi-what', v: () => '', html: (R) => (what(R) ? '<ul class="pi-ul">' + what(R) + '</ul>' : '') || (R.status === 'new' ? '<span class="muted">' + tr('Added') + '</span>' : '<span class="muted">' + tr('Already the same') + '</span>') },
+        { k: 'cat', label: 'Category', core: true, v: (R) => [val(R, 'category'), val(R, 'subcategory')].filter(Boolean).join(' › ') },
+        ...(seeCost() ? [price('priceMin', 'Lowest price'), price('priceMax', 'Selling price'), price('priceHigh', 'Highest price')] : []),
+      ] }) + '</div>' + (list.length > 200 ? '<p class="tiny muted mt">' + tr('The first 200 are shown. All of them are saved.') + '</p>' : '');
+    $('#piBack', sh).textContent = tr('Back'); const go = $('#piGo', sh); go.disabled = !todo;
+    go.textContent = !todo ? tr('Nothing to save') : [N.new ? tr('Add') + ' ' + fmt(N.new) : '', N.change ? tr('Update') + ' ' + fmt(N.change) : ''].filter(Boolean).join(' · ');
+  };
+  const draw = () => { if (st.step === 1) step1(); else step2(); };
+  sh.addEventListener('change', (e) => {
+    const t = e.target;
+    if (t.name === 'piTab') { st.sheet = t.value; st.rows = piRows(wb, st.sheet); st.hr = Math.max(0, PI.headerRow(st.rows, untr).hr); Object.assign(st, PI.autoMap(st.rows, st.hr, untr, base)); recall(); }
+    else if (t.name === 'piHr') { st.hr = +t.value; Object.assign(st, PI.autoMap(st.rows, st.hr, untr, base)); recall(); }
+    else if (t.dataset.pi) { const k = t.dataset.pi; if (t.value === '') delete st.map[k]; else st.map[k] = +t.value; delete st.why[k]; st.same = false; }
+    else if (t.id === 'piRen') st.rename = t.checked; else return;
+    draw();
+  });
+  sh.addEventListener('click', (e) => { const b = e.target.closest('[data-pif],[data-pie]'); if (!b || st.busy) return; if (b.dataset.pif) st.f = b.dataset.pif; else { st.existing = b.dataset.pie; st.f = ''; } draw(); });
+  $('#piBack', sh).onclick = () => { if (st.busy) return; if (st.step === 1) return closeSheet(); st.step = 1; draw(); $('.sb', sh).scrollTop = 0; };
+  $('#piGo', sh).onclick = async () => {
+    if (st.busy) return;
+    if (st.step === 1) {
+      try { const m = JSON.parse(localStorage.getItem(COLMAP_KEY) || '{}'); m[sig()] = { map: st.map }; const ks = Object.keys(m); if (ks.length > 30) delete m[ks[0]]; localStorage.setItem(COLMAP_KEY, JSON.stringify(m)); } catch (e) { /* private mode: not remembered */ }
+      st.step = 2; st.f = ''; draw(); $('.sb', sh).scrollTop = 0; return;
+    }
+    const pl = makePlan(); const todo = pl.rows.filter((R) => R.status === 'new' || R.status === 'change'); if (!todo.length) return draw(); // worked out again: another phone may have changed the list
+    const go = $('#piGo', sh); st.busy = true; sh.classList.add('pi-busy'); $('#piBack', sh).disabled = go.disabled = true;
+    const lines = todo.map((R) => ({ category: R.next.category, subcategory: R.next.subcategory })); puAddCats(lines); todo.forEach((R, i) => { R.next.category = lines[i].category; R.next.subcategory = lines[i].subcategory; }); // the file's new categories join the list
+    const t0 = Date.now(); let started = 0, done = 0, row = 0, stop = false; const n = { new: 0, change: 0 };
+    K._bulk = (K._bulk || 0) + 1;
+    try {
+      await runPool(todo.map((R) => async () => {
+        const wait = started++ > 300 ? t0 + (started - 300) * 70 - Date.now() : 0; if (wait > 0) await new Promise((r) => setTimeout(r, wait)); // a long list: never faster than the server allows
+        if (stop) return;
+        const o = R.status === 'new' ? Object.assign({ id: uid('pr_') }, R.next) : withPriceLog(R.product, R.next, 'Excel upload');
+        const ok = await save('products', o); if (ok) { n[R.status]++; row = 0; } else if (++row >= 3) stop = true; // three refused in a row: something is wrong, stop there
+        done++; go.textContent = tr('Saving') + ' ' + fmt(done) + ' / ' + fmt(todo.length);
+      }));
+    } finally { K._bulk--; if (!K._bulk) recompute(); st.busy = false; sh.classList.remove('pi-busy'); $('#piBack', sh).disabled = false; }
+    scheduleRender();
+    if (n.new + n.change < todo.length) { if (K.store && K.store._refresh) await K.store._refresh('products'); draw(); return toast(fmt(n.new + n.change) + ' / ' + fmt(todo.length) + ' ' + tr('saved. The others are still listed: press the button to try them again.'), true); }
+    closeSheet(); toast([n.new ? fmt(n.new) + ' ' + tr(n.new === 1 ? 'product added' : 'products added') : '', n.change ? fmt(n.change) + ' ' + tr(n.change === 1 ? 'product updated' : 'products updated') : ''].filter(Boolean).join(' · '));
+  };
+  draw();
 }
 /** a product any record points to cannot be deleted (archive it instead) */
 const prodUsed = (id) => K.raw.lots.some((l) => l.productId === id) || K.raw.sales.some((s) => (s.lines || []).some((l) => l.productId === id)) || (K.raw.menu || []).some((m) => (m.uses || []).some((u) => u.productId === id)) || (K.raw.promos || []).some((x) => JSON.stringify(x).includes('"' + id + '"'));
