@@ -734,7 +734,7 @@ async function completeSale(v) {
   if (tip) Object.assign(sale, { tip }, editing && editing.tipFor ? { tipFor: editing.tipFor, tipForName: editing.tipForName } : tipStaff(sale.createdById || K.me.id)); else { delete sale.tip; delete sale.tipFor; delete sale.tipForName; }
   // delivery: pickup → "collected?" question; delivery → its status (to send / sent / delivered)
   const prevDl = (editing && editing.delivery) || {}; const now = new Date().toISOString();
-  sale.delivery = dl.delivery;
+  sale.delivery = dl.delivery; if (KC.tripsOf(editing).length) sale.delivery.trips = editing.delivery.trips;
   if (dl.delivery.mode === 'pickup') sale.delivered = v.delivered !== 'no';
   else {
     sale.delivered = dl.delivery.status !== 'to_send';
@@ -953,7 +953,7 @@ function salesRows(list) {
       { k: 'due', label: 'Pay by', v: (s) => owes(s) ? KC.dueDateOf(s, S()) : '', html: (s) => { if (!owes(s)) return dtNil; const d = KC.dueDateOf(s, S()); return d < today ? '<span class="badge bad">Overdue · ' + esc(dayMon(d)) + '</span>' : dtDate(d); } },
       cost ? { k: 'profit', label: 'Profit', money: true, v: (s) => live(s) ? X(s).profit : '', total: sumLive((s) => X(s).profit) } : null,
       { k: 'status', label: 'Status', core: true, v: (s) => X(s).status, html: (s) => statusBadge(X(s).status) + (saleFlag(s) ? ' <span class="badge warn" title="' + esc(saleFlag(s)) + '">' + tr('Price flagged') + '</span>' : '') },
-      { k: 'coll', label: 'Collected / delivery', v: (s) => !live(s) ? '' : KC.isDelivery(s) ? s.delivery.status || 'to_send' : (s.delivered ? 'Yes' : 'No'), html: (s) => !live(s) ? dtNil : KC.isDelivery(s) ? dlStatusBadge(s.delivery.status, s.delivery) : s.delivered ? '<span class="badge">Yes</span>' : '<span class="badge info">No · at shop</span>' },
+      { k: 'coll', label: 'Collected / delivery', v: (s) => !live(s) ? '' : KC.isDelivery(s) ? s.delivery.status || 'to_send' : (s.delivered ? 'Yes' : 'No'), html: (s) => !live(s) ? dtNil : KC.isDelivery(s) ? (KC.tripsOf(s).length ? rideBadge(s) : dlStatusBadge(s.delivery.status, s.delivery)) : s.delivered ? '<span class="badge">Yes</span>' : '<span class="badge info">No · at shop</span>' },
       { k: 'dmode', label: 'Delivery', v: (s) => KC.isDelivery(s) ? KC.deliveryModeLabel(s.delivery.mode).replace(/ \(.*\)/, '') : '' },
       { k: 'agency', label: 'Agency', v: (s) => KC.isDelivery(s) ? s.delivery.agency || '' : '' },
       { k: 'dest', label: 'Town / area', v: (s) => KC.isDelivery(s) ? s.delivery.destination || '' : '' },
@@ -1102,13 +1102,13 @@ function deliveryCard(s) {
     row(d.mode === 'collect' ? 'Person collecting' : 'Recipient', esc(d.recipientName)) + row(d.mode === 'collect' ? 'Their phone' : 'Recipient phone', esc(d.recipientPhone)) +
     row('Delivery fee', num(d.fee) ? F(d.fee) + ' · ' + esc((KC.DELIVERY_PAYERS.find((p) => p[0] === d.payer) || [0, d.payer === 'business' ? 'We paid (older sale)' : ''])[1]) : '') +
     row('Payment', r ? esc(r.text) : '') +
-    row('Tracking / receipt no.', esc(d.trackingNo)) + row('Status', dlStatusBadge(d.status, d)) +
-    row('Sent', d.sentAt && d.mode !== 'collect' ? esc(fmtDT(d.sentAt)) : '') + row(d.mode === 'collect' ? 'Collected' : 'Delivered', d.deliveredAt ? esc(fmtDT(d.deliveredAt)) : '') + '</div>';
+    row('Tracking / receipt no.', esc(d.trackingNo)) + row('Status', KC.tripsOf(s).length ? rideBadge(s) : dlStatusBadge(d.status, d)) +
+    (typeof rideHistory === 'function' ? rideHistory(s) : '') + row('Sent', d.sentAt && d.mode !== 'collect' ? esc(fmtDT(d.sentAt)) : '') + row(d.mode === 'collect' ? 'Collected' : 'Delivered', d.deliveredAt ? esc(fmtDT(d.deliveredAt)) : '') + '</div>';
 }
 function deliveryButtons(s) {
-  const d = s.delivery; const st = d.status || 'to_send';
+  const d = s.delivery; const st = d.status || 'to_send'; const rd = typeof rideButtons === 'function' ? rideButtons(s) : ''; if (KC.openTrip(s) && ridersOn()) return rd; // with a rider: the trip decides
   if (d.mode === 'collect') return (st !== 'delivered' ? '<button class="btn" data-a="dlSet" data-id="' + s.id + '" data-v="delivered">' + ic('check') + 'Mark collected</button>' : '') + '<button class="btn" data-a="dlEdit" data-id="' + s.id + '">' + ic('edit') + 'Update delivery</button>';
-  return (st === 'to_send' ? '<button class="btn" data-a="dlSet" data-id="' + s.id + '" data-v="sent">' + ic('ship') + 'Mark sent</button>' : '') +
+  return rd + (st === 'to_send' ? '<button class="btn" data-a="dlSet" data-id="' + s.id + '" data-v="sent">' + ic('ship') + 'Mark sent</button>' : '') +
     (st !== 'delivered' ? '<button class="btn" data-a="dlSet" data-id="' + s.id + '" data-v="delivered">' + ic('check') + 'Mark delivered</button>' : '') +
     '<button class="btn" data-a="dlEdit" data-id="' + s.id + '">' + ic('edit') + 'Update delivery</button>';
 }
@@ -1116,7 +1116,7 @@ async function saveDelivery(saleId, patch) {
   const cur = byId('sales', saleId); const d = Object.assign({}, cur.delivery, patch); const now = new Date().toISOString();
   if (d.status !== 'to_send' && !d.sentAt) d.sentAt = now;
   if (d.status === 'delivered' && !d.deliveredAt) d.deliveredAt = now;
-  const ok = await save('sales', Object.assign({}, cur, { delivery: KC.cleanDelivery(d), delivered: d.status !== 'to_send' }));
+  const ok = await save('sales', Object.assign({}, cur, { delivery: Object.assign(KC.cleanDelivery(d), KC.tripsOf(cur).length ? { trips: cur.delivery.trips } : {}), delivered: d.status !== 'to_send' }));
   if (ok) { refreshSheets(); scheduleRender(); }
   return ok;
 }

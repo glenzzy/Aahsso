@@ -3,13 +3,14 @@
 const teamPerms = () => KC.PERMS.filter(([k]) => KC.permFeatureOn(K.info && K.info.features, k));
 const ROLES_NOW = () => KC.rolesWith(S().roles);
 const RESTO_ROLES = ['resto_waiter', 'resto_cashier', 'resto_kitchen'];
-const roleFits = (k) => !RESTO_ROLES.includes(k) || (K.info && K.info.edition === 'resto');
+const roleFits = (k) => (k !== 'rider' || ridersOn()) && (!RESTO_ROLES.includes(k) || (K.info && K.info.edition === 'resto'));
 const ROLE_OPTS = () => Object.entries(has('customRoles') ? ROLES_NOW() : KC.ROLES).filter(([k]) => k !== 'owner' && roleFits(k)).map(([k, r]) => [k, r.label]); // custom roles only in plans that include them
 const ROLE_HELP = {
   admin: 'Everything, including settings and team.',
   manager: 'Runs the business day to day: purchases, containers, stock, prices, reports, expenses. No team or settings.',
   sales: 'Sells, takes payments, adds customers, sees stock. Sees only their own sales. No costs or profit.',
   viewer: 'Can look at stock, sales and reports. Cannot change anything.',
+  rider: 'Delivers for the shop. Sees only their own deliveries: name, phone, address and amount to collect. No prices, stock or other sales.',
 };
 function permSummary(m) { const p = KC.permsFor(m, S().roles); return teamPerms().filter(([k]) => p[k]).length + ' of ' + teamPerms().length + ' permissions'; }
 
@@ -29,7 +30,7 @@ VIEWS.team = {
   },
 };
 function roleTable() {
-  const roles = Object.entries(ROLES_NOW()).filter(([k]) => k !== 'owner' && roleFits(k));
+  const roles = Object.entries(ROLES_NOW()).filter(([k]) => k !== 'owner' && k !== 'rider' && roleFits(k));
   return '<h2 class="mb mt2">What each role can do</h2><div class="card tw"><table class="t nonum"><thead><tr><th>Permission</th>' + roles.map(([, r]) => '<th class="center">' + esc(r.label.split(' ')[0]) + '</th>').join('') + '</tr></thead><tbody>' +
     teamPerms().map(([k, l]) => '<tr><td>' + esc(l) + '</td>' + roles.map(([, r]) => '<td class="center">' + (r.perms.includes(k) ? '<span style="color:var(--ok)">✓</span>' : '<span class="faint">—</span>') + '</td>').join('') + '</tr>').join('') + '</tbody></table></div><div class="tiny muted mt">Change what a whole role can do with <b>Edit roles</b>, or switch a permission on/off for one person by tapping their name.</div>' +
     (can('team') && can('settings') ? '<div class="row wrap mt"><button class="btn" data-a="roleEdit">' + ic('plus') + 'New role</button>' + roles.map(([k, r]) => '<button class="btn sm" data-a="roleEdit" data-k="' + k + '">' + ic('edit', 'sm') + esc(r.label) + '</button>').join('') + '</div>' : '');
@@ -38,7 +39,8 @@ function roleTable() {
 function memberSheet(m, title, onSave, onRemove) {
   const sh = openSheet({ title, body: '', foot: (onRemove ? '<button class="btn danger" id="mRm">' + ic('trash') + '</button>' : '') + '<button class="btn grow" data-a="sheetClose">Cancel</button><button class="btn pri grow" id="mSave">Save</button>' });
   let role = m.role || 'sales'; let over = Object.assign({}, m.perms || {});
-  const keep = () => { const v = formVals(sh); m = Object.assign({}, m, { name: v.mName, login: m.id ? m.login : v.mLogin, email: v.mEmail, mSend: v.mSend, _pass: v.mPass, locationId: v.mLoc || m.locationId }); };
+  const keep = () => { const v = formVals(sh); m = Object.assign({}, m, { name: v.mName, login: m.id ? m.login : v.mLogin, email: v.mEmail, mSend: v.mSend, _pass: v.mPass, locationId: v.mLoc || m.locationId }); if ('rdPct' in v) rd = { pct: v.rdPct, limit: v.rdLimit, pay: v.rdPay }; };
+  let rd = Object.assign({ pct: '', limit: '', pay: 'keep' }, (K.raw.riders || []).find((x) => x.id === m.id));
   const draw = () => {
     const eff = KC.permsFor({ role, perms: over }, S().roles);
     const groups = {}; teamPerms().forEach(([k, l, g]) => (groups[g] = groups[g] || []).push([k, l]));
@@ -47,15 +49,15 @@ function memberSheet(m, title, onSave, onRemove) {
         '<label class="toggle"><input type="checkbox" name="mSend"' + (m.mSend === false ? '' : ' checked') + '>' + (m.id ? 'Email them the new password (if you set one)' : 'Email them their login and password') + '</label>' : '') +
       (allLocs().length > 1 ? field('Works at', sel('mLoc', allLocs().map((l) => [l.id, l.name]), m.locationId || 'main')) : '') +
       field('Role', sel('mRole', ROLE_OPTS(), role, 'id="mRole"')) + '<div class="tiny muted" style="margin-top:-4px">' + esc(ROLE_HELP[role] || '') + '</div>' +
-      '<div class="card pad member-perms"><div class="row between mb"><h3>Permissions</h3>' + (Object.keys(over).length ? '<button class="btn sm ghost" id="mReset">Reset to role</button>' : '') + '</div>' +
-      Object.entries(groups).map(([g, ps]) => '<div class="tiny b faint" style="text-transform:uppercase;letter-spacing:.05em;margin-top:8px">' + g + '</div><div class="perm-grid">' + ps.map(([k, l]) => '<label><input type="checkbox" data-perm="' + k + '"' + (eff[k] ? ' checked' : '') + '>' + esc(l) + (k in over ? ' <span class="badge acc">custom</span>' : '') + '</label>').join('') + '</div>').join('') + '</div>' +
+      (role === 'rider' ? '<div class="card pad col"><h3>Rider</h3>' + field('Share of the delivery fee (%)', inp('rdPct', rd.pct, 'inputmode="decimal" placeholder="0 to 100"')) + '<div class="tiny muted" style="margin-top:-4px">A delivery that fails pays half of this share.</div>' + field('Cash limit (' + baseSym() + ')', inp('rdLimit', rd.limit ?? '', 'inputmode="numeric" placeholder="Empty = no limit"')) + '<div class="tiny muted" style="margin-top:-4px">Above it, no new delivery with cash to collect until they hand over.</div>' + field('How they get their share', sel('rdPay', KC.RIDER_PAY, rd.pay)) + '</div>' : '<div class="card pad member-perms"><div class="row between mb"><h3>Permissions</h3>' + (Object.keys(over).length ? '<button class="btn sm ghost" id="mReset">Reset to role</button>' : '') + '</div>' +
+      Object.entries(groups).map(([g, ps]) => '<div class="tiny b faint" style="text-transform:uppercase;letter-spacing:.05em;margin-top:8px">' + g + '</div><div class="perm-grid">' + ps.map(([k, l]) => '<label><input type="checkbox" data-perm="' + k + '"' + (eff[k] ? ' checked' : '') + '>' + esc(l) + (k in over ? ' <span class="badge acc">custom</span>' : '') + '</label>').join('') + '</div>').join('') + '</div>') +
       '<label class="toggle"><input type="checkbox" name="mActive"' + (m.active === false ? '' : ' checked') + '>Active (can use the app)</label></div>');
     $('#mRole', sh).onchange = (e) => { keep(); role = e.target.value; over = {}; draw(); };
     if ($('#mReset', sh)) $('#mReset', sh).onclick = () => { over = {}; draw(); };
     $$('[data-perm]', sh).forEach((c) => (c.onchange = () => { const base = KC.permsFor({ role }, S().roles); const k = c.dataset.perm; if (c.checked === base[k]) delete over[k]; else over[k] = c.checked; draw(); }));
   };
   draw();
-  $('#mSave', sh).onclick = async (e) => { const v = formVals(sh); e.target.disabled = true; const ok = await onSave({ name: v.mName, login: v.mLogin, password: v.mPass, email: v.mEmail, sendEmail: v.mSend, role, perms: over, active: v.mActive, locationId: v.mLoc || m.locationId || 'main' }); e.target.disabled = false; if (ok !== false) closeSheet(); };
+  $('#mSave', sh).onclick = async (e) => { const v = formVals(sh); let rider; if (role === 'rider') { rider = { pct: String(v.rdPct).trim() === '' ? '' : num(v.rdPct), limit: String(v.rdLimit).trim() === '' ? null : num(v.rdLimit), pay: v.rdPay }; const bad = KC.riderCheck(rider); if (bad) return toast(bad, true); over = {}; } e.target.disabled = true; const ok = await onSave({ name: v.mName, login: v.mLogin, password: v.mPass, email: v.mEmail, sendEmail: v.mSend, role, rider, perms: over, active: v.mActive, locationId: v.mLoc || m.locationId || 'main' }); e.target.disabled = false; if (ok !== false) closeSheet(); };
   if (onRemove) $('#mRm', sh).onclick = async () => { if (await confirmBox('Remove ' + (m.name || 'this person') + ' from the team?', 'Remove', true)) { await onRemove(); closeSheet(); } };
 }
 A.reqApprove = (el) => {
@@ -88,7 +90,7 @@ async function loadSaasTeam() {
 }
 A.saasAdd = () => memberSheet({ role: 'sales', login: '' }, 'Add team member', async (v) => {
   if (!v.name || !v.login || !v.password) { toast('Name, login and password are required', true); return false; }
-  try { const r = await K.store.req('POST', '/api/users', { name: v.name, login: v.login, password: v.password, email: v.email, sendEmail: !!v.sendEmail, role: v.role, perms: v.perms, locationId: v.locationId }); emailToast('Added', r.email, 'their login and password'); loadSaasTeam(); }
+  try { const r = await K.store.req('POST', '/api/users', { name: v.name, login: v.login, password: v.password, email: v.email, sendEmail: !!v.sendEmail, role: v.role, rider: v.rider, perms: v.perms, locationId: v.locationId }); emailToast('Added', r.email, 'their login and password'); loadSaasTeam(); }
   catch (e) { toast(e.message, true); return false; }
 });
 /** Tell the owner whether the login email went out. */
@@ -103,7 +105,7 @@ function emailToast(what, e, thing) {
 A.saasEdit = (el) => {
   const u = K._users.find((x) => x.id === el.dataset.id);
   memberSheet(Object.assign({}, u, { login: u.login }), 'Edit ' + u.name, async (v) => {
-    try { const r = await K.store.req('PATCH', '/api/users/' + u.id, { name: v.name, role: v.role, perms: v.perms, active: v.active, locationId: v.locationId, password: v.password || undefined, email: v.email, sendEmail: !!v.sendEmail }); emailToast('Saved', r.email, 'the new password'); loadSaasTeam(); }
+    try { const r = await K.store.req('PATCH', '/api/users/' + u.id, { name: v.name, role: v.role, rider: v.rider, perms: v.perms, active: v.active, locationId: v.locationId, password: v.password || undefined, email: v.email, sendEmail: !!v.sendEmail }); emailToast('Saved', r.email, 'the new password'); loadSaasTeam(); }
     catch (e) { toast(e.message, true); return false; }
   });
 };
@@ -147,7 +149,7 @@ function teamTable(members, opts = {}) {
       { k: 'email', label: 'Email', v: (m) => (m.email && m.email !== m.login ? m.email : ''), cls: 'mut' },
       { k: 'role', label: 'Role', core: true, v: (m) => (ROLES_NOW()[m.role] || {}).label || m.role || '' },
       { k: 'custom', label: 'Custom rights', v: (m) => m.perms && Object.keys(m.perms).length ? 'Yes' : '' },
-      { k: 'perms', label: 'Permissions', core: true, v: (m) => m.role === 'owner' ? 'Full access' : permSummary(m) },
+      { k: 'perms', label: 'Permissions', core: true, v: (m) => m.role === 'owner' ? 'Full access' : m.role === 'rider' ? 'Own deliveries only' : permSummary(m) },
       { k: 'loc', label: 'Branch', core: true, v: (m) => (m.locationId || m.location_id) ? locName(m.locationId || m.location_id) : 'All branches' },
       { k: 'seen', label: 'Last seen', v: (m) => m.last_login_at || '', html: (m) => m.last_login_at ? esc(fmtDT(m.last_login_at)) : dtNil },
       { k: 'status', label: 'Status', core: true, v: (m) => m.active === false ? 'Disabled' : 'Active', html: (m) => m.active === false ? '<span class="badge bad">Disabled</span>' : '<span class="badge ok">Active</span>' },

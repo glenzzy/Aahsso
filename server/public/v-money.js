@@ -40,7 +40,7 @@ VIEWS.cash = {
 /** Everyone who collected money or handed over on a day: what they should have, and their handover. */
 function hoRowsFor(d) {
   const people = {};
-  K.raw.sales.forEach((s) => (s.payments || []).forEach((p) => { if (p.date === d && p.byId) people[p.byId] = people[p.byId] || p.by || 'Staff'; }));
+  K.raw.sales.forEach((s) => (s.payments || []).forEach((p) => { if (p.date === d && p.byId && !p.riderId) people[p.byId] = people[p.byId] || p.by || 'Staff'; })); // riders hand over on the Deliveries page
   (K.raw.deposits || []).forEach((x) => { if (x.deleted || x.opening) return; if (x.date === d && x.byId) people[x.byId] = people[x.byId] || x.by || 'Staff'; (x.refunds || []).forEach((p) => { if (p.date === d && p.byId) people[p.byId] = people[p.byId] || p.by || 'Staff'; }); });
   (K.raw.handovers || []).filter((h) => h.date === d).forEach((h) => (people[h.userId] = people[h.userId] || h.userName));
   return Object.entries(people).map(([id, name]) => ({ id, name, exp: KC.collectedBy(K.raw, id, d), ho: byId('handovers', hoId(d, id)) }));

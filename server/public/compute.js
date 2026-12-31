@@ -481,6 +481,59 @@
     return out;
   }
 
+  /* ---------- riders (Brocan): a rider delivers, collects cash and earns a share of the delivery fee ----------
+   * A delivery given to a rider is a trip on the sale: delivery.trips = [{ id, riderId, riderName, pct, base, at, pickedAt, endedAt,
+   * result: 'delivered' | 'failed', reason, earn, cash, momo }]. The last one without a result is the open trip. Only the server writes them.
+   * Cash collected is a payment on the sale kept in the account "Cash with riders" of the branch (rider_<place>), not in the till.
+   * ridercash = what moved between a rider and the shop: { type: 'handover', cash, kept } (cash into the till, the part the rider keeps as pay)
+   * or { type: 'payout', cash, kept } (cash paid to the rider, and pay set against cash they still had). Only 'confirmed' ones count. */
+  const RIDER_FAILS = ['Customer not reachable', 'Customer not there', 'Wrong address', 'Customer refused the goods', 'Customer had no money', 'Customer asked for another day', 'Problem on the road', 'Other'];
+  const RIDER_PAY = [['keep', 'Keeps their share from the cash they collect'], ['later', 'Hands over all the cash, paid separately']];
+  const riderAcc = (loc) => 'rider_' + (loc || 'main');
+  const isRiderAcc = (id) => String(id || '').startsWith('rider_');
+  const isRider = (m) => !!m && m.role === 'rider';
+  const tripsOf = (s) => (s && s.delivery && Array.isArray(s.delivery.trips) ? s.delivery.trips : []);
+  const lastTrip = (s) => { const t = tripsOf(s); return t[t.length - 1] || null; };
+  const openTrip = (s) => { const t = lastTrip(s); return t && !t.result ? t : null; };
+  /** may this delivery go with one of our riders? (we send it: not collected by the customer) */
+  const canRide = (s) => !!s && s.status !== 'cancelled' && isDelivery(s) && OUR_DELIVERY.includes(s.delivery.mode) && s.delivery.status !== 'delivered';
+  /** where a delivery stands: to_send · given (rider chosen, not picked up) · road · failed · sent (without a rider) · delivered */
+  function rideState(s) {
+    const d = (s && s.delivery) || {}; const t = lastTrip(s);
+    if (d.status === 'delivered') return 'delivered'; if (t && !t.result) return t.pickedAt ? 'road' : 'given';
+    if (d.status === 'sent') return 'sent'; return t && t.result === 'failed' ? 'failed' : 'to_send';
+  }
+  /** the rider's pay for a trip: their share of the delivery fee, half of it when the delivery failed */
+  const riderPay = (base, pct, failed) => Math.round(Math.max(0, num(base)) * Math.max(0, num(pct)) / 100 * (failed ? 0.5 : 1));
+  /** a rider's settings: the share of the fee is always chosen by the shop, there is no default */
+  function riderCheck(r) {
+    const p = Number(r && r.pct); if (!r || r.pct === '' || r.pct === null || r.pct === undefined || !isFinite(p) || p < 0 || p > 100) return 'Type the rider’s share of the delivery fee (0 to 100%)';
+    if (r.limit !== '' && r.limit !== null && r.limit !== undefined && !(Number(r.limit) >= 0)) return 'Check the cash limit';
+    if (!RIDER_PAY.some((x) => x[0] === r.pay)) return 'Choose how the rider is paid'; return '';
+  }
+  /** what one rider holds and earned. held = shop cash still with them; due = their pay not received yet;
+   *  toShop = what they must hand over; toRider = what the shop owes them; carrying = cash to collect on open trips */
+  function riderBalance(raw, riderId, rider) {
+    rider = rider || (raw.riders || []).find((x) => x.id === riderId) || {}; const keep = rider.pay !== 'later';
+    const o = { collected: 0, momo: 0, earned: 0, handed: 0, kept: 0, paidOut: 0, carrying: 0, open: 0, delivered: 0, failed: 0 };
+    (raw.sales || []).forEach((s) => {
+      (s.payments || []).forEach((p) => { if (p.riderId === riderId && isRiderAcc(p.accountId)) o.collected += num(p.amount); });
+      tripsOf(s).forEach((t) => { if (t.riderId !== riderId) return; if (!t.result) { o.open++; o.carrying += Math.max(0, saleTotals(s).balance); return; } o.earned += num(t.earn); o[t.result === 'failed' ? 'failed' : 'delivered']++; o.momo += num(t.momo); });
+    });
+    (raw.ridercash || []).forEach((x) => { if (x.riderId !== riderId || x.status !== 'confirmed') return; o.kept += num(x.kept); if (x.type === 'payout') o.paidOut += num(x.cash); else o.handed += num(x.cash); });
+    o.held = Math.round(o.collected - o.handed - o.kept); o.due = Math.round(o.earned - o.kept - o.paidOut);
+    o.keep = keep ? Math.max(0, Math.min(o.held, o.due)) : 0;
+    o.toShop = Math.max(0, o.held - o.keep); o.toRider = Math.max(0, o.due - o.keep);
+    return o;
+  }
+  /** may a rider take one more delivery with `cash` to collect? '' or why not. Nothing with them: always (one big order must be able to go). */
+  function riderLimit(rider, bal, cash) {
+    const lim = rider && rider.limit !== '' && rider.limit !== null && rider.limit !== undefined ? num(rider.limit) : null; const has = Math.max(0, bal.held) + bal.carrying;
+    if (lim === null || !(num(cash) > 0) || !(has > 0) || has + num(cash) <= lim) return '';
+    const g = (v) => Math.round(v).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    return (rider.name || 'This rider') + ' would have ' + g(has + num(cash)) + ' in cash, over the limit of ' + g(lim) + '. Receive their cash first, or choose another rider.';
+  }
+
   /* ================= FEATURES (what a subscription plan includes) =================
    * Every business feature has a key. A plan (or a per-business override) turns each one on or off.
    * Off = hidden everywhere in the business app AND refused by the server. Data is kept; turning it back on restores it.
@@ -579,11 +632,11 @@
   // which feature each page (route) belongs to
   const ROUTE_FEATURE = { buy: ['buy'], ship: ['ship'], receive: ['receive'], sales: ['sell'], sell: ['sell'], orders: ['onlineShop'], customers: ['customers'], reminders: ['reminders'],
     promos: ['promos'], audit: ['stockCount'], transfers: ['transfers'], expenses: ['expenses'], cash: ['cashHandover', 'tills'], suppliers: ['suppliers'], reports: ['reports'], assets: ['assets'], capital: ['capital'], finance: ['reports', 'capital'],
-    staff: ['attendance'], leave: ['leave'], payroll: ['payroll'], employees: ['attendance', 'leave', 'payroll'], activity: ['activity'],
+    staff: ['attendance'], leave: ['leave'], payroll: ['payroll'], employees: ['attendance', 'leave', 'payroll'], activity: ['activity'], deliveries: ['delivery'], ride: ['delivery'],
     floor: ['tables'], kds: ['kds'], barscreen: ['kds'], bookings: ['reservations'], menu: ['tables', 'payFirst', 'qrOrders'], tickets: ['tables', 'payFirst', 'qrOrders'] };
   const routeFeatureOn = (features, route) => !ROUTE_FEATURE[route] || anyOn(features, ROUTE_FEATURE[route]);
   // which feature each kind of record belongs to (writes are refused when all of them are off)
-  const COLLECTION_FEATURE = { lots: ['buy', 'ship', 'receive'], shipments: ['ship', 'receive'], cargo: ['ship', 'receive'], sales: ['sell'], customers: ['customers'], orders: ['onlineShop'], promos: ['promos'],
+  const COLLECTION_FEATURE = { riders: ['delivery'], ridercash: ['delivery'], lots: ['buy', 'ship', 'receive'], shipments: ['ship', 'receive'], cargo: ['ship', 'receive'], sales: ['sell'], customers: ['customers'], orders: ['onlineShop'], promos: ['promos'],
     audits: ['stockCount'], transfers: ['transfers'], expenses: ['expenses'], handovers: ['cashHandover'], tills: ['tills'], suppliers: ['suppliers'], bills: ['suppliers'], assets: ['assets'], funders: ['capital'], loans: ['capital'], capital: ['capital'],
     attendance: ['attendance'], rota: ['attendance'], leaves: ['leave'], payroll: ['payroll'], staff: ['attendance', 'leave', 'payroll'], reminders: ['reminders'],
     tables: ['tables'], areas: ['tables'], reservations: ['reservations'], menu: ['tables', 'payFirst', 'qrOrders'], tabs: ['tables', 'payFirst', 'qrOrders'], rorders: ['tables', 'payFirst', 'qrOrders'] };
@@ -1159,6 +1212,7 @@
     manager: { label: 'Manager', perms: ALL.filter((p) => !['team', 'settings', 'payroll', 'capital'].includes(p)) },
     sales: { label: 'Sales rep', perms: ['sell', 'payments', 'returns', 'customers', 'stockView', 'orders', 'lossReport'] },
     viewer: { label: 'Viewer (read only)', perms: ['stockView', 'reports', 'salesAll', 'allLocations'] },
+    rider: { label: 'Rider', perms: [] }, // Brocan: only their own deliveries, through /api/rider — never more, whatever is ticked
     // Bar & Resto
     resto_waiter: { label: 'Waiter', perms: ['serve', 'bills', 'sell', 'payments', 'customers', 'reservations'] },
     resto_cashier: { label: 'Cashier', perms: ['serve', 'bills', 'sell', 'payments', 'customers', 'salesAll', 'reservations', 'handover'] },
@@ -1169,12 +1223,12 @@
   function rolesWith(custom) {
     const out = {}; Object.entries(ROLES).forEach(([k, r]) => (out[k] = { label: r.label, perms: r.perms.slice() }));
     // (a role's stockCap stays in settings.roles: see stockCapOf)
-    Object.entries(custom || {}).forEach(([k, r]) => { if (k === 'owner' || !r) return; out[k] = { label: r.label || (out[k] || {}).label || k, perms: Array.isArray(r.perms) ? r.perms.filter((p) => ALL.includes(p)) : (out[k] || { perms: [] }).perms, custom: !ROLES[k], v: r.v, stockCap: r.stockCap }; });
+    Object.entries(custom || {}).forEach(([k, r]) => { if (k === 'owner' || k === 'rider' || !r) return; out[k] = { label: r.label || (out[k] || {}).label || k, perms: Array.isArray(r.perms) ? r.perms.filter((p) => ALL.includes(p)) : (out[k] || { perms: [] }).perms, custom: !ROLES[k], v: r.v, stockCap: r.stockCap }; });
     return out;
   }
   function permsFor(member, customRoles) {
     const out = {}; ALL.forEach((p) => (out[p] = false));
-    if (!member || member.active === false) return out;
+    if (!member || member.active === false || isRider(member)) return out;
     if (member.role === 'owner') { ALL.forEach((p) => (out[p] = true)); return out; }
     const R = rolesWith(customRoles);
     const r = R[member.role] || R.sales;
@@ -1533,7 +1587,7 @@
   /* cash handover: what a person collected on a day, by method */
   function collectedBy(raw, userId, date) {
     const by = {}, feesBy = {}; let total = 0, fees = 0; const items = [];
-    (raw.sales || []).forEach((s) => (s.payments || []).forEach((p) => { if (p.byId === userId && p.date === date && p.method !== ADVANCE) { by[p.method] = (by[p.method] || 0) + num(p.amount); total += num(p.amount); const f = Math.max(0, num(p.fee)); if (f) { feesBy[p.method] = (feesBy[p.method] || 0) + f; fees += f; } items.push({ saleId: s.id, no: s.no, txnId: saleTxnId(s), customer: s.customerName, p }); } }));
+    (raw.sales || []).forEach((s) => (s.payments || []).forEach((p) => { if (p.byId === userId && p.date === date && p.method !== ADVANCE && !p.riderId) { by[p.method] = (by[p.method] || 0) + num(p.amount); total += num(p.amount); const f = Math.max(0, num(p.fee)); if (f) { feesBy[p.method] = (feesBy[p.method] || 0) + f; fees += f; } items.push({ saleId: s.id, no: s.no, txnId: saleTxnId(s), customer: s.customerName, p }); } }));
     (raw.deposits || []).forEach((d) => { if (d.deleted || d.opening) return;
       const take = (m, a, p) => { by[m] = (by[m] || 0) + a; total += a; items.push({ depositId: d.id, no: d.no, txnId: d.ref || '', customer: d.customerName, p }); };
       if (d.byId === userId && d.date === date) take(d.method, num(d.amount), { id: d.id, date: d.date, method: d.method, amount: num(d.amount), ref: d.ref || '', by: d.by, byId: d.byId });
@@ -1946,16 +2000,19 @@
   const BUILTIN_ACCOUNTS = [['cash', 'Cash', 'cash', ''], ['mtn', 'MTN MoMo', 'mobile', 'MTN MoMo'], ['om', 'Orange Money', 'mobile', 'Orange Money'], ['mobile', 'Mobile money', 'mobile', ''], ['bank', 'Bank', 'bank', '']];
   const BUILTIN_IDS = BUILTIN_ACCOUNTS.map((b) => b[0]);
   const LEGACY_ACC = { Cash: 'cash', 'MTN MoMo': 'mtn', 'Orange Money': 'om', 'Mobile money': 'mobile', Bank: 'bank' };
+  /** shop cash the riders of a branch still hold: not in the till, never counted when closing the day */
+  const riderAccount = (l, S) => ({ id: riderAcc(l.id), name: 'Cash with riders' + (l.id === 'main' || !l.name ? '' : ' · ' + l.name), kind: 'cash', country: l.country || homeCountry(S), currency: (S && S.currency) || 'XAF', builtin: false, auto: true, rider: true, locationId: l.id });
   /** every money account: the built-in ones (home currency, fixed names) then the business's own */
   function moneyAccounts(raw, S) {
     S = S || raw.settings || {}; const base = S.currency || 'XAF'; const saved = (raw.accounts || []).filter((a) => a && a.id && !a.deleted);
     const own = new Map(saved.map((a) => [a.id, a]));
     const list = BUILTIN_ACCOUNTS.map(([id, name, kind, provider]) => Object.assign({ kind, provider, country: homeCountry(S) }, own.get(id) || {}, { id, name, kind, currency: base, builtin: true }));
-    saved.forEach((a) => { if (!BUILTIN_IDS.includes(a.id)) list.push(Object.assign({ kind: 'cash', country: homeCountry(S) }, a, { currency: a.currency || base, builtin: false })); });
+    saved.forEach((a) => { if (!BUILTIN_IDS.includes(a.id) && !isRiderAcc(a.id)) list.push(Object.assign({ kind: 'cash', country: homeCountry(S) }, a, { currency: a.currency || base, builtin: false })); });
     // each branch has its own till: its cash sales go there, not into the main place's cash (until it has a cash account of its own)
     (raw.locations || []).forEach((l) => { if (!l || !l.id || l.archived || l.deleted || own.has('till_' + l.id)) return;
       if (list.some((a) => !a.builtin && !a.archived && accLoc(a) === l.id && a.kind === 'cash' && a.currency === base)) return;
       list.push({ id: 'till_' + l.id, name: 'Cash · ' + (l.name || 'Branch'), kind: 'cash', country: l.country || homeCountry(S), currency: base, builtin: false, auto: true, locationId: l.id }); });
+    if ((raw.riders || []).length) [{ id: 'main' }].concat(raw.locations || []).forEach((l) => { if (l && l.id && !l.deleted) list.push(riderAccount(l, S)); });
     return list;
   }
   /** the place an account belongs to: a location id, or '' for the company (a bank, money abroad…). The built-in
@@ -1970,10 +2027,11 @@
     const live = (a, date) => !a.archived && (!a.since || !date || a.since <= String(date).slice(0, 10));
     const pick = (accountId, method, cur, date, loc) => {
       if (accountId && byId[accountId]) return byId[accountId];
-      if (cur && cur !== base) { const f = list.find((a) => !a.builtin && live(a, date) && a.currency === cur); if (f) return f; }
+      if (isRiderAcc(accountId)) return riderAccount({ id: String(accountId).slice(6) }, S);
+      if (cur && cur !== base) { const f = list.find((a) => !a.builtin && !a.rider && live(a, date) && a.currency === cur); if (f) return f; }
       const legacy = byId[LEGACY_ACC[accountOf(method)]] || byId.cash;
       if (loc) {
-        const at = list.filter((a) => !a.builtin && live(a, date) && a.currency === base && accLoc(a) === String(loc) && a.kind === legacy.kind);
+        const at = list.filter((a) => !a.builtin && !a.rider && live(a, date) && a.currency === base && accLoc(a) === String(loc) && a.kind === legacy.kind);
         const f = legacy.kind === 'mobile' && legacy.provider ? at.find((a) => a.provider === legacy.provider) : at[0];
         if (f) return f;
       }
@@ -2068,7 +2126,7 @@
     assetBuy: ['inv', 'Equipment bought'], assetSell: ['inv', 'Equipment sold'],
     injection: ['fin', 'Capital injections'], loan: ['fin', 'Loan proceeds'], drawing: ['fin', 'Withdrawals by owners'], principal: ['fin', 'Loan principal repaid'],
     moveIn: ['mv', 'Money moved in'], moveOut: ['mv', 'Money moved out'],
-    overshort: ['out', 'Cash over or short'],
+    overshort: ['out', 'Cash over or short'], riders: ['out', 'Riders’ share of delivery fees'],
   };
   const cfRow = (key) => CF_ROWS[key] || (String(key).startsWith('exp:') ? ['out', String(key).slice(4) || 'Other expenses'] : ['out', key]);
   /** which account the money went through: Cash, MTN MoMo, Orange Money or Bank */
@@ -2163,6 +2221,15 @@
       push(m.date, 'moveOut', -1, home, Object.assign({}, x, { acc: from, camt: sent, label: 'Moved to ' + to.name + (m.note ? ' — ' + m.note : '') }));
       push(m.date, 'moveIn', 1, home, Object.assign({}, x, { acc: to, camt: got, label: 'Moved from ' + from.name + (m.note ? ' — ' + m.note : '') }));
     });
+    // riders: cash handed over goes from "Cash with riders" to the till; their share leaves with them
+    (raw.ridercash || []).forEach((r) => {
+      if (!r || r.status !== 'confirmed') return; const loc = r.locationId || 'main'; const from = AP.pick(riderAcc(loc)); const who = r.riderName || 'Rider';
+      const x = { src: 'ridercash', id: r.id, ref: r.no || '', who, method: '', locationId: loc };
+      if (num(r.kept) > 0) push(r.date, 'riders', -1, r.kept, Object.assign({}, x, { acc: from, label: 'Share kept by ' + who }));
+      if (!(num(r.cash) > 0)) return; const till = AP.pick(r.accountId, r.method || 'Cash', null, r.date, loc);
+      if (r.type === 'payout') push(r.date, 'riders', -1, r.cash, Object.assign({}, x, { acc: till, method: r.method || 'Cash', label: 'Paid to ' + who }));
+      else { push(r.date, 'moveOut', -1, r.cash, Object.assign({}, x, { acc: from, label: 'Cash handed over by ' + who })); push(r.date, 'moveIn', 1, r.cash, Object.assign({}, x, { acc: till, label: 'Cash handed over by ' + who })); }
+    });
     // closing the day: what was counted against what the records said — the gap is cash over (in) or short (out)
     closingsOf(raw).forEach((cl) => (cl.counts || []).forEach((n) => {
       const ac = AP.byId[n.accId]; const d = r2(num(n.counted) - num(n.expected)); if (!ac || !d) return;
@@ -2176,6 +2243,8 @@
   /** days closed (counted and locked), per place; a reopened day no longer counts */
   function closingsOf(raw) { return (raw.closings || []).filter((c) => c && c.date && c.place && !c.reopened && !c.deleted); }
   /** the last day closed at a place ('' if none): that day and every day before it are locked */
+  /** the day new money is dated at a place: today, or the next open day when today is already closed */
+  const openDay = (raw, place, today) => { const l = lockedThrough(raw, place); return l && l >= today ? addDays(l, 1) : today; };
   function lockedThrough(raw, place) { let m = ''; closingsOf(raw).forEach((c) => { if (c.place === place && c.date > m) m = c.date; }); return m; }
   /** cash over (+) or short (−) found when closing days between two dates, in the home currency */
   function overShort(raw, S, from, to, place) {
@@ -2187,9 +2256,9 @@
    *  to that place), that are in use and not hidden */
   function placeAccounts(raw, S, place, AB) {
     AB = AB || accountBalances(raw, S);
-    return AB.rows.filter((a) => a.used && !a.archived && accLoc(a) === place && (a.kind !== 'bank' || (a.locationId !== undefined && a.locationId !== null && a.locationId !== '')));
+    return AB.rows.filter((a) => a.used && !a.archived && !a.rider && accLoc(a) === place && (a.kind !== 'bank' || (a.locationId !== undefined && a.locationId !== null && a.locationId !== '')));
   }
-  const LOCK_COLS = ['sales', 'expenses', 'bills', 'capital', 'moves', 'assets', 'claims', 'cargo', 'deposits'];
+  const LOCK_COLS = ['sales', 'expenses', 'bills', 'capital', 'moves', 'assets', 'claims', 'cargo', 'deposits', 'ridercash'];
   /** Brocan: the stock of a closed day is locked with its money */
   const STOCK_LOCK_COLS = ['transfers', 'adjustments', 'lots', 'shipments'];
   /** what a record did to the stock of each place, day by day: [{ place, date, s }]. A gap settled later (quantity corrected,
@@ -2224,7 +2293,7 @@
     const locked = (x) => lock[x.place] && x.date && x.date <= lock[x.place];
     const sig = (doc) => {
       if (!doc) return []; if (stock) return stockSig(col, doc, raw).filter(locked); const mini = { accounts: raw.accounts || [], locations: raw.locations || [], settings: raw.settings || {}, bills: col === 'assets' ? raw.bills || [] : [] }; mini[col] = [doc];
-      const out = moneyLedger(mini, S).lines.map((x) => ({ place: x.locationId || accLoc(AP.byId[x.accId]) || 'main', date: x.date, s: [x.date, x.key, x.dir, x.amount, x.accId, x.camt, x.pay || ''].join('|') }));
+      const out = moneyLedger(mini, S).lines.filter((x) => !isRiderAcc(x.accId)).map((x) => ({ place: x.locationId || accLoc(AP.byId[x.accId]) || 'main', date: x.date, s: [x.date, x.key, x.dir, x.amount, x.accId, x.camt, x.pay || ''].join('|') }));
       if (col === 'sales') out.push({ place: doc.locationId || 'main', date: saleDay(doc), s: 'sale|' + JSON.stringify([doc.status === 'cancelled', (doc.lines || []).map((l) => [l.productId, num(l.qty), num(l.unitPrice)]), num(doc.discount), doc.customerId || ''] ) });
       if (col === 'sales') advPay(doc).forEach((p) => out.push({ place: doc.locationId || 'main', date: String(p.date || doc.date || '').slice(0, 10), s: 'adv|' + p.id + '|' + num(p.amount) }));
       return out.filter(locked);
@@ -2301,7 +2370,7 @@
       r.bal = Math.round(r.bal * 100) / 100; r.book = Math.round(r.book * 100) / 100;
       r.rate = r.currency === base ? 1 : num(rates[r.currency]) || rateOf(S, r.currency, null, asOf || '');
       r.value = r.currency === base ? r.bal : r.bal * r.rate; r.fx = r.currency === base ? 0 : r.value - r.book;
-      r.used = !r.archived && (r.n > 0 || !!r.opening || !r.builtin || r.id === 'cash' || Math.abs(r.bal) > 0.005);
+      r.used = r.rider ? r.n > 0 : !r.archived && (r.n > 0 || !!r.opening || !r.builtin || r.id === 'cash' || Math.abs(r.bal) > 0.005);
     });
     return { date: asOf || '', since: om.date, rows: list, total: list.reduce((a, r) => a + r.value, 0), book: list.reduce((a, r) => a + r.book, 0) };
   }
@@ -2443,7 +2512,7 @@
       money, cash, moneyT, stock, transit, receivables, equipment, payables, payT, loans, advances: advancesT, assets, liabilities, net, where,
       exchange: { total: exchange, money: unrealMoney, bills: unrealBills, loans: unrealLoans, realized, lines: ML.realized }, since, start, profit, owners: ownersIn, other };
   }
-  const ACT_TYPES = { sales: 'Sales', payments: 'Payments', deposits: 'Payments', lots: 'Purchases', products: 'Items & prices', shipments: 'Containers', adjustments: 'Stock & losses', losses: 'Stock & losses', claims: 'Returns & claims', cargo: 'Customer goods', transfers: 'Transfers', audits: 'Stock counts', customers: 'Customers', handovers: 'Cash handover', bills: 'Suppliers & bills', suppliers: 'Suppliers & bills', expenses: 'Expenses', settings: 'Settings & team', members: 'Settings & team', locations: 'Settings & team', reminders: 'Reminders', assets: 'Assets', funders: 'Capital & loans', loans: 'Capital & loans', capital: 'Capital & loans', staff: 'Staff', attendance: 'Attendance', leaves: 'Leave', payroll: 'Payroll', tills: 'Cash handover' };
+  const ACT_TYPES = { sales: 'Sales', payments: 'Payments', deposits: 'Payments', lots: 'Purchases', products: 'Items & prices', shipments: 'Containers', adjustments: 'Stock & losses', losses: 'Stock & losses', claims: 'Returns & claims', cargo: 'Customer goods', transfers: 'Transfers', audits: 'Stock counts', customers: 'Customers', handovers: 'Cash handover', bills: 'Suppliers & bills', suppliers: 'Suppliers & bills', expenses: 'Expenses', settings: 'Settings & team', members: 'Settings & team', locations: 'Settings & team', reminders: 'Reminders', assets: 'Assets', funders: 'Capital & loans', loans: 'Capital & loans', capital: 'Capital & loans', staff: 'Staff', attendance: 'Attendance', leaves: 'Leave', payroll: 'Payroll', tills: 'Cash handover', riders: 'Settings & team', ridercash: 'Cash handover' };
   /** L = lookups {product(id), customer(id), loc(id), ship(id), F(amount), money(v,cur)} → [{type, text, reason, amount, ref}] (one change can produce several lines) */
   function describeChange(col, b, a, L) {
     const out = []; const type = ACT_TYPES[col] || col; const push = (text, extra) => out.push(Object.assign({ type, text }, extra || {}));
@@ -2467,7 +2536,12 @@
         pa.forEach((p, id) => { if (!pb.has(id)) out.push({ type: 'Payments', text: (n(p.amount) < 0 ? 'Refunded ' + F(-n(p.amount)) : 'Received ' + F(n(p.amount))) + ' by ' + (p.method || 'Cash') + (p.account ? ' to ' + p.account : '') + (p.ref ? ' (txn ' + p.ref + ')' : '') + (n(p.fee) > 0 ? ' + ' + F(n(p.fee)) + ' charges' : '') + ' — ' + ref + ', ' + cust, ref: p.ref || ref, amount: n(p.amount), reason: n(p.amount) < 0 ? (p.ref || '') : '' }); });
         pb.forEach((p, id) => { if (!pa.has(id)) out.push({ type: 'Payments', text: 'Deleted a payment of ' + F(n(p.amount)) + ' (' + (p.method || '') + ') from ' + ref, ref, amount: -n(p.amount), reason: a.lastPaymentDeleteReason || '' }); });
         (a.lines || []).forEach((l, i) => { const rb = ((b.lines || [])[i] || {}).returns || []; (l.returns || []).slice(rb.length).forEach((r) => push('Return: ' + n(r.qty) + ' × ' + (l.name || L.product(l.productId)) + ' on ' + ref + (r.restock ? ' — back to stock' : ' — written off'), { ref, reason: [r.reason, r.note].filter(Boolean).join(' · ') })); });
-        if (!b.delivered && a.delivered && a.status !== 'cancelled') push('Customer picked up ' + ref, { ref });
+        { const tb = tripsOf(b), ta = tripsOf(a); const say = (t) => push(t, { ref }); const l = ta[ta.length - 1], o = tb.find((x) => l && x.id === l.id);
+          tb.forEach((x) => { if (!ta.some((y) => y.id === x.id)) say('Took ' + ref + ' back from the rider ' + x.riderName); });
+          if (l && !o) say('Gave ' + ref + ' to the rider ' + l.riderName); if (l && l.pickedAt && !(o && o.pickedAt)) say(l.riderName + ' picked up ' + ref);
+          if (l && l.result && !(o && o.result)) push(l.riderName + (l.result === 'failed' ? ' could not deliver ' : ' delivered ') + ref, { ref, reason: [l.reason, l.note].filter(Boolean).join(' · ') });
+          if (o && l.momoOk && !o.momoOk) say('Checked the mobile money of ' + ref); }
+        if (!b.delivered && a.delivered && a.status !== 'cancelled' && !isDelivery(a)) push('Customer picked up ' + ref, { ref });
         if ((b.customerId || '') !== (a.customerId || '')) push('Changed customer on ' + ref + ': ' + (b.customerName || 'Walk-in') + ' → ' + (a.customerName || 'Walk-in'), { ref });
         if (!out.length) push('Updated sale ' + ref, { ref });
       }
@@ -2495,6 +2569,14 @@
       if (!b) push((a.status === 'approved' ? 'Recorded loss ' : 'Reported loss ') + (d.no || '') + ': ' + what + ' at ' + L.loc(d.locationId), { ref: d.no, reason: [why, d.notes].filter(Boolean).join(' · ') });
       else if (a && b.status !== a.status) push((a.status === 'approved' ? 'Approved' : a.status === 'rejected' ? 'Rejected' : a.status === 'withdrawn' ? 'Withdrew' : 'Updated') + ' loss ' + (d.no || '') + ': ' + what, { ref: d.no, reason: [why, a.decisionNote].filter(Boolean).join(' · ') });
       else if (a) push('Edited loss ' + (d.no || '') + ': ' + what, { ref: d.no, reason: why });
+      return out;
+    }
+    if (col === 'riders') { const d = a || b; push((b ? 'Changed the rider ' : 'Added the rider ') + (d.name || '') + ': ' + n(d.pct) + '% of the delivery fee' + (num(d.limit) ? ', cash limit ' + F(n(d.limit)) : '')); return out; }
+    if (col === 'ridercash') {
+      const d = a || b; const who = d.riderName || 'a rider'; const x = { ref: d.no, amount: n(d.cash), reason: d.note || '' };
+      if (a && a.status === 'cancelled') push('Cancelled ' + (d.type === 'payout' ? 'the payment to ' : 'the cash handover of ') + who + ' (' + F(n(d.cash)) + ')', x);
+      else if (a && a.status === 'confirmed') push(d.type === 'payout' ? 'Paid ' + F(n(d.cash)) + ' to the rider ' + who : 'Received ' + F(n(d.cash)) + ' from the rider ' + who + (n(d.short) > 0 ? ' — ' + F(n(d.short)) + ' missing' : ''), x);
+      else if (a) push(who + ' hands over ' + F(n(d.declared)), x);
       return out;
     }
     if (col === 'deposits') {
@@ -2787,6 +2869,7 @@
   function creditLimitOf(S, c) { if (!c) return null; const v = c.creditLimit; if (v !== undefined && v !== null && v !== '') return num(v); const d = S.defaultCreditLimit; return d !== undefined && d !== null && d !== '' ? num(d) : null; }
 
   return { SHIP_LINES, lineName, lineTrack, logShipDates, firstPlan, shipDates, shipDatesCheck, lineStats, ADVANCE, advances, depositCheck, owedAt, requestSuggest, trSentDay, trRecvDay, lotPlaces, stockSig, STOCK_LOCK_COLS, priceEntryAt, pricedAt, settlePricePlan, pricePlanCheck, ORDER_SRC, SRC_DEFAULTS, sourcesOf, activeSources, srcOf, srcName, sourcesCheck, ASSET_CATS, ASSET_LIFE, ASSET_STATUSES, ASSET_GONE, DEP_METHODS, assetCost, assetStart, assetLife, assetMethod, assetBookOn, assetValue, assetDepreciation, assetTotals, assetSchedule, assetGone, assetCheck,
+    RIDER_FAILS, RIDER_PAY, riderAcc, isRiderAcc, isRider, tripsOf, lastTrip, openTrip, canRide, rideState, riderPay, riderCheck, riderBalance, riderLimit, openDay,
     PACK_NAMES, packsOf, packText, lineQtyText, STD_UOM, DEFAULT_UNITS, unitsOf, isStdUnit, uomKey, uomBase, uomFactor, uomDecimal, uomPlural, uomsOf, sellUnitsOf, uomAutoPrice, LOSS_CAUSES, lossCause, lossCauseOf, lossCheck, ACT_TYPES, describeChange, rolesWith, rateOf, histRate, fxHistWith, ACC_KINDS, COUNTRY_INFO, COUNTRY_CODES, BUILTIN_IDS, homeCountry, buyCountriesOf, countryOfCurrency, currencyFor, walletServices, normPhone, moneyAccounts, accountPicker, methodOfAccount, accountCheck, moveCheck, moveHome, moneyLedger, openingMoney, accountBalances, closingsOf, lockedThrough, overShort, placeAccounts, LOCK_COLS, lockCheck, closingCheck, netWorth, replacementCost, accLoc, placesOf, mainPlaceName, whereIs, HANDLE_SERVICES, readHandle, RETURN_REASONS, TRANSFER_REASONS, priceFlag, GAP_CAUSES, packPrices, packSplit, packAvail, packFlag, shownLines, trLine, trState, hoOf, branchAccount, branchStock, CURRENCIES, validateTransfer, isWholesale, autoPrice, priceFloor, collectedBy, billTotals, dueDateOf, lotCap, customerBalance, creditLimitOf, num, roundTo, DEFAULT_SETTINGS, DEFAULT_MOMO_FEE_TABLES, CATEGORIES, SOURCE_TYPES, EXPENSE_STAGES, EXPENSE_PHASES, expenseStage, allocTax, sellingPrices, PROMO_TYPES, promoStatus, promoActive, promoCovers, promoPriceOf, localDay, currencySymbolOf, shipPhase, SHIP_STEPS, stepOf, nextCode, batchOf, byCode, codeNum, lowAt, CARGO_CURS, cargoTotals, cargoByCustomer, CONDITIONS, WORKING, DELIVERY_MODES, OUR_DELIVERY, DELIVERY_PAY_WHEN, deliveryRule, handOverBlock, DELIVERY_PAYERS, DELIVERY_STATUSES, deliveryModeLabel, isDelivery, deliveryFeeDue, cleanDelivery, shopCatalog, FEATURES, FEATURE_KEYS, EDITIONS, EDITION_KEYS, editionOf, editionLabel, editionShort, BAR_CATEGORIES, locWord, limitLabel, editionHas, featuresOf, featureOn, anyOn, PERM_FEATURE, permFeatureOn, ROUTE_FEATURE, routeFeatureOn, COLLECTION_FEATURE, HIDDEN_WHEN_OFF, permsWithFeatures, staffIdOf, PAY_TYPES, isWeekKey, weekOf, inPeriod, payEvery, periodOf, LEAVE_TYPES, LEAVE_STATUS, CLOCK, STAFF_DEFAULTS, DEFAULT_SHIFTS, dowOf, shiftsOf, isOvernight, shiftMins, shiftTimes, rotaId, planOf, plannedShift, clockDayFor, staffRules, dayState, clockNext, leaveDates, leavePaid, leaveBalance, leaveOverlaps, staffMonth, payslipDraft, tillMoves, monthDays, datesBetween, shopSlugify, shopSlugError, SHOP_SLUG_RE, publicItem, validateShopOrder, orderHolds, freeUnits, ORDER_HOLDS, imagesOf, MAX_PHOTOS, PAY_METHODS, SALE_PAY_METHODS, PURCHASE_PAY_METHODS, newTxnId, EQUITY_ROLES, LENDER_ROLES, CAPITAL_TYPES, CAPITAL_METHODS, loanSchedule, capitalSummary, openingTotals, capitalInterest, capitalCheck, geoDistance, GEO_MIN_RADIUS, clockPlace, clockWhere, mustClock, isClockedIn, stockCapOf, stockShown, orderOuts, serveBlocked, kitchenOnly, CF_SECTIONS, CF_ROWS, cfRow, accountOf, cashLedger, openingCash, cfPeriods, cashFlow, cashPosition, isMobileMoney, momoNetwork, MOMO_USES, momoAccountsFor, calcMomoFee, validatePayment, saleTxnId, billTxnId, paymentFees, SHIP_STATUSES, COST_CATEGORIES, ADJ_REASONS, EXPENSE_CATS, saleTotals, saleTip, SOCIALS, socialLinks, computeAll, allocate, validateSale, lotCostAt, lotCostChanged, stampSaleCosts,
     servedUnpaid, tabReturned, stockMovements, MOVE_TYPES, orderNoText, venueClock, recipeShort, isBatch, saleUses, takeawayOf, validateTakeaway, takeawayStage, RESTO_FEATURES, VENUE_TYPES, venueLabel, VENUE_PLANS, venueStations, stationOf, MENU_CATS, DRINK_CATS, hhActive, menuPrice, menuUnits, allocUpTo, allocMenu, tabLines, validateMenuOrder, orderState, loyaltyPoints, RESV_STATUSES, menuKind,
     PERMS, ROLES, permsFor, SELL_UNITS, SIZE_UNITS, convertSize, sizeLabel, saleFacts, stockReport, groupBy, summarize, inventoryHealth, projections, addDays, daysBetween };

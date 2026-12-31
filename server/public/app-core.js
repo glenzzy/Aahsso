@@ -2,7 +2,7 @@
 const { num } = KC;
 const K = {
   store: null, info: { role: 'admin' }, me: { id: 'local', name: '' }, member: { role: 'owner' }, perms: {}, route: 'home', pending: false, sheets: [],
-  raw: { cargo: [], packs: [], funders: [], loans: [], capital: [], audits: [], settings: {}, products: [], lots: [], shipments: [], customers: [], sales: [], adjustments: [], expenses: [], members: [], requests: [], locations: [], transfers: [], handovers: [], suppliers: [], bills: [], reminders: [], assets: [], staff: [], attendance: [], rota: [], leaves: [], payroll: [], tills: [], losses: [], claims: [], menu: [], areas: [], tables: [], tabs: [], rorders: [], reservations: [], accounts: [], moves: [], closings: [], deposits: [] },
+  raw: { cargo: [], packs: [], funders: [], loans: [], capital: [], audits: [], settings: {}, products: [], lots: [], shipments: [], customers: [], sales: [], adjustments: [], expenses: [], members: [], requests: [], locations: [], transfers: [], handovers: [], suppliers: [], bills: [], reminders: [], assets: [], staff: [], attendance: [], rota: [], leaves: [], payroll: [], tills: [], losses: [], claims: [], menu: [], areas: [], tables: [], tabs: [], rorders: [], reservations: [], accounts: [], moves: [], closings: [], deposits: [], riders: [], ridercash: [] },
   outbox: [], failed: [], loc: 'main',
   loaded: {}, C: null, sync: 'loading',
   ui: { stockFilter: 'all', stockCat: '', stockQ: '', salesRange: 'today', salesStatus: 'all', salesQ: '', posQ: '', posCat: '', buyQ: '', custQ: '', repTab: 'daily', repDate: '', repMonth: '', expanded: {} },
@@ -159,6 +159,8 @@ function receiptName(s) { const n = String((s && s.customerName) || '').trim(); 
 function qtyTxt(n, suffix) { const s = KC.stockShown(num(n), myStockCap()); return s !== null ? s + (myStockCap() === 0 ? '' : suffix || '') : fmtQ(n) + (suffix || ''); }
 /** staff who must clock in first see only the clock-in screen (the owner never) */
 const clockLocked = () => !!(K.member && KC.mustClock(S(), K.member.role) && has('attendance') && typeof meStaffId === 'function' && !KC.isClockedIn(K.raw, meStaffId(), new Date().toISOString(), S()));
+/** the person signed in is a rider: they see only their own deliveries */
+const meRider = () => KC.isRider(K.member);
 const roleLabel = () => (KC.rolesWith(S().roles)[(K.member || {}).role] || { label: 'Custom' }).label;
 /** Sales this person may see: all, or only the ones they made. */
 /** with several places, each place shows only its own records: those of the place picked at the top */
@@ -198,7 +200,7 @@ function placeRaw() {
     assets: R.assets.filter((x) => at(x.locationId)),
     audits: R.audits.filter((x) => at(x.locationId)), losses: R.losses.filter((x) => at(x.locationId)),
     handovers: R.handovers.filter((x) => at(x.locationId)), tills: R.tills.filter((x) => at(x.locationId)),
-    closings: (R.closings || []).filter((x) => x.place === loc),
+    closings: (R.closings || []).filter((x) => x.place === loc), ridercash: (R.ridercash || []).filter((x) => at(x.locationId)),
     accounts: R.accounts.filter((a) => accAt[a.id]), moves: R.moves.filter((m) => accAt[m.fromId] || accAt[m.toId]),
     shipments: R.shipments.filter((x) => atHo(x.locationId)),
     transfers: R.transfers.filter((t) => at(t.from) || at(t.to)),
@@ -470,7 +472,7 @@ const CACHE_KEY = () => 'aahsso-cache-' + (K.info.mode || '') + '-' + ((K.info.t
 let _ct; function cacheSoon() { if (K.info && K.info.supportView) return; clearTimeout(_ct); _ct = setTimeout(() => { let raw; try { raw = JSON.parse(JSON.stringify(K.raw)); } catch (e) { return; } LocalDB.set(CACHE_KEY(), { at: new Date().toISOString(), raw }); }, 1500); }
 async function loadCache() { if (K.info && K.info.supportView) return null; try { const c = await LocalDB.get(CACHE_KEY()); if (c && c.raw) { Object.keys(K.raw).forEach((k) => { if (c.raw[k] !== undefined) K.raw[k] = c.raw[k]; }); return c.at; } } catch (e) { } return null; }
 /** changes the server did not accept after coming back online: approve, try again or discard */
-const COL_NAME = { sales: 'Sale', products: 'Stock item', menu: 'Menu item', rorders: 'Order', tabs: 'Tab', expenses: 'Expense', customers: 'Customer', suppliers: 'Supplier', bills: 'Bill', adjustments: 'Stock change', payroll: 'Payslip', attendance: 'Attendance', losses: 'Loss', settings: 'Settings', transfers: 'Transfer', deposits: 'Advance' };
+const COL_NAME = { sales: 'Sale', products: 'Stock item', menu: 'Menu item', rorders: 'Order', tabs: 'Tab', expenses: 'Expense', customers: 'Customer', suppliers: 'Supplier', bills: 'Bill', adjustments: 'Stock change', payroll: 'Payslip', attendance: 'Attendance', losses: 'Loss', settings: 'Settings', transfers: 'Transfer', deposits: 'Advance', riders: 'Rider', ridercash: 'Rider cash' };
 const failLabel = (f) => (COL_NAME[f.col] || f.col) + (f.data ? ' ' + (f.data.no || f.data.name || f.data.title || '') : ' (deleted)');
 /* ---------- online / offline: one simple status at the top ----------
  * Online · Synced  |  Syncing 3…  |  Offline · 3 saved  |  1 need attention. Tap it for details and "Sync now".
@@ -620,7 +622,9 @@ function xlsxDownload(filename, sheets, formulas) { // sheets: {name: rows[]}; f
 
 /* ---------- navigation ---------- */
 const NAV = [
-  ['home', 'Home', 'home', () => true], ['sell', 'Sell', 'sell', () => can('sell')], ['sales', 'Sales', 'sales', () => can('sell') || can('salesAll') || can('payments')], ['pos', 'POS', 'sell', () => can('sell')],
+  ['ride', 'My deliveries', 'truck', () => meRider()],
+  ['deliveries', 'Deliveries', 'truck', () => typeof ridersOn === 'function' && ridersOn() && !meRider() && (can('sell') || can('salesAll') || can('payments') || can('handover')), () => (typeof riderMoney === 'function' && riderMoney() ? (K.raw.ridercash || []).filter((x) => x.status === 'pending').length : 0)],
+  ['home', 'Home', 'home', () => !meRider()], ['sell', 'Sell', 'sell', () => can('sell')], ['sales', 'Sales', 'sales', () => can('sell') || can('salesAll') || can('payments')], ['pos', 'POS', 'sell', () => can('sell')],
   ['orders', 'Online orders', 'sell', () => can('sell') || can('payments'), () => (K.raw.orders || []).filter((o) => o.status === 'new').length],
   ['stock', 'Stock & prices', 'stock', () => can('stockView') || can('stockEdit')], ['products', 'Products', 'tag', () => !isStore() && !(typeof isResto === 'function' && isResto()) && (can('stockView') || can('stockEdit'))], ['buy', 'Buy', 'buy', () => can('purchases')], ['ship', 'Ship', 'ship', () => can('containers')], ['receive', 'Receive', 'check', () => can('containers')],
   ['customers', 'Customers', 'users', () => can('customers') || can('sell')], ['reports', 'Reports', 'chart', () => can('reports')], ['expenses', 'Expenses', 'wallet', () => can('expenses')],
@@ -634,7 +638,7 @@ const NAV = [
   ['losses', 'Losses', 'alert', () => can('lossReport') || can('stockEdit') || can('reports'), () => can('stockEdit') ? (K.raw.losses || []).filter((l) => l.status === 'pending').length : 0],
   ['promos', 'Promotions', 'tag', () => can('stockView') || can('stockEdit')],
   ['packs', 'Packs', 'tag', () => !!K.info && K.info.edition === 'import' && (can('stockView') || can('stockEdit'))],
-  ['activity', 'Activity log', 'clock', () => true],
+  ['activity', 'Activity log', 'clock', () => !meRider()],
   ['staff', 'Attendance', 'clock', () => true],
   ['leave', 'Leave', 'clock', () => true, () => can('hr') ? (K.raw.leaves || []).filter((l) => l.status === 'requested').length : 0],
   ['payroll', 'Payroll', 'wallet', () => true],
@@ -659,7 +663,7 @@ const SECTIONS = [
   ['ship', 'Ship', 'ship', ['ship']],
   ['receive', 'Receive', 'check', ['receive']],
   ['pos', 'POS', 'card', ['pos']],
-  ['sell', 'Sell', 'sell', ['sales', 'orders']],
+  ['sell', 'Sell', 'sell', ['sales', 'deliveries', 'orders']],
   ['stock', 'Stock', 'stock', ['stock', 'promos', 'packs', 'audit', 'losses', 'transfers']],
   ['products', 'Products', 'tag', ['products']],
   ['customers', 'Customers', 'users', ['customers', 'reminders']],
@@ -698,10 +702,13 @@ const RESTO_SECTIONS = [
   ['tools', 'More tools', 'more', STORE_SECTIONS.find((x) => x[0] === 'tools')[3]],
   ['settings', 'Settings', 'gear', ['settings', 'team']],
 ];
-const sections = () => (K.info && K.info.edition === 'resto' ? RESTO_SECTIONS : isStore() ? STORE_SECTIONS : SECTIONS);
+/* A rider: their deliveries, and their own working hours */
+const RIDER_SECTIONS = [['ride', 'Deliveries', 'truck', ['ride']], ['people', 'Staff', 'clock', ['staff', 'leave', 'payroll']]];
+const homeRoute = () => (meRider() ? 'ride' : 'home');
+const sections = () => (meRider() ? RIDER_SECTIONS : K.info && K.info.edition === 'resto' ? RESTO_SECTIONS : isStore() ? STORE_SECTIONS : SECTIONS);
 /** the extra tools a Store business has (from its plan and permissions) */
 const storeTools = () => STORE_SECTIONS.find((x) => x[0] === 'tools')[3].slice(1).filter((r) => navOk(r) && (r !== 'transfers' || allLocs().length > 1));
-const TAB_LABEL = { floor: 'Tables', bookings: 'Reservations', tickets: 'Orders', kds: 'Kitchen screen', barscreen: 'Bar screen', rstats: 'Waiters & tables', sales: 'Sales', orders: 'Online orders', stock: 'Stock & prices', products: 'Products', promos: 'Promotions', transfers: 'Branch transfers', audit: 'Stock count', losses: 'Losses', claims: 'Returns & claims', customers: 'Customers', reminders: 'Debt reminders', expenses: 'Expenses', cash: 'Cash handover', suppliers: 'Bills to pay', reports: 'Reports', assets: 'Assets', settings: 'Business', team: 'Team', activity: 'Activity log', staff: 'Attendance', leave: 'Leave', payroll: 'Payroll', employees: 'Employees' };
+const TAB_LABEL = { deliveries: 'Deliveries', ride: 'Deliveries', floor: 'Tables', bookings: 'Reservations', tickets: 'Orders', kds: 'Kitchen screen', barscreen: 'Bar screen', rstats: 'Waiters & tables', sales: 'Sales', orders: 'Online orders', stock: 'Stock & prices', products: 'Products', promos: 'Promotions', transfers: 'Branch transfers', audit: 'Stock count', losses: 'Losses', claims: 'Returns & claims', customers: 'Customers', reminders: 'Debt reminders', expenses: 'Expenses', cash: 'Cash handover', suppliers: 'Bills to pay', reports: 'Reports', assets: 'Assets', settings: 'Business', team: 'Team', activity: 'Activity log', staff: 'Attendance', leave: 'Leave', payroll: 'Payroll', employees: 'Employees' };
 /** Routes of a section this person can open (transfers only when there is more than one branch). */
 const secRoutes = (sec) => sec[0] === 'tools' ? (storeTools().length ? ['tools'].concat(storeTools()) : []) : sec[3].filter((r) => navOk(r) && (r !== 'transfers' || allLocs().length > 1));
 const secOf = (r) => sections().find((x) => x[3].includes(r)) || sections()[0];
@@ -723,9 +730,9 @@ function route() {
   // New sale is a modal: #sell opens it over the page you were on
   let openSale = false;
   if (r === 'sell') { openSale = true; r = K.route && VIEWS[K.route] && K.route !== 'pending' ? K.route : 'sales'; try { history.replaceState(null, '', '#' + r); } catch (e) { } }
-  if (!VIEWS[r]) r = 'home';
+  if (!VIEWS[r]) r = homeRoute();
   if (!K.member) r = 'pending';
-  else if (!navOk(r)) r = 'home';
+  else if (!navOk(r)) r = homeRoute();
   // a real page change closes open windows; re-checking access on the same page (e.g. just after loading) keeps them
   if (K.route !== r || openSale || !K.sheets.length) closeAll();
   document.body.classList.toggle('pos-on', r === 'pos'); if (r !== 'pos' && typeof posWake === 'function') posWake(false);
@@ -744,9 +751,9 @@ function shell() {
   drawAvatar();
   if (!K.member) { $('#bnav').innerHTML = ''; $('#side').innerHTML = '<div class="brandbox">' + logoHTML() + '<div class="bn" translate="no">' + esc(s.businessName) + '</div></div>'; $('#title').textContent = 'Access'; $('#tlogo').outerHTML = logoHTML('logo tlogo').replace('class="logo tlogo"', 'class="logo tlogo" id="tlogo"'); return; }
   const resto = K.info && K.info.edition === 'resto';
-  const bn = (resto ? [['home', 'Home', 'home'], ['floor', 'Tables', 'table'], navOk('tickets') ? ['tickets', 'Orders', 'bell'] : navOk('kds') ? ['kds', 'Kitchen', 'chef'] : ['barscreen', 'Bar', 'glass'], ['menu', 'Menu', 'tag'], ['more', 'More', 'more']]
+  const bn = (meRider() ? [['ride', 'Deliveries', 'truck'], ['staff', 'Attendance', 'clock'], ['more', 'More', 'more']] : resto ? [['home', 'Home', 'home'], ['floor', 'Tables', 'table'], navOk('tickets') ? ['tickets', 'Orders', 'bell'] : navOk('kds') ? ['kds', 'Kitchen', 'chef'] : ['barscreen', 'Bar', 'glass'], ['menu', 'Menu', 'tag'], ['more', 'More', 'more']]
     : [['home', 'Home', 'home'], ['buy', 'Buy', 'buy'], ['sell', 'Sell', 'sell'], ['stock', 'Stock', 'stock'], ['more', 'More', 'more']]).filter((n) => n[0] === 'more' || navOk(n[0]));
-  const mid = resto ? (navOk('tickets') ? 'tickets' : navOk('kds') ? 'kds' : 'barscreen') : 'sell'; const bnMain = resto ? ['home', 'floor', 'tickets', 'kds', 'barscreen', 'menu'] : ['home', 'buy', 'sell', 'stock'];
+  const mid = meRider() ? 'ride' : resto ? (navOk('tickets') ? 'tickets' : navOk('kds') ? 'kds' : 'barscreen') : 'sell'; const bnMain = meRider() ? ['ride', 'people'] : resto ? ['home', 'floor', 'tickets', 'kds', 'barscreen', 'menu'] : ['home', 'buy', 'sell', 'stock'];
   const inSec = sections().some((x) => x[3].includes(K.route)); // account pages (profile, billing, help) belong to no section
   const cur = inSec ? secOf(K.route)[0] : ''; const moreOn = inSec && !bnMain.includes(cur) && !(resto && ['kds', 'barscreen'].includes(K.route));
   $('#bnav').innerHTML = bn.map((n) => n[0] === 'more'
@@ -863,7 +870,7 @@ A.sheetClose = async () => { const top = K.sheets[K.sheets.length - 1]; if (top 
 A.go = (el) => { closeSheet(); go(el.dataset.r); };
 A.toggleX = (el) => { const k = el.dataset.k; K.ui.expanded[k] = !K.ui.expanded[k]; render(true); };
 A.moreMenu = () => {
-  const main = K.info && K.info.edition === 'resto' ? ['home', 'floor', 'tickets', 'menu'] : ['home', 'buy', 'sell', 'stock'];
+  const main = meRider() ? ['ride'] : K.info && K.info.edition === 'resto' ? ['home', 'floor', 'tickets', 'menu'] : ['home', 'buy', 'sell', 'stock'];
   const list = sections().filter((sec) => !main.includes(sec[0]) && secRoutes(sec).length);
   openSheet({ title: 'More', body: '<div class="card list">' + list.map((sec) => { const c = secCount(sec); return '<div class="li" data-a="go" data-r="' + secRoutes(sec)[0] + '"><div class="av ink">' + ic(sec[2]) + '</div><div class="grow t">' + sec[1] + '</div>' + (c ? '<span class="nav-count">' + c + '</span>' : '') + ic('chev', 'sm') + '</div>'; }).join('') + '</div>' });
 };

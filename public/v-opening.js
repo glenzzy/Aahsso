@@ -44,7 +44,7 @@ function openingWizard(mode) {
   Object.entries(om.own).forEach(([id, v]) => addAcc(id, Math.round(num(v) * 100) / 100));
   addAcc('cash', ''); /* only the cash box: mobile money and banks are added in Accounts */
   accBalances().rows.filter((r) => r.builtin && !r.archived && r.n > 0).forEach((r) => addAcc(r.id, ''));
-  accAll().filter((a) => !a.builtin && !a.archived).forEach((a) => addAcc(a.id, ''));
+  accAll().filter((a) => !a.builtin && !a.archived && !a.rider).forEach((a) => addAcc(a.id, ''));
   // goods and equipment already set as starting stock (editable), and what Aahsso held before the date (counted as it is)
   const PK = (p) => (p && p.packs && p.packs[0]) || null;
   K.raw.lots.filter((l) => l.opening).forEach((l) => { const p = byId('products', l.productId) || {}; const size = num(l.packSize) > 1 ? num(l.packSize) : 1;

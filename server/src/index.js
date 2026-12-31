@@ -34,7 +34,7 @@ const PORT = process.env.PORT || 8080;
 const SECRET = process.env.JWT_SECRET;
 if (!SECRET || SECRET.length < 16) { console.error('Set JWT_SECRET (16+ chars) in .env'); process.exit(1); }
 
-const COLLECTIONS = ['settings', 'packs', 'products', 'lots', 'shipments', 'customers', 'sales', 'adjustments', 'expenses', 'locations', 'transfers', 'handovers', 'suppliers', 'bills', 'reminders', 'audits', 'assets', 'funders', 'loans', 'capital', 'orders', 'promos', 'staff', 'attendance', 'rota', 'leaves', 'payroll', 'tills', 'losses', 'claims', 'menu', 'areas', 'tables', 'tabs', 'rorders', 'reservations', 'accounts', 'moves', 'closings', 'cargo', 'deposits'];
+const COLLECTIONS = ['settings', 'packs', 'products', 'lots', 'shipments', 'customers', 'sales', 'adjustments', 'expenses', 'locations', 'transfers', 'handovers', 'suppliers', 'bills', 'reminders', 'audits', 'assets', 'funders', 'loans', 'capital', 'orders', 'promos', 'staff', 'attendance', 'rota', 'leaves', 'payroll', 'tills', 'losses', 'claims', 'menu', 'areas', 'tables', 'tabs', 'rorders', 'reservations', 'accounts', 'moves', 'closings', 'cargo', 'deposits', 'riders', 'ridercash'];
 // Which permissions allow writing each collection (any one of them). Permission model lives in compute.js.
 const WRITE_PERMS = {
   settings: ['settings'], products: ['stockEdit', 'purchases'], lots: ['purchases', 'containers'], shipments: ['containers'],
@@ -54,6 +54,7 @@ const WRITE_PERMS = {
   menu: ['menu'], areas: ['tables'], tables: ['tables', 'serve', 'bills'], tabs: ['serve', 'bills'], rorders: ['serve', 'bills', 'kds'], reservations: ['reservations'],
   // money: where it is kept (banks, tills, wallets — at home or abroad) and money moved between them
   accounts: ['settings', 'capital'], moves: ['capital', 'handover'],
+  riders: ['settings'], ridercash: ['settings'], // written by src/riders.js; here only to put a backup back (checked below)
   deposits: ['payments'], // advances: money customers leave before choosing what to buy (Brocan)
   closings: ['payments', 'handover', 'capital'], // closing the day (counted, locked); only the owner reopens one
 };
@@ -456,7 +457,10 @@ const colOk = (req, res, next) => COLLECTIONS.includes(req.params.col) ? next() 
 const advUse = (d) => { const a = (d.payments || []).filter((p) => p.method === KC.ADVANCE); return a.length ? { customerId: d.customerId, payments: a.map((p) => ({ id: p.id, method: p.method, amount: p.amount, date: p.date })) } : {}; };
 async function docsFor(u, col, rows, ctx) {
   let docs = rows.map((x) => Object.assign({}, x.data, { id: x.id }));
+  if (KC.isRider(u)) return riders.docs(u, col, docs); // their deliveries come from /api/rider/me
   const P = perms(u);
+  if (col === 'ridercash' && !P.handover && !P.reports && !P.capital) docs = [];
+  if (col === 'riders' && !P.handover && !P.team) docs = docs.map((d) => ({ id: d.id, name: d.name, locationId: d.locationId, active: d.active })); // enough to choose one
   if (col === 'sales' && !P.salesAll) {
     // Other people's sales are reduced to what stock calculations need: no customers, prices or payments.
     docs = docs.map((d) => d.createdById === u.id ? d : { id: d.id, _hidden: true, status: d.status, date: d.date, createdById: d.createdById, locationId: d.locationId, // the branch: stock per branch depends on it
@@ -760,7 +764,7 @@ async function cached(key, fn) {
 }
 const forgetTenant = (tid) => { roleCache.delete(tid); for (const k of pageCache.keys()) if (k.endsWith(':' + tid)) pageCache.delete(k); };
 /** the money side of a business (closing the day, locked days) */
-const MONEY_COLS = ['settings', 'accounts', 'locations', 'sales', 'bills', 'expenses', 'claims', 'cargo', 'assets', 'capital', 'moves', 'closings', 'deposits'];
+const MONEY_COLS = ['settings', 'accounts', 'locations', 'sales', 'bills', 'expenses', 'claims', 'cargo', 'assets', 'capital', 'moves', 'closings', 'deposits', 'riders', 'ridercash'];
 async function loadMoney(c, tid) {
   const r = await c.query('SELECT collection, id, data FROM documents WHERE tenant_id=$1 AND collection = ANY($2)', [tid, MONEY_COLS]);
   const raw = { settings: {} }; MONEY_COLS.forEach((k) => { if (k !== 'settings') raw[k] = []; });
@@ -832,6 +836,7 @@ app.put('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, res) 
     }
     const prev = (await c.query('SELECT data FROM documents WHERE tenant_id=$1 AND collection=$2 AND id=$3 FOR UPDATE', [u.tenant_id, col, id])).rows[0];
     if (col !== 'attendance' && col !== 'leaves') { const g = await clockGate(c, u); if (g) return { status: 403, error: g }; } // not clocked in: nothing but clocking in
+    if ((col === 'riders' || col === 'ridercash') && prev) return { status: 409, error: 'Riders are changed in Team, and their cash on the Deliveries page' };
     // a closed day stays as it was counted: nothing dated on or before it changes until the owner reopens it
     if (!KC.STOCK_LOCK_COLS.includes(col)) { const lk = await lockGate(c, u.tenant_id, col, Object.assign({}, body, { id }), prev ? Object.assign({}, prev.data, { id }) : null); if (lk) return { status: 409, error: lk, code: 'locked' }; }
 
@@ -1187,7 +1192,9 @@ app.put('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, res) 
       } else if (prev) { body.hoDeduct = !!o.hoDeduct; if (o.hoBy) { body.hoBy = o.hoBy; body.hoAt = o.hoAt; } }
     }
     if (col === 'sales') {
+      const sentDl = body.delivery;
       if (body.delivery) body.delivery = KC.cleanDelivery(body.delivery); else delete body.delivery;
+      { const g = await riders.saleGuard(c, u, body, prev ? prev.data : null, sentDl, P.settings && u.edition === 'import'); if (g) return g; }
       // a tip: a whole, positive amount (paid on top of the bill, for the person who served)
       if (body.tip !== undefined) { const tp = Math.max(0, Math.round(Number(body.tip) || 0)); if (tp) { body.tip = tp; body.tipFor = String(body.tipFor || '').slice(0, 64); body.tipForName = String(body.tipForName || '').slice(0, 80); } else { delete body.tip; delete body.tipFor; delete body.tipForName; } }
       const old = prev ? prev.data : null;
@@ -1456,23 +1463,26 @@ app.post('/api/approvals', auth, requireActive, authLimiter, wrap(async (req, re
   res.json({ approval: approvalToken({ tid: u.tenant_id, for: u.id, by: a.row.id, name: a.row.name, action, ref: String(ref), exp: Date.now() + 5 * 60e3 }), by: a.row.name });
 }));
 app.get('/api/team-names', auth, wrap(async (req, res) => {
+  if (KC.isRider(req.user)) return res.json({ people: [{ id: req.user.id, name: req.user.name, role: 'rider', locationId: req.user.location_id, active: true }] });
   res.json({ people: (await q('SELECT id, name, role, location_id AS "locationId", active FROM users WHERE tenant_id=$1 AND deleted_at IS NULL ORDER BY name', [req.user.tenant_id])).rows });
 }));
 app.get('/api/users', auth, requirePerm('team'), wrap(async (req, res) => {
   res.json({ users: (await q('SELECT u.id,u.name,coalesce(p.login,u.login) AS login,u.email,u.role,u.perms,u.location_id AS "locationId",u.active,u.created_at,u.last_login_at FROM users u LEFT JOIN users p ON p.id=u.person_id WHERE u.tenant_id=$1 AND u.deleted_at IS NULL ORDER BY u.created_at', [req.user.tenant_id])).rows });
 }));
 const ROLE_OK_BASE = ['admin', 'manager', 'sales', 'viewer', 'resto_waiter', 'resto_cashier', 'resto_kitchen'];
-const roleOk = (u, r) => r !== 'owner' && (ROLE_OK_BASE.includes(r) || (KC.featureOn(u.features, 'customRoles') && !!(u.customRoles && u.customRoles[r])));
+const roleOk = (u, r) => r === 'rider' ? u.edition === 'import' && KC.anyOn(u.features, ['delivery']) : r !== 'owner' && (ROLE_OK_BASE.includes(r) || (KC.featureOn(u.features, 'customRoles') && !!(u.customRoles && u.customRoles[r])));
 const cleanPerms = (p, u) => { const o = {}; if (u && !KC.featureOn(u.features, 'customRoles')) return o; if (p && typeof p === 'object') KC.PERMS.forEach(([k]) => { if (k in p) o[k] = !!p[k]; }); return o; };
 app.post('/api/users', auth, requireActive, requirePerm('team'), wrap(async (req, res) => {
   const { name, login, password, role, perms: pp, locationId, email, sendEmail } = req.body || {};
   if (!name || !login || !password || !roleOk(req.user, role)) return err(res, 400, 'name, login, password and role (admin|manager|sales|viewer) are required');
+  const rd = role === 'rider' ? riders.settings((req.body || {}).rider) : null; if (rd && rd.error) return err(res, 400, rd.error);
   if (email && !mailer.isEmail(email)) return err(res, 400, 'Type a valid email address (or leave it empty)');
   if (String(password).length < 6) return err(res, 400, 'Password must be at least 6 characters');
   if (role === 'admin' && req.user.role !== 'owner' && req.user.role !== 'admin') return err(res, 403, 'Only the owner or an admin can create admins');
   const lim = await billing.checkLimit(pool, req.user.tenant_id, 'maxUsers'); if (lim) return err(res, lim.status, lim.error, { code: lim.code, limit: lim.limit });
   try {
-    const u = (await q('INSERT INTO users(tenant_id,name,login,password_hash,role,perms,location_id,email) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id,name,login,email,role,perms,location_id', [req.user.tenant_id, name, String(login).trim().toLowerCase(), await bcrypt.hash(String(password), 10), role, JSON.stringify(cleanPerms(pp, req.user)), locationId || 'main', cleanEmail(email)])).rows[0];
+    const u = (await q('INSERT INTO users(tenant_id,name,login,password_hash,role,perms,location_id,email) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id,name,login,email,role,perms,location_id', [req.user.tenant_id, name, String(login).trim().toLowerCase(), await bcrypt.hash(String(password), 10), role, JSON.stringify(role === 'rider' ? {} : cleanPerms(pp, req.user)), locationId || 'main', cleanEmail(email)])).rows[0];
+    if (rd) { await tx((c) => riders.save(c, req.user, u.id, Object.assign(rd.data, { name: u.name, locationId: u.location_id || 'main', active: true }), null)); broadcast(req.user.tenant_id, 'riders', u.id); }
     res.json({ user: u, email: await staffEmail(req, u, String(password), sendEmail, false) });
   } catch (e) { if (e.code === '23505') return err(res, 409, (await q('SELECT 1 FROM users WHERE login=$1 AND deleted_at IS NOT NULL', [String(login).trim().toLowerCase()])).rowCount ? 'This login belonged to a removed account — use another login, or ask Aahsso support' : 'Login already in use'); throw e; }
 }));
@@ -1486,11 +1496,20 @@ app.patch('/api/users/:id', auth, requirePerm('team'), wrap(async (req, res) => 
   if (target.id === req.user.id && (role || active === false || pp)) return err(res, 400, 'You cannot change your own role, permissions or disable yourself');
   if (role === 'admin' && !['owner', 'admin'].includes(req.user.role)) return err(res, 403, 'Only the owner or an admin can make someone an admin');
   if (target.role === 'admin' && !['owner', 'admin'].includes(req.user.role)) return err(res, 403, 'Only the owner or an admin can change an admin');
+  const nowRider = (role || target.role) === 'rider'; let rd = null, rdOld = null;
+  if (nowRider || target.role === 'rider') {
+    rdOld = ((await q("SELECT data FROM documents WHERE tenant_id=$1 AND collection='riders' AND id=$2", [req.user.tenant_id, String(target.id)])).rows[0] || {}).data || null;
+    if (nowRider && (req.body.rider || target.role !== 'rider')) { rd = riders.settings(req.body.rider); if (rd.error) return err(res, 400, rd.error); }
+    // cash still with them, a delivery on the road or pay not received: settled first
+    if (target.role === 'rider' && (!nowRider || active === false || (locationId && locationId !== (target.location_id || 'main')))) { const why = await tx((c) => riders.busy(c, req.user.tenant_id, target.id)); if (why) return err(res, 409, why); }
+  }
   if (active === true && !target.active) { const lim = await billing.checkLimit(pool, req.user.tenant_id, 'maxUsers'); if (lim) return err(res, lim.status, lim.error, { code: lim.code, limit: lim.limit }); }
   await q('UPDATE users SET role=COALESCE($1,role), active=COALESCE($2,active), name=COALESCE($3,name), password_hash=COALESCE($4,password_hash), perms=COALESCE($5,perms), location_id=COALESCE($6,location_id) WHERE id=$7',
     [target.role === 'owner' ? null : role || null, typeof active === 'boolean' && target.role !== 'owner' ? active : null, name || null, password ? await bcrypt.hash(String(password), 10) : null, pp && target.role !== 'owner' ? JSON.stringify(cleanPerms(pp, req.user)) : null, locationId || null, target.id]);
   if (email !== undefined) await q('UPDATE users SET email=$1 WHERE id=$2', [cleanEmail(email), target.id]);
+  if (nowRider && pp) await q("UPDATE users SET perms='{}' WHERE id=$1", [target.id]); // a rider never has more than their deliveries
   const after = (await q('SELECT * FROM users WHERE id=$1', [target.id])).rows[0];
+  if (rd || rdOld) { const nx = Object.assign({}, rdOld, rd && rd.data, { name: after.name, locationId: after.location_id || 'main', active: after.active && after.role === 'rider' }); if (JSON.stringify(nx) !== JSON.stringify(rdOld)) { await tx((c) => riders.save(c, req.user, target.id, nx, rdOld)); broadcast(req.user.tenant_id, 'riders', target.id); } }
   res.json({ ok: true, email: password ? await staffEmail(req, after, String(password), sendEmail, true) : null });
 }));
 /** Email a team member their login and password (new account, or a password reset by the owner / an admin). */
@@ -1828,6 +1847,7 @@ app.get('/s/:key', wrap(async (req, res) => {
 let shopPage = null; // the shop page, read once
 
 /* ---------- frontend ---------- */
+const riders = require('./riders')(app, { KC, auth, requireActive, wrap, err, tx, q, perms, anyU, lockGate, clockGate, loadMoney, tenantSettings, broadcast }); // Brocan: riders and their cash
 app.get('/healthz', (req, res) => { res.set('Cache-Control', 'no-store'); res.json({ ok: true }); });
 // the drinks list ships with the app (the service worker keeps it), so picking drinks works offline even before /api/drinks was ever reached
 app.get('/drinks-catalog.json', (req, res) => { res.set('Cache-Control', 'no-cache'); res.sendFile(require('./drinks-seed').DEFAULT_FILE); });

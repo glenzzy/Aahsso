@@ -60,7 +60,7 @@ const accRow = (id) => accBalances().rows.find((r) => r.id === id);
 /** the accounts to choose from: the ones in use and the business's own (hidden ones left out, the chosen one kept) */
 function accChoices(keep) {
   const rows = accBalances().rows;
-  return rows.filter((r) => r.id === keep || (!r.archived && (!r.builtin || r.id === 'cash' || r.id === 'bank' || r.n > 0 || r.opening)));
+  return rows.filter((r) => r.id === keep || (!r.archived && !r.rider && (!r.builtin || r.id === 'cash' || r.id === 'bank' || r.n > 0 || r.opening)));
 }
 /** <option>s of accounts (grouped by place when there are several); value = account id, data-cur = its currency */
 function accOpts(selId, opts) {

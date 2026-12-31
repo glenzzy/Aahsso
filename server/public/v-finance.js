@@ -503,7 +503,7 @@ function finBranches() {
 }
 A.hoBranch = (el) => {
   const loc = el.dataset.id; const r = hoAcc(loc); const ho = KC.hoOf(S()); const mgr = hoMgr() && K.loc === ho; // head office confirms and accepts; the branch pays
-  const accs = accBalances().rows.filter((a) => a.used && !a.archived && KC.accLoc(a) === loc);
+  const accs = accBalances().rows.filter((a) => a.used && !a.archived && !a.rider && KC.accLoc(a) === loc);
   const line = (l, v, cls) => '<div class="ho-l' + (cls ? ' ' + cls : '') + '"><span>' + l + '</span><b>' + v + '</b></div>';
   const pays = r.pays.slice().sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   const exps = r.exps.slice().sort((a, b) => (b.date || '').localeCompare(a.date || ''));

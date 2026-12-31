@@ -7,7 +7,7 @@
 const FG_SEEN = 'aahsso-finguide-seen';
 function finGuide() {
   const op = byId('capital', 'opening'); const tabs = finTabs().map((t) => t[0]);
-  const accs = accAll().filter((a) => !a.archived && (!a.builtin || accBalances().rows.some((r) => r.id === a.id && r.n > 0)));
+  const accs = accAll().filter((a) => !a.archived && !a.rider && (!a.builtin || accBalances().rows.some((r) => r.id === a.id && r.n > 0)));
   const owners = equityFunders().length; const loans = K.raw.loans.filter((l) => !l.deleted).length;
   const capOk = can('capital');
   // 1. once

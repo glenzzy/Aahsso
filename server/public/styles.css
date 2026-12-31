@@ -4153,3 +4153,12 @@ button.cost-tile:hover{border-color:var(--brand)}
 .src-er.off>*:not(.btn){opacity:.5}
 /* tables: the item's name gets the room (it wraps; the numbers stay narrow) */
 @media (min-width:641px){td.si-item,td.mv-item{min-width:240px}}
+/* riders: big buttons and amounts for a phone held in one hand */
+.rd-cash .row{padding:4px 0}.rd-big{font-size:17px;font-weight:700;border-top:1px solid var(--line);margin-top:4px;padding-top:8px!important}
+.rd-to{font-size:15px;margin-top:4px;overflow-wrap:anywhere}
+.rd-amt{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:12px 0;padding:12px 14px;border-radius:12px;background:var(--line2);font-size:14px}
+.rd-amt b{font-size:20px;white-space:nowrap}.rd-amt.paid{color:var(--ok);font-weight:600}
+.rd-card .btn.lg{min-height:52px;font-size:16px}
+.rd-why{display:flex;flex-direction:column;gap:6px}.rd-opt{display:flex;align-items:center;gap:10px;min-height:46px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;cursor:pointer}
+.rd-opt:has(input:checked){border-color:currentColor;font-weight:600}.rd-how{display:flex}.rd-how button{flex:1;min-height:42px}
+.rd-trip{border-top:1px solid var(--line);margin-top:6px;padding-top:6px}
