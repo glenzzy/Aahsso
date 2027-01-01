@@ -2400,6 +2400,36 @@ b,strong{font-weight:600}
   .wz-r.wz-loans{grid-template-columns:1fr 1fr 34px;padding-bottom:8px;border-bottom:1px solid var(--line2)}.wz-r.wz-loans [data-del]{grid-row:1;grid-column:3}
 }
 
+/* ================= Sales and cash summary: the one-page table (blue bands, yellow date and grand total) ================= */
+.sc{padding:18px;--sc-band:#dce8f6;--sc-yel:#fff5cf;--sc-head:#e6e7e9}
+.sc-h{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}.sc-h h2{font-size:17px;font-weight:700}
+.sc-pick{display:grid;grid-template-columns:auto 170px minmax(0,1fr);gap:8px 14px;align-items:center}.sc-pick label,.sc-sl{font-weight:500}
+.sc-pick .inp{background:var(--sc-yel);height:36px;border-color:#ecdca0}
+.sc-show{grid-column:2/-1;display:flex;align-items:center;gap:8px}.sc-show b{font-size:14px;font-weight:700;min-width:130px;text-align:center;white-space:nowrap}
+.sc-show .icon-btn{width:30px;height:30px;border:1px solid var(--line);border-radius:9px;background:var(--card)}
+.sc-acts{display:flex;flex-wrap:wrap;gap:6px;margin:14px 0 10px}
+.sc-wrap{overflow-x:auto}
+.sc-t{width:100%;border-collapse:collapse;font-size:13px}
+.sc-t th,.sc-t td{padding:3.5px 10px;text-align:right;font-weight:400;white-space:nowrap}.sc-t th:first-child{text-align:left;white-space:normal}
+.sc-t thead th{background:var(--sc-head);font-weight:700}.sc .sc-s,.sc-print .sc-s{display:none}
+.sc-t tbody th[scope=row]{background:var(--card);position:sticky;left:0;z-index:1}
+.sc-info td{color:var(--ink2)}.sc-t .sc-band th{background:var(--sc-band);font-weight:700;padding:5px 10px}.sc-band small{font-weight:400;color:var(--ink2)}
+.sc-t .sc-b th,.sc-t .sc-b td{font-weight:700;border-top:1px solid #9fa8b3}
+.sc-t .sc-grand th[scope=row],.sc-t .sc-grand td{background:var(--sc-yel);font-size:14px;padding-top:9px;padding-bottom:9px}
+.sc-t .sc-kid th[scope=row]{padding-left:24px;color:var(--ink2);font-size:12px}.sc-t .sc-kid td{color:var(--ink2);font-size:12px}
+.sc-0{color:var(--ink3)}
+.sc-more{border:0;background:none;padding:0;font:inherit;color:inherit;text-align:left;cursor:pointer;display:inline-flex;align-items:center;gap:4px}.sc-more .i{transition:transform .15s;transform:rotate(90deg);color:var(--ink3)}.sc-more.on .i{transform:rotate(-90deg)}
+.sc-foot{margin-top:12px}
+.sc-link{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin:0 0 14px;cursor:pointer;font:inherit;color:inherit}.sc-link>span{flex:1;min-width:0}.sc-link b{display:block;font-weight:600}.sc-link small{color:var(--ink2)}
+@media screen and (max-width:700px){
+  .sc{padding:12px 8px}.sc-acts .btn{padding-left:9px;padding-right:9px}.sc-pick{grid-template-columns:auto minmax(0,1fr)}.sc-pick .hint{grid-column:1/-1}.sc-show{grid-column:2}.sc-show b{min-width:0;flex:1}
+  .sc-t{font-size:10.5px}.sc-t th,.sc-t td{padding:4.5px 3px}.sc-t .sc-band th{padding:5px 4px}.sc .sc-l{display:none}.sc .sc-s{display:inline}
+  .sc-info td{white-space:normal!important;font-size:9.5px}.sc-t .sc-grand th[scope=row],.sc-t .sc-grand td{font-size:11px}.sc-t .sc-kid th[scope=row]{padding-left:10px;font-size:10px}.sc-t .sc-kid td{font-size:10px}
+}
+#printArea.sc-print{font-family:var(--font);font-size:11px;--sc-band:#dce8f6;--sc-yel:#fff5cf;--sc-head:#e6e7e9;--card:transparent}
+#printArea.sc-print *{-webkit-print-color-adjust:exact;print-color-adjust:exact}#printArea.sc-print h2{font-size:16px}#printArea.sc-print p{margin:2px 0 6px}
+#printArea.sc-print .sc-t{font-size:9.5px;line-height:1.3}#printArea.sc-print .sc-t th,#printArea.sc-print .sc-t td{padding:1.3px 8px}#printArea.sc-print .sc-t .sc-kid th,#printArea.sc-print .sc-t .sc-kid td{font-size:9px}#printArea.sc-print .sc-t .sc-grand th,#printArea.sc-print .sc-t .sc-grand td{font-size:11px;padding-top:4px;padding-bottom:4px}#printArea.sc-print tr{break-inside:avoid}@media print{html:has(body.printing){background:#fff}}
+
 /* ================= Financials ================= */
 .i.rot180{transform:rotate(180deg)}
 .f-pos{color:var(--ok)} .f-neg{color:var(--bad)} .fz{color:var(--line)}

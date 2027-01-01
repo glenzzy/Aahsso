@@ -2240,6 +2240,77 @@
     return { lines: out, realized, AP };
   }
   function cashLedger(raw, S) { return moneyLedger(raw, S).lines; }
+  /** What a customer's money was for: 'sale' (paid at the till), 'debt' (a sale from an earlier day, or a payment
+   *  added after the sale was made, even the same day), 'advance' (items not picked up yet), 'tip', 'refund'; '' if the
+   *  line is not a sale payment. One rule for Transactions, the Daily report and the Sales and cash summary.
+   *  saleOf(id) finds the sale. */
+  function salePayKind(x, saleOf) {
+    if (x.src === 'deposits') return x.dir > 0 ? 'advance' : 'refund';
+    if (x.src !== 'sales') return ''; if (x.key === 'tips') return 'tip'; if (x.dir < 0) return 'refund';
+    const s = saleOf(x.id); if (!s) return 'sale'; if (s.delivered === false) return 'advance';
+    const p = (s.payments || []).find((q) => q.id === x.pay);
+    const later = !!p && (!!p.later || (!!p.at && !!s.createdAt && Date.parse(p.at) - Date.parse(s.createdAt) > 5 * 60000));
+    return String(s.date || s.createdAt || '').slice(0, 10) < x.date || later ? 'debt' : 'sale';
+  }
+  /** Sales and cash summary: one day, its week (from Monday), month and year so far, side by side, in the home currency.
+   *  Income − expenses = balance, then each kind of account: brought forward, in less expenses, moved, withdrawn, total.
+   *  Same rules as the Daily report. Money in another currency is valued at the rate of the day (fx = what the rate changed).
+   *  Nothing before the starting capital counts: it is already in it. opts: { day ('' = latest day recorded), today }.
+   *  Every list of amounts has four numbers: day, week, month, year. */
+  function salesCash(raw, S, opts) {
+    S = S || raw.settings || {}; opts = opts || {}; const base = S.currency || 'XAF'; const today = opts.today || localDay();
+    const ML = moneyLedger(raw, S), om = openingMoney(raw, S), since = om.date || '';
+    const full = raw._full || raw; const sales = new Map((full.sales || []).map((s) => [s.id, s])); const saleOf = (id) => sales.get(id);
+    const ok = (d) => !!d && d <= today && (!since || d >= since); const days = new Set();
+    const L = ML.lines.filter((x) => ok(x.date)); L.forEach((x) => days.add(x.date));
+    (raw.sales || []).forEach((s) => { const d = String(s.date || s.createdAt || '').slice(0, 10); if (s.status !== 'cancelled' && !s.opening && ok(d)) days.add(d); });
+    const latest = [...days].reduce((m, d) => (d > m ? d : m), ''); let day = opts.day || latest || today; if (day > today) day = today; if (since && day < since) day = since;
+    const cols = [['day', day], ['week', weekOf(day)], ['month', day.slice(0, 8) + '01'], ['year', day.slice(0, 5) + '01-01']]
+      .map(([key, from]) => { const f = since && from < since ? since : from; return { key, from: f, to: day, days: [...days].filter((d) => d >= f && d <= day).length }; });
+    const z = () => cols.map(() => 0); const home = homeCountry(S) === 'CM';
+    const groupOf = (a) => (a.rider ? 'riders' : a.currency !== base ? 'cur:' + a.currency : a.kind === 'cash' ? 'cash' : a.kind === 'bank' ? 'bank' : a.provider === 'MTN MoMo' ? 'mtn' : a.provider === 'Orange Money' ? 'om' : 'mobile');
+    const ORDER = ['cash', 'mtn', 'om', 'mobile', 'bank', 'riders']; const groups = {}, G = {}, acc = {};
+    const group = (k, cur) => groups[k] || (groups[k] = { key: k, cur: cur || base, bf: z(), sales: z(), received: z(), other: z(), spent: z(), net: z(), moved: z(), drawn: z(), fx: z(), total: z(), accounts: [], used: false });
+    ML.AP.list.forEach((a) => { const own = num(om.own[a.id]), bk = num(om.home[a.id]); G[a.id] = group(groupOf(a), a.currency); acc[a.id] = { a, bal: own, bf: cols.map(() => own), bfBook: cols.map(() => bk), n: 0 }; });
+    const T = { sales: z(), debt: z(), advance: z(), tips: z(), income: z(), expenses: z(), balance: z(), other: z(), moved: z(), drawn: z(), fx: z(), bf: z(), total: z() };
+    const cats = {}, others = {}; const put = (o, k, i, v) => { (o[k] = o[k] || z())[i] += v; };
+    L.forEach((x) => {
+      const r = acc[x.accId], g = G[x.accId]; if (!r || x.date > day) return; r.n++; r.bal += x.dir * x.camt; g.used = true;
+      const kind = x.dir > 0 ? salePayKind(x, saleOf) : ''; const v = x.amount;
+      cols.forEach((c, i) => {
+        if (x.date < c.from) { r.bf[i] += x.dir * x.camt; r.bfBook[i] += x.dir * v; return; }
+        if (x.dir > 0) {
+          if (kind) { const t = kind === 'tip' ? 'tips' : kind === 'debt' || kind === 'advance' ? kind : 'sales'; T[t][i] += v; T.income[i] += v; g.received[i] += v; if (t === 'sales') g.sales[i] += v; }
+          else if (x.key === 'moveIn') { g.moved[i] += v; T.moved[i] += v; }
+          else { g.other[i] += v; T.other[i] += v; put(others, x.key, i, v); }
+        } else if (x.key === 'drawing') { g.drawn[i] += v; T.drawn[i] += v; }
+        else if (x.key === 'moveOut') { g.moved[i] -= v; T.moved[i] -= v; }
+        else { g.spent[i] += v; T.expenses[i] += v; put(cats, x.key, i, v); }
+      });
+    });
+    const val = (a, bal, d) => (a.currency === base ? bal : bal * rateOf(S, a.currency, null, d));
+    Object.values(acc).forEach((r) => {
+      const g = G[r.a.id]; const end = val(r.a, r.bal, day); if (Math.abs(r.bal) > 0.005 || r.bf.some((v) => Math.abs(v) > 0.005)) g.used = true;
+      cols.forEach((c, i) => { g.bf[i] += c.from === since ? r.bfBook[i] : val(r.a, r.bf[i], addDays(c.from, -1)); g.total[i] += end; });
+      if (r.n || Math.abs(r.bal) > 0.005) g.accounts.push({ id: r.a.id, name: r.a.name, cur: r.a.currency, bal: Math.round(r.bal * 100) / 100, value: end });
+    });
+    Object.values(groups).forEach((g) => cols.forEach((c, i) => {
+      g.net[i] = g.received[i] + g.other[i] - g.spent[i]; g.fx[i] = g.cur === base ? 0 : g.total[i] - (g.bf[i] + g.net[i] + g.moved[i] - g.drawn[i]);
+      T.fx[i] += g.fx[i]; T.bf[i] += g.bf[i]; T.total[i] += g.total[i];
+    }));
+    cols.forEach((c, i) => { T.balance[i] = T.income[i] - T.expenses[i]; });
+    const at = (k) => (ORDER.indexOf(k) < 0 ? 99 : ORDER.indexOf(k)); const always = (k) => k === 'cash' || (home && (k === 'mtn' || k === 'om'));
+    const list = (o) => Object.entries(o).map(([key, v]) => ({ key, label: cfRow(key)[1], v })).sort((a, b) => b.v[3] - a.v[3] || b.v[1] - a.v[1]);
+    return { day, latest, since, cols, totals: T, expenses: list(cats), others: list(others),
+      groups: Object.values(groups).filter((g) => g.used || (always(g.key) && ML.AP.list.some((a) => groupOf(a) === g.key))).sort((a, b) => at(a.key) - at(b.key) || a.key.localeCompare(b.key)) };
+  }
+  /** what we owed suppliers at the end of a day, at each bill's own rate (home currency) */
+  function owedSuppliersAt(raw, S, day) {
+    return (raw.bills || []).filter((b) => b.status !== 'cancelled' && String(b.date || '').slice(0, 10) <= day)
+      .reduce((a, b) => a + Math.max(0, billTotals(Object.assign({}, b, { payments: (b.payments || []).filter((p) => String(p.date || '').slice(0, 10) <= day) }), S).balanceX), 0);
+  }
+  /** loans still to pay back at the end of a day */
+  const loansOwedAt = (raw, day) => capitalSummary(Object.assign({}, raw, { loans: (raw.loans || []).filter((l) => l && (l.opening || !l.startDate || String(l.startDate) <= day)) }), { to: day, today: day }).debt;
   /** days closed (counted and locked), per place; a reopened day no longer counts */
   function closingsOf(raw) { return (raw.closings || []).filter((c) => c && c.date && c.place && !c.reopened && !c.deleted); }
   /** the last day closed at a place ('' if none): that day and every day before it are locked */
@@ -2868,7 +2939,7 @@
   function customerBalance(raw, C, customerId) { return (raw.sales || []).reduce((a, s) => { const x = C.saleX[s.id]; return a + (s.customerId === customerId && x && x.status !== 'cancelled' ? Math.max(0, x.balance) : 0); }, 0); }
   function creditLimitOf(S, c) { if (!c) return null; const v = c.creditLimit; if (v !== undefined && v !== null && v !== '') return num(v); const d = S.defaultCreditLimit; return d !== undefined && d !== null && d !== '' ? num(d) : null; }
 
-  return { SHIP_LINES, lineName, lineTrack, logShipDates, firstPlan, shipDates, shipDatesCheck, lineStats, ADVANCE, advances, depositCheck, owedAt, requestSuggest, trSentDay, trRecvDay, lotPlaces, stockSig, STOCK_LOCK_COLS, priceEntryAt, pricedAt, settlePricePlan, pricePlanCheck, ORDER_SRC, SRC_DEFAULTS, sourcesOf, activeSources, srcOf, srcName, sourcesCheck, ASSET_CATS, ASSET_LIFE, ASSET_STATUSES, ASSET_GONE, DEP_METHODS, assetCost, assetStart, assetLife, assetMethod, assetBookOn, assetValue, assetDepreciation, assetTotals, assetSchedule, assetGone, assetCheck,
+  return { salePayKind, salesCash, owedSuppliersAt, loansOwedAt, SHIP_LINES, lineName, lineTrack, logShipDates, firstPlan, shipDates, shipDatesCheck, lineStats, ADVANCE, advances, depositCheck, owedAt, requestSuggest, trSentDay, trRecvDay, lotPlaces, stockSig, STOCK_LOCK_COLS, priceEntryAt, pricedAt, settlePricePlan, pricePlanCheck, ORDER_SRC, SRC_DEFAULTS, sourcesOf, activeSources, srcOf, srcName, sourcesCheck, ASSET_CATS, ASSET_LIFE, ASSET_STATUSES, ASSET_GONE, DEP_METHODS, assetCost, assetStart, assetLife, assetMethod, assetBookOn, assetValue, assetDepreciation, assetTotals, assetSchedule, assetGone, assetCheck,
     RIDER_FAILS, RIDER_PAY, riderAcc, isRiderAcc, isRider, tripsOf, lastTrip, openTrip, canRide, rideState, riderPay, riderCheck, riderBalance, riderLimit, openDay,
     PACK_NAMES, packsOf, packText, lineQtyText, STD_UOM, DEFAULT_UNITS, unitsOf, isStdUnit, uomKey, uomBase, uomFactor, uomDecimal, uomPlural, uomsOf, sellUnitsOf, uomAutoPrice, LOSS_CAUSES, lossCause, lossCauseOf, lossCheck, ACT_TYPES, describeChange, rolesWith, rateOf, histRate, fxHistWith, ACC_KINDS, COUNTRY_INFO, COUNTRY_CODES, BUILTIN_IDS, homeCountry, buyCountriesOf, countryOfCurrency, currencyFor, walletServices, normPhone, moneyAccounts, accountPicker, methodOfAccount, accountCheck, moveCheck, moveHome, moneyLedger, openingMoney, accountBalances, closingsOf, lockedThrough, overShort, placeAccounts, LOCK_COLS, lockCheck, closingCheck, netWorth, replacementCost, accLoc, placesOf, mainPlaceName, whereIs, HANDLE_SERVICES, readHandle, RETURN_REASONS, TRANSFER_REASONS, priceFlag, GAP_CAUSES, packPrices, packSplit, packAvail, packFlag, shownLines, trLine, trState, hoOf, branchAccount, branchStock, CURRENCIES, validateTransfer, isWholesale, autoPrice, priceFloor, collectedBy, billTotals, dueDateOf, lotCap, customerBalance, creditLimitOf, num, roundTo, DEFAULT_SETTINGS, DEFAULT_MOMO_FEE_TABLES, CATEGORIES, SOURCE_TYPES, EXPENSE_STAGES, EXPENSE_PHASES, expenseStage, allocTax, sellingPrices, PROMO_TYPES, promoStatus, promoActive, promoCovers, promoPriceOf, localDay, currencySymbolOf, shipPhase, SHIP_STEPS, stepOf, nextCode, batchOf, byCode, codeNum, lowAt, CARGO_CURS, cargoTotals, cargoByCustomer, CONDITIONS, WORKING, DELIVERY_MODES, OUR_DELIVERY, DELIVERY_PAY_WHEN, deliveryRule, handOverBlock, DELIVERY_PAYERS, DELIVERY_STATUSES, deliveryModeLabel, isDelivery, deliveryFeeDue, cleanDelivery, shopCatalog, FEATURES, FEATURE_KEYS, EDITIONS, EDITION_KEYS, editionOf, editionLabel, editionShort, BAR_CATEGORIES, locWord, limitLabel, editionHas, featuresOf, featureOn, anyOn, PERM_FEATURE, permFeatureOn, ROUTE_FEATURE, routeFeatureOn, COLLECTION_FEATURE, HIDDEN_WHEN_OFF, permsWithFeatures, staffIdOf, PAY_TYPES, isWeekKey, weekOf, inPeriod, payEvery, periodOf, LEAVE_TYPES, LEAVE_STATUS, CLOCK, STAFF_DEFAULTS, DEFAULT_SHIFTS, dowOf, shiftsOf, isOvernight, shiftMins, shiftTimes, rotaId, planOf, plannedShift, clockDayFor, staffRules, dayState, clockNext, leaveDates, leavePaid, leaveBalance, leaveOverlaps, staffMonth, payslipDraft, tillMoves, monthDays, datesBetween, shopSlugify, shopSlugError, SHOP_SLUG_RE, publicItem, validateShopOrder, orderHolds, freeUnits, ORDER_HOLDS, imagesOf, MAX_PHOTOS, PAY_METHODS, SALE_PAY_METHODS, PURCHASE_PAY_METHODS, newTxnId, EQUITY_ROLES, LENDER_ROLES, CAPITAL_TYPES, CAPITAL_METHODS, loanSchedule, capitalSummary, openingTotals, capitalInterest, capitalCheck, geoDistance, GEO_MIN_RADIUS, clockPlace, clockWhere, mustClock, isClockedIn, stockCapOf, stockShown, orderOuts, serveBlocked, kitchenOnly, CF_SECTIONS, CF_ROWS, cfRow, accountOf, cashLedger, openingCash, cfPeriods, cashFlow, cashPosition, isMobileMoney, momoNetwork, MOMO_USES, momoAccountsFor, calcMomoFee, validatePayment, saleTxnId, billTxnId, paymentFees, SHIP_STATUSES, COST_CATEGORIES, ADJ_REASONS, EXPENSE_CATS, saleTotals, saleTip, SOCIALS, socialLinks, computeAll, allocate, validateSale, lotCostAt, lotCostChanged, stampSaleCosts,
     servedUnpaid, tabReturned, stockMovements, MOVE_TYPES, orderNoText, venueClock, recipeShort, isBatch, saleUses, takeawayOf, validateTakeaway, takeawayStage, RESTO_FEATURES, VENUE_TYPES, venueLabel, VENUE_PLANS, venueStations, stationOf, MENU_CATS, DRINK_CATS, hhActive, menuPrice, menuUnits, allocUpTo, allocMenu, tabLines, validateMenuOrder, orderState, loyaltyPoints, RESV_STATUSES, menuKind,

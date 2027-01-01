@@ -3,7 +3,7 @@
    Everything reads KC.cashLedger (sales, supplier bills, expenses incl. salaries, claims, equipment, capital & loans),
    so the tabs always agree; the starting capital gives the opening cash. */
 
-const FIN_TABS = [['summary', 'Summary', 'reports'], ['networth', 'Net worth', 'reports'], ['daycash', 'Daily report', 'reports'], ['transactions', 'Transactions', 'reports'], ['cashflow', 'Cash Flow', 'reports'], ['pl', 'Profit & Loss', 'reports'], ['accounts', 'Accounts', 'reports'], ['branches', 'Branches', 'reports'], ['capital', 'Capital Structure', 'capital']];
+const FIN_TABS = [['glance', 'Sales and cash', 'reports'], ['summary', 'Summary', 'reports'], ['networth', 'Net worth', 'reports'], ['daycash', 'Daily report', 'reports'], ['transactions', 'Transactions', 'reports'], ['cashflow', 'Cash Flow', 'reports'], ['pl', 'Profit & Loss', 'reports'], ['accounts', 'Accounts', 'reports'], ['branches', 'Branches', 'reports'], ['capital', 'Capital Structure', 'capital']];
 const finTabs = () => FIN_TABS.filter((t) => (t[0] === 'branches' ? hoOn() && (can('reports') || can('capital') || can('handover')) : t[0] === 'networth' ? can('reports') && seeCost() : t[0] === 'accounts' ? can('reports') || can('capital') || can('handover') : can(t[2])));
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const finLedger = () => KC.cashLedger(K.raw, S());
@@ -19,7 +19,8 @@ VIEWS.finance = {
       (can('capital') && tab === 'capital' ? '<button class="btn" data-a="capFunder">' + ic('users', 'sm') + 'Add provider</button><button class="btn pri" data-a="capNew">' + ic('plus', 'sm') + 'Record entry</button>' : '') + '</div></div>';
     if (!op && can('capital') && tab !== 'capital' && !(typeof nextStep === 'function' && nextStep())) html += '<div class="cap-cta"><div class="cap-cta-i">' + ic('wallet') + '</div><div class="grow"><b>Set your starting position</b><div class="tiny muted">The money you had in each account — cash, bank, mobile money, at home or abroad, in any currency — when you started with Aahsso. The cash flow and your net worth start from it.</div></div><button class="btn pri" data-a="capOpening">Set up</button></div>';
     html += '<div class="cap-tabs fin-tabs mb">' + tabs.map(([k, l]) => '<button class="' + (tab === k ? 'on' : '') + '" data-a="finTab" data-v="' + k + '">' + l + '</button>').join('') + '</div>';
-    if (tab === 'summary') html += finSummary();
+    if (tab === 'glance') html += finSalesCash();
+    else if (tab === 'summary') html += finSummary();
     else if (tab === 'networth') html += finNetWorth();
     else if (tab === 'accounts') html += finAccounts();
     else if (tab === 'branches') html += finBranches();
@@ -50,18 +51,24 @@ function periodBar(key, modes) {
 A.finMode = (el) => { K.ui[el.dataset.k + 'Mode'] = el.dataset.v; render(true); setTimeout(finScroll, 30); };
 A.finStep = (el) => { const k = el.dataset.k; const mode = K.ui[k + 'Mode'] || (k === 'cf' ? 'month' : 'month'); const stepMode = k === 'cf' ? (mode === 'day' ? 'month' : 'year') : mode; K.ui[k + 'Ref'] = shiftRef(K.ui[k + 'Ref'] || todayStr(), stepMode, num(el.dataset.d) * (k === 'cf' && mode === 'year' ? 5 : 1)); render(true); setTimeout(finScroll, 30); };
 
+/** sales, costs and net profit between two days: one calculation for Summary and Sales and cash (all = no limits) */
+function finPeriod(from, to, all, sales) {
+  const inR = (d) => d >= from && d <= to;
+  const st = withCooked(periodStats((d) => !!d && inR(d), sales), cookedCost((d) => !!d && inR(d)));
+  const exps = K.raw.expenses.filter((e) => inR(e.date || '')); const expT = exps.reduce((a, e) => a + num(e.amount), 0);
+  const losses = K.raw.adjustments.filter((a) => !a.cookId && inR(a.date || '') && num(a.qty) < 0).reduce((a, j) => a + adjCost(j), 0); // pots cooked: in the cost of goods
+  const at = all ? { depreciation: 0, gain: 0 } : KC.assetTotals(K.raw.assets, S(), from, to);
+  const interest = KC.capitalInterest(K.raw, from, to); const ovs = KC.overShort(K.raw, S(), all ? '' : from, all ? '' : to);
+  const cg = cargoIncome(all ? '' : from, all ? '' : to); // customer goods shipped: what customers paid for it
+  return { st, exps, expT, losses, at, interest, ovs, cg, net: st.profit + cg - expT - losses - at.depreciation + at.gain - interest + ovs };
+}
+
 /* ================= Summary ================= */
 function finSummary() {
   const mode = K.ui.sumMode || 'month'; const r = finRange(mode, K.ui.sumRef);
   const inR = (d) => d >= r.from && d <= r.to;
-  const st = withCooked(periodStats((d) => !!d && inR(d)), cookedCost((d) => !!d && inR(d))); const L = finLedger(); const live = L.filter((x) => inR(x.date));
-  const exps = K.raw.expenses.filter((e) => inR(e.date || '')); const expT = exps.reduce((a, e) => a + num(e.amount), 0);
-  const losses = K.raw.adjustments.filter((a) => !a.cookId && inR(a.date || '') && num(a.qty) < 0).reduce((a, j) => a + adjCost(j), 0); // pots cooked: in the cost of goods
-  const at = mode === 'all' ? { depreciation: 0, gain: 0 } : KC.assetTotals(K.raw.assets, S(), r.from, r.to);
-  const interest = KC.capitalInterest(K.raw, r.from, r.to);
-  const ovs = KC.overShort(K.raw, S(), mode === 'all' ? '' : r.from, mode === 'all' ? '' : r.to);
-  const cg = cargoIncome(mode === 'all' ? '' : r.from, mode === 'all' ? '' : r.to); // customer goods shipped: what customers paid for it
-  const net = st.profit + cg - expT - losses - at.depreciation + at.gain - interest + ovs; const seeC = seeCost();
+  const { st, exps, expT, losses, at, interest, ovs, cg, net } = finPeriod(r.from, r.to, mode === 'all'); const seeC = seeCost();
+  const L = finLedger(); const live = L.filter((x) => inR(x.date));
   const cashIn = live.filter((x) => x.section === 'in').reduce((a, x) => a + x.amount, 0), cashOut = live.filter((x) => x.section === 'out').reduce((a, x) => a + x.amount, 0);
   const realL = L.filter((x) => x.section !== 'mv'); // moving money between your own accounts is neither in nor out
   const pos = KC.cashPosition(K.raw, S()); const last = L.length ? L[L.length - 1].date : '';
@@ -119,14 +126,7 @@ const FIN_GROUP = { in: ['Income', 'g-in'], out: ['Expense', 'g-out'], inv: ['In
 /** What a customer's money was for: 'sale' (paid at the till), 'debt' (a sale from an earlier day, or a payment
  * added after the sale was made, even the same day), 'advance' (items not picked up yet), 'tip', 'refund'; '' if
  * the line is not a sale payment. One rule for the Transactions table and the Cash handover. */
-function salePayKind(x) {
-  if (x.src === 'deposits') return x.dir > 0 ? 'advance' : 'refund';
-  if (x.src !== 'sales') return ''; if (x.key === 'tips') return 'tip'; if (x.dir < 0) return 'refund';
-  const s = byId('sales', x.id); if (!s) return 'sale'; if (s.delivered === false) return 'advance';
-  const p = (s.payments || []).find((q) => q.id === x.pay);
-  const later = !!p && (!!p.later || (!!p.at && !!s.createdAt && Date.parse(p.at) - Date.parse(s.createdAt) > 5 * 60000));
-  return saleDate(s) < x.date || later ? 'debt' : 'sale';
-}
+const salePayKind = (x) => KC.salePayKind(x, (id) => byId('sales', id) || (K.raw._full && K.raw._full.sales.find((s) => s.id === id)));
 const PAY_KIND = { sale: ['Sale', 'k-sale'], debt: ['Debt payment', 'k-debt'], advance: ['Advance', 'k-adv'], tip: ['Tip', 'k-tip'], refund: ['Refund', 'k-ref'] };
 function finTransactions() {
   const r = finRange('month', K.ui.txRef); const f = K.ui.txF || 'all'; const q = String(K.ui.txQ || '').toLowerCase(); const acc = K.ui.txAcc || '';

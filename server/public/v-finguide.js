@@ -27,7 +27,7 @@ function finGuide() {
     tabs.includes('pl') && ['Every month', 'Read your numbers', 'Profit & Loss says if you made money. Cash Flow says where the cash came from and went. Net worth says what the business is worth.', 'Profit & Loss', 'tab:pl'],
   ].filter(Boolean);
   // 3. questions → tabs
-  const Q = [['summary', 'How are we doing this month?'], ['pl', 'Did we make a profit?'], ['accounts', 'Where is our money right now?'], ['cashflow', 'Where did the cash come from, and where did it go?'],
+  const Q = [['glance', 'How much did we sell, spend and have left: today, this week, month and year?'], ['summary', 'How are we doing this month?'], ['pl', 'Did we make a profit?'], ['accounts', 'Where is our money right now?'], ['cashflow', 'Where did the cash come from, and where did it go?'],
     ['transactions', 'Every movement of money, one by one'], ['daycash', 'Did each till match at closing?'], ['networth', 'What is the business worth?'], ['capital', 'Who owns the business, and what do we owe lenders?']].filter(([k]) => tabs.includes(k));
   const tabName = (k) => (FIN_TABS.find((t) => t[0] === k) || [k, k])[1];
   const left = once.filter((x) => !x.done).length; const first = once.find((x) => !x.done); // only the next step is the main button
