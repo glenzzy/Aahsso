@@ -31,7 +31,7 @@ VIEWS.deliveries = {
     const chk = can('payments') || can('handover') ? all.filter((s) => momoToCheck(s).length) : [];
     if (chk.length) h += '<section class="card pad mb"><h3 class="mb">Mobile money to check</h3><p class="tiny muted mb">The rider says the customer paid by mobile money. Look at the shop’s phone, then confirm.</p>' + chk.map((s) => momoToCheck(s).map((t) => { const p = (s.payments || []).find((x) => x.tripId === t.id && num(x.amount) === num(t.momo) && KC.isMobileMoney(x.method)) || {}; return '<div class="row between wrap cl"><div><b>' + F(t.momo) + '</b> <span class="small muted">' + esc([p.method, p.ref || p.phone, s.no, t.riderName].filter(Boolean).join(' · ')) + '</span></div><button class="btn sm" data-a="momoOk" data-id="' + s.id + '" data-t="' + t.id + '">' + ic('check', 'sm') + 'Money received</button></div>'; }).join('')).join('') + '</section>';
     const f = K.ui.dlvF || 'open'; const list = all.filter((s) => dlvMatch(s, f)).sort((a, b) => dlvDay(b).localeCompare(dlvDay(a)) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
-    if (!(K.raw.riders || []).length && can('team')) h += '<div class="alert info mb">' + ic('truck', 'sm') + '<div><b>No rider yet.</b> <span>Add each rider in Settings → Team with the role Rider. They sign in on their phone and see only their own deliveries.</span> <a href="#team">Open Team</a></div></div>';
+    if (!(K.raw.riders || []).length && can('team')) h += '<div class="alert info mb">' + ic('truck', 'sm') + '<div><b>No rider yet.</b> <span>Add each rider in Staff → Employees. They sign in on their phone and see only their own deliveries.</span> <a href="#" data-a="empNew" data-role="rider">Add a rider</a></div></div>';
     return h + '<section class="card"><div class="pad row wrap ship-tools"><div class="chips">' + DLV_F.map(([k, l]) => '<button class="chip' + (f === k ? ' on' : '') + '" data-a="dlvF" data-v="' + k + '">' + tr(l) + ' <span class="chip-n">' + fmt(all.filter((s) => dlvMatch(s, k)).length) + '</span></button>').join('') + '</div></div>' + dlvTable(list) + (f === 'delivered' ? '<div class="hint pad">The last 30 days.</div>' : '') + '</section>';
   },
 };
@@ -72,7 +72,7 @@ function riderTable() {
     return Object.assign({}, r, { b, del, fail, earn });
   }).filter((r) => r.active !== false || r.b.held > 0 || r.b.due > 0);
   return '<section class="card">' + dataTable({
-    id: 'riderList', rows, noun: 'rider', empty: '<div class="big">🛵</div>No rider yet. Add them in Settings → Team with the role Rider.', rowAttr: (r) => ' data-a="riderOpen" data-id="' + r.id + '"',
+    id: 'riderList', rows, noun: 'rider', empty: '<div class="big">🛵</div>No rider yet. Add them in Staff → Employees.', rowAttr: (r) => ' data-a="riderOpen" data-id="' + r.id + '"',
     cols: [
       { k: 'name', label: 'Rider', core: true, v: (r) => r.name, html: (r) => '<b>' + esc(r.name) + '</b>' },
       { k: 'held', label: 'Cash with them', core: true, money: true, v: (r) => r.b.held || '', html: (r) => r.b.held ? '<b>' + fmt(r.b.held) + '</b>' : dtNil, total: (x) => fmt(dtSum(x, (r) => r.b.held)) },
@@ -153,7 +153,7 @@ A.riderPayOut = (el) => {
 /* ---------- on a sale: choose the rider, follow the trip ---------- */
 A.rideGive = (el) => {
   const s = byId('sales', el.dataset.id); const cur = KC.openTrip(s); const list = ridersAt(s.locationId); const left = Math.max(0, num((K.C.saleX[s.id] || {}).balance)); const fee = KC.deliveryFeeDue(s);
-  if (!list.length) return toast(can('team') ? 'Add a rider first: Settings → Team, role Rider' : 'No rider works at this branch yet', true);
+  if (!list.length) return toast(can('team') ? 'Add a rider first: Staff → Employees' : 'No rider works at this branch yet', true);
   const lab = (r) => { if (!riderMoney()) return r.name; const b = riderBal(r.id); return r.name + (b.open ? ' · ' + b.open + ' ' + tr('in progress') : '') + (b.held > 0 ? ' · ' + tr('holds') + ' ' + F(b.held) : ''); };
   const sh = openSheet({ title: 'Choose a rider · ' + s.no, body: '<div class="col">' + field('Rider', sel('rdId', [['', tr('Choose…')]].concat(list.map((r) => [r.id, lab(r)])), cur ? cur.riderId : list.length === 1 ? list[0].id : '')) +
     '<div class="card pad"><div class="row between"><span>Recipient</span><b>' + esc(s.delivery.recipientName || s.customerName || '') + '</b></div><div class="row between"><span>Town / area</span><b>' + esc(s.delivery.destination || '') + '</b></div><div class="row between"><span>To collect from the customer</span><b class="money">' + F(left) + '</b></div></div>' +

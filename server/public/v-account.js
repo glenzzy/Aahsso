@@ -628,7 +628,7 @@ function supportBanner(sv) {
 const FAQ = [
   ['Getting started', [
     ['How does Aahsso work, step by step?', 'Aahsso follows your goods: <b>Buy</b> (record what you bought abroad or locally) → <b>Ship</b> (put items in a shipment and move it through Consolidating, Loading, On the way) → <b>Receive</b> (Arrived in Cameroon, Customs cleared, In warehouse) → <b>Sell</b>. Tap “How Aahsso works” below for a guided tour.'],
-    ['How do I add a team member?', 'Settings → Team → <b>Add team member</b>. Choose their role (manager, sales…). If they have an email address, they receive their login and password by email.'],
+    ['How do I add a team member?', 'Staff → Employees → <b>Add an employee</b>. Choose their role (manager, sales…). If they have an email address, they receive their login and password by email.'],
     ['Does Aahsso work without internet?', 'Yes. What you record is saved on the phone and uploads by itself when the network is back — the top bar shows “to sync” until then. Avoid logging out while changes are waiting.'],
   ]],
   ['Buying & stock', [
@@ -652,7 +652,7 @@ const FAQ = [
     ['Can I set the price before the customer pays?', 'Yes. Open the order, adjust prices and the delivery fee, then send the quote to the customer on WhatsApp. When they agree, turn it into a sale.'],
   ]],
   ['Account & data', [
-    ['I forgot my password', 'On the sign-in page tap <b>Forgot password?</b> — a link is emailed if your account has an email address. Otherwise ask the owner to set a new password for you in Team.'],
+    ['I forgot my password', 'On the sign-in page tap <b>Forgot password?</b> — a link is emailed if your account has an email address. Otherwise ask the owner to set a new password for you in Staff → Employees.'],
     ['How do I download my data?', 'Settings → Backup downloads everything; most lists also have an <b>Excel</b> button. You can always export, even if the subscription has ended.'],
   ]],
 ];

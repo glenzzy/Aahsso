@@ -632,7 +632,7 @@
   // which feature each page (route) belongs to
   const ROUTE_FEATURE = { buy: ['buy'], ship: ['ship'], receive: ['receive'], sales: ['sell'], sell: ['sell'], orders: ['onlineShop'], customers: ['customers'], reminders: ['reminders'],
     promos: ['promos'], audit: ['stockCount'], transfers: ['transfers'], expenses: ['expenses'], cash: ['cashHandover', 'tills'], suppliers: ['suppliers'], reports: ['reports'], assets: ['assets'], capital: ['capital'], finance: ['reports', 'capital'],
-    staff: ['attendance'], leave: ['leave'], payroll: ['payroll'], employees: ['attendance', 'leave', 'payroll'], activity: ['activity'], deliveries: ['delivery'], ride: ['delivery'],
+    staff: ['attendance'], leave: ['leave'], payroll: ['payroll'], activity: ['activity'], deliveries: ['delivery'], ride: ['delivery'],
     floor: ['tables'], kds: ['kds'], barscreen: ['kds'], bookings: ['reservations'], menu: ['tables', 'payFirst', 'qrOrders'], tickets: ['tables', 'payFirst', 'qrOrders'] };
   const routeFeatureOn = (features, route) => !ROUTE_FEATURE[route] || anyOn(features, ROUTE_FEATURE[route]);
   // which feature each kind of record belongs to (writes are refused when all of them are off)

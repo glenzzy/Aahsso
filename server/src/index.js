@@ -836,7 +836,7 @@ app.put('/api/data/:col/:id', auth, colOk, requireActive, wrap(async (req, res) 
     }
     const prev = (await c.query('SELECT data FROM documents WHERE tenant_id=$1 AND collection=$2 AND id=$3 FOR UPDATE', [u.tenant_id, col, id])).rows[0];
     if (col !== 'attendance' && col !== 'leaves') { const g = await clockGate(c, u); if (g) return { status: 403, error: g }; } // not clocked in: nothing but clocking in
-    if ((col === 'riders' || col === 'ridercash') && prev) return { status: 409, error: 'Riders are changed in Team, and their cash on the Deliveries page' };
+    if ((col === 'riders' || col === 'ridercash') && prev) return { status: 409, error: 'Riders are changed in Staff → Employees, and their cash on the Deliveries page' };
     // a closed day stays as it was counted: nothing dated on or before it changes until the owner reopens it
     if (!KC.STOCK_LOCK_COLS.includes(col)) { const lk = await lockGate(c, u.tenant_id, col, Object.assign({}, body, { id }), prev ? Object.assign({}, prev.data, { id }) : null); if (lk) return { status: 409, error: lk, code: 'locked' }; }
 

@@ -130,7 +130,7 @@ A.tillGive = async (el) => {
   if (K.info.mode === 'saas' && !K._people) await loadPeople();
   const d = el.dataset.d; const exp = KC.collectedBy(K.raw, K.me.id, d);
   const ppl = teamPeople().filter((p) => p.id !== K.me.id).sort((a, b) => ((b.locationId || 'main') === K.loc) - ((a.locationId || 'main') === K.loc) || a.name.localeCompare(b.name));
-  if (!ppl.length) return toast('Add the colleague to your team first (Team & access)', true);
+  if (!ppl.length) return toast('Add the colleague to your team first (Staff → Employees)', true);
   const methods = tillMethods(exp.by);
   const paid = K.raw.expenses.filter((e) => e.date === d && e.byId === K.me.id && (e.method || 'Cash') === 'Cash' && (!e.accountId || e.accountId === 'cash')).reduce((a, e) => a + num(e.amount), 0);
   const sh = openSheet({ title: 'Hand the till to a colleague', body: '<div class="col">' + field('Who takes over', sel('tlTo', [['', 'Choose…']].concat(ppl.map((p) => [p.id, p.name])), '')) +
@@ -404,7 +404,7 @@ A.remCopy = async (el) => { const o = owingCustomers().find((x) => x.id === el.d
 
 /* ================= LOCATIONS (settings card) ================= */
 function locationsCard() {
-  return '<div class="card pad2 mb"><h2 class="mb">Branches ' + infoTip('Each branch keeps its own stock. Move stock with Branch transfers. Staff can be tied to one branch in Team & access.' + (planMax('maxLocations') ? ' Your plan allows ' + planMax('maxLocations') + ' (including the main one).' : ''), 'About Branches') + '</h2><div class="card list loc-list">' +
+  return '<div class="card pad2 mb"><h2 class="mb">Branches ' + infoTip('Each branch keeps its own stock. Move stock with Branch transfers. Staff can be tied to one branch in Staff → Employees.' + (planMax('maxLocations') ? ' Your plan allows ' + planMax('maxLocations') + ' (including the main one).' : ''), 'About Branches') + '</h2><div class="card list loc-list">' +
     allLocs().map((l) => '<div class="li" data-a="locEdit" data-id="' + l.id + '"><div class="av">' + ic('home', 'sm') + '</div><div class="grow"><div class="t">' + esc(l.name) + '</div><div class="tiny muted">' + (l.id === 'main' ? (isStore() ? 'Main ' + locW().one : 'Main location — containers unload here by default') : esc(l.type || 'Shop') + (l.address ? ' · ' + esc(l.address) : '')) + '</div></div>' + ic('edit', 'sm') + '</div>').join('') + '</div><div class="loc-acts"><button class="btn" data-a="locEdit">' + ic('plus') + 'Add branch</button></div>' +
     (K.info.edition === 'import' && allLocs().length > 1 ? '<div class="ho-basis mt">' + field(tr('What branches owe') + ' ' + esc(locName(KC.hoOf(S()))) + ' ' + tr('for each sale') + infoTip('Selling price: the branch sends head office everything it sells. Cost price: it sends what the goods cost and keeps the difference. Expenses head office accepts and money sent are taken off.', 'About this'),
       sel('hoBasis', [['sale', 'The selling price'], ['cost', 'The cost price (the branch keeps the margin)']], S().hoBasis === 'cost' ? 'cost' : 'sale', 'id="hoBasis"' + (can('settings') ? '' : ' disabled'))) + '</div>' : '') + '</div>';

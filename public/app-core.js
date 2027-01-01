@@ -150,7 +150,7 @@ function tipHints(root) {
   document.addEventListener('mouseout', (e) => { const tip = e.target.closest && e.target.closest('.itip'); if (tip && fine() && !tip.contains(e.relatedTarget)) hide(tip); });
   addEventListener('scroll', () => { if (open) hide(open); }, true);
 })();
-/** how much stock this person may see (Team & access → role): null = all, 0 = no numbers, n = at most n */
+/** how much stock this person may see (Staff → Employees → role): null = all, 0 = no numbers, n = at most n */
 const myStockCap = () => (K.member ? KC.stockCapOf(S(), K.member.role) : null);
 const stockCapped = () => myStockCap() !== null;
 /** a stock count as this person may see it: "1,000 left" for a manager, "30+ left" or "In stock" for others */
@@ -174,7 +174,7 @@ const shipAtPlace = (s) => atPlace(s.locationId || KC.hoOf(S()));
  * until stock is transferred to it and it records its own sales, expenses and money. Screens are drawn from a copy of the
  * records that keeps only what belongs to that place (saving always works on the whole business). The money of a place is
  * what went through its own accounts (compute.js: raw._place / raw._full); Settings and the team stay whole-business. */
-const PLACE_WIDE = ['settings', 'team', 'plans', 'billing', 'profile', 'account', 'admin'];
+const PLACE_WIDE = ['settings', 'employees', 'plans', 'billing', 'profile', 'account', 'admin'];
 function placeRaw() {
   const R = K.raw; if (R._full || allLocs().length < 2 || PLACE_WIDE.includes(K.route)) return R;
   const loc = K.loc || 'main'; const key = (K._dataRev || 0) + '|' + loc + '|' + allLocs().length;
@@ -642,7 +642,7 @@ const NAV = [
   ['staff', 'Attendance', 'clock', () => true],
   ['leave', 'Leave', 'clock', () => true, () => can('hr') ? (K.raw.leaves || []).filter((l) => l.status === 'requested').length : 0],
   ['payroll', 'Payroll', 'wallet', () => true],
-  ['employees', 'Employees', 'users', () => can('hr') || can('payroll')],
+  ['employees', 'Employees', 'users', () => can('hr') || can('payroll') || (can('team') && K.info.mode !== 'local')],
   ['profile', 'My profile', 'user', () => true], ['billing', 'Billing & subscription', 'card', () => K.info.mode === 'saas' && canBilling()], ['plans', 'Choose your plan', 'card', () => K.info.mode === 'saas' && canBilling()], ['help', 'Help & support', 'help', () => true],
   ['tools', 'More tools', 'more', () => isStore() && storeTools().length > 0],
   // Aahsso Bar & Resto
@@ -653,7 +653,7 @@ const NAV = [
   ['menu', 'Menu', 'tag', () => isResto() && (can('menu') || can('serve'))],
   ['bookings', 'Reservations', 'cal', () => isResto() && can('reservations')],
   ['rstats', 'Waiters & tables', 'chart', () => isResto() && can('reports') && has('waiterStats')],
-  ['team', 'Team & access', 'key', () => can('team')], ['settings', 'Settings', 'gear', () => can('settings') || can('export')],
+  ['settings', 'Settings', 'gear', () => can('settings') || can('export')],
 ];
 const navOk = (r) => { if (!KC.routeFeatureOn(K.info && K.info.features, r)) return false; const n = NAV.find((x) => x[0] === r); return !n || n[3](); }; // pages of features outside the plan do not exist
 /* The menu: 9 places. Related pages live as tabs inside one place (e.g. Sell = New sale · Sales · Online orders). */
@@ -670,7 +670,7 @@ const SECTIONS = [
   ['finance', 'Financials', 'chart', ['finance']],
   ['money', 'Money', 'wallet', ['expenses', 'cash', 'suppliers', 'claims', 'reports', 'assets']],
   ['people', 'Staff', 'clock', ['staff', 'leave', 'payroll', 'employees']],
-  ['settings', 'Settings', 'gear', ['settings', 'team', 'activity']],
+  ['settings', 'Settings', 'gear', ['settings', 'activity']],
 ];
 /* Aahsso Store: buy, sell and keep records — a short menu. Any other tool the plan includes waits under "More tools". */
 const STORE_SECTIONS = [
@@ -683,8 +683,9 @@ const STORE_SECTIONS = [
   ['suppliers', 'Suppliers', 'truck', ['suppliers']],
   ['records', 'Records', 'wallet', ['expenses', 'reports']],
   ['finance', 'Financials', 'chart', ['finance']],
-  ['tools', 'More tools', 'more', ['tools', 'orders', 'promos', 'audit', 'losses', 'transfers', 'reminders', 'cash', 'claims', 'assets', 'staff', 'leave', 'payroll', 'employees', 'activity']],
-  ['settings', 'Settings', 'gear', ['settings', 'team']],
+  ['tools', 'More tools', 'more', ['tools', 'orders', 'promos', 'audit', 'losses', 'transfers', 'reminders', 'cash', 'claims', 'assets', 'activity']],
+  ['people', 'Staff', 'clock', ['staff', 'leave', 'payroll', 'employees']],
+  ['settings', 'Settings', 'gear', ['settings']],
 ];
 /* Aahsso Bar & Resto: the floor first */
 const RESTO_SECTIONS = [
@@ -700,7 +701,8 @@ const RESTO_SECTIONS = [
   ['records', 'Records', 'wallet', ['sales', 'expenses', 'reports', 'rstats']],
   ['finance', 'Financials', 'chart', ['finance']],
   ['tools', 'More tools', 'more', STORE_SECTIONS.find((x) => x[0] === 'tools')[3]],
-  ['settings', 'Settings', 'gear', ['settings', 'team']],
+  ['people', 'Staff', 'clock', ['staff', 'leave', 'payroll', 'employees']],
+  ['settings', 'Settings', 'gear', ['settings']],
 ];
 /* A rider: their deliveries, and their own working hours */
 const RIDER_SECTIONS = [['ride', 'Deliveries', 'truck', ['ride']], ['people', 'Staff', 'clock', ['staff', 'leave', 'payroll']]];
@@ -708,7 +710,7 @@ const homeRoute = () => (meRider() ? 'ride' : 'home');
 const sections = () => (meRider() ? RIDER_SECTIONS : K.info && K.info.edition === 'resto' ? RESTO_SECTIONS : isStore() ? STORE_SECTIONS : SECTIONS);
 /** the extra tools a Store business has (from its plan and permissions) */
 const storeTools = () => STORE_SECTIONS.find((x) => x[0] === 'tools')[3].slice(1).filter((r) => navOk(r) && (r !== 'transfers' || allLocs().length > 1));
-const TAB_LABEL = { deliveries: 'Deliveries', ride: 'Deliveries', floor: 'Tables', bookings: 'Reservations', tickets: 'Orders', kds: 'Kitchen screen', barscreen: 'Bar screen', rstats: 'Waiters & tables', sales: 'Sales', orders: 'Online orders', stock: 'Stock & prices', products: 'Products', promos: 'Promotions', transfers: 'Branch transfers', audit: 'Stock count', losses: 'Losses', claims: 'Returns & claims', customers: 'Customers', reminders: 'Debt reminders', expenses: 'Expenses', cash: 'Cash handover', suppliers: 'Bills to pay', reports: 'Reports', assets: 'Assets', settings: 'Business', team: 'Team', activity: 'Activity log', staff: 'Attendance', leave: 'Leave', payroll: 'Payroll', employees: 'Employees' };
+const TAB_LABEL = { deliveries: 'Deliveries', ride: 'Deliveries', floor: 'Tables', bookings: 'Reservations', tickets: 'Orders', kds: 'Kitchen screen', barscreen: 'Bar screen', rstats: 'Waiters & tables', sales: 'Sales', orders: 'Online orders', stock: 'Stock & prices', products: 'Products', promos: 'Promotions', transfers: 'Branch transfers', audit: 'Stock count', losses: 'Losses', claims: 'Returns & claims', customers: 'Customers', reminders: 'Debt reminders', expenses: 'Expenses', cash: 'Cash handover', suppliers: 'Bills to pay', reports: 'Reports', assets: 'Assets', settings: 'Business', activity: 'Activity log', staff: 'Attendance', leave: 'Leave', payroll: 'Payroll', employees: 'Employees' };
 /** Routes of a section this person can open (transfers only when there is more than one branch). */
 const secRoutes = (sec) => sec[0] === 'tools' ? (storeTools().length ? ['tools'].concat(storeTools()) : []) : sec[3].filter((r) => navOk(r) && (r !== 'transfers' || allLocs().length > 1));
 const secOf = (r) => sections().find((x) => x[3].includes(r)) || sections()[0];
@@ -721,7 +723,7 @@ function subTabs(r) {
   if (rs.length < 2) return '';
   return '<nav class="subtabs" aria-label="' + esc(sec[1]) + '">' + rs.map((x) => { const n = NAV.find((y) => y[0] === x); const c = n && n[4] ? n[4]() : 0; return '<a href="#' + x + '" class="' + (x === r ? 'on' : '') + '"' + (x === r ? ' aria-current="page"' : '') + '>' + esc(TAB_LABEL[x] || TITLES[x]) + (c ? '<span class="nav-count">' + c + '</span>' : '') + '</a>'; }).join('') + '</nav>';
 }
-const ROUTE_ALIAS = { containers: 'ship', purchases: 'buy' }; // old links keep working
+const ROUTE_ALIAS = { containers: 'ship', purchases: 'buy', team: 'employees' }; // old links keep working
 function go(r) { if (location.hash !== '#' + r) location.hash = r; else route(); }
 function route() {
   const closeAll = () => { while (K.sheets.length) { const t = K.sheets.pop(); t.remove(); } document.body.style.overflow = ''; };

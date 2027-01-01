@@ -21,7 +21,8 @@ function teamPeople() {
 /** Employee files, plus people who have a login but no file yet (so they can be set up). */
 function roster(all) {
   const files = K.raw.staff.slice();
-  teamPeople().forEach((p) => { const sid = KC.staffIdOf(p.id); if (!files.some((f) => f.id === sid)) files.push({ id: sid, name: p.name, userId: p.id, locationId: p.locationId || 'main', _new: true }); });
+  teamPeople().forEach((p) => { const i = files.findIndex((f) => f.userId === p.id); if (i >= 0 && p.name && files[i].name !== p.name) files[i] = Object.assign({}, files[i], { name: p.name }); // the login's name is the current one
+    const sid = KC.staffIdOf(p.id); if (!files.some((f) => f.id === sid)) files.push({ id: sid, name: p.name, userId: p.id, locationId: p.locationId || 'main', _new: true }); });
   return files.filter((f) => all || f.active !== false).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
 }
 const staffFile = (sid) => roster(true).find((f) => f.id === sid);
@@ -419,35 +420,55 @@ const payLabel = (p) => p && num(p.rate) ? F(p.rate) + ' / ' + ({ monthly: 'mont
 /** a pay period's name: 'November 2026', or 'week 23 Nov – 29 Nov 2026' */
 const periodLabel = (p) => (KC.isWeekKey(p) ? 'week ' + fmtDate(p).replace(/ \d{4}$/, '') + ' – ' + fmtDate(KC.addDays(p, 6)) : monthLabel(p));
 const thisWeek = () => KC.weekOf(todayStr());
+const canFile = () => can('hr') || can('payroll'); // may see and keep employee files
+/** everyone who works here: files, plus every login (also the ones switched off) */
+function allPeople() {
+  const rows = roster(true).map((f) => Object.assign({}, f, { u: loginOf(f) }));
+  loginList().forEach((u) => { if (!rows.some((f) => f.userId === u.id)) rows.push({ id: KC.staffIdOf(u.id), name: u.name || 'Team member', userId: u.id, locationId: u.locationId || 'main', _new: true, u }); });
+  return rows.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+}
+const roleName = (u) => (ROLES_NOW()[u.role] || {}).label || u.role || '';
 VIEWS.employees = {
   render() {
-    const rows = roster(K.ui.empAll);
-    return '<div class="row wrap between mb"><div class="row wrap"><button class="btn pri" data-a="empNew">' + ic('plus') + 'Add an employee without a login</button></div><label class="toggle"><input type="checkbox" data-c="empAll"' + (K.ui.empAll ? ' checked' : '') + '>Show people who left</label></div>' +
-      '<p class="hint mb">Everyone with a login is listed automatically. Open a person to set their start date' + (can('payroll') ? ', pay' : '') + ' and leave days.</p>' +
-      dataTable({ id: 'empList', rows, noun: 'employee', empty: 'No employees yet.', rowAttr: (f) => ' data-a="empOpen" data-id="' + f.id + '"', rowClass: (f) => f.active === false ? 'cx' : '', cols: [
-        { k: 'n', label: 'Name', core: true, v: (f) => f.name },
-        { k: 't', label: 'Job', core: true, v: (f) => f.title || '', cls: 'mut' },
-        { k: 'l', label: 'Login', v: (f) => f.userId ? 'Yes' : 'No', cls: 'mut' },
-        allLocs().length > 1 && { k: 'b', label: 'Branch', v: (f) => locName(f.locationId) },
-        { k: 's', label: 'Started', v: (f) => f.startDate || '', html: (f) => f.startDate ? fmtDate(f.startDate) : '—' },
+    const T = canTeam(); const at = K._usersAt; if (T) loadLogins().then(() => { if (K._usersAt !== at && K.route === 'employees') scheduleRender(); });
+    const leftOn = (f) => f.active === false && f.u && f.u.active !== false && f.u.role !== 'owner'; // left, but can still log in
+    const st = (f) => leftOn(f) ? 'left-on' : f.active === false ? 'left' : f.u && f.u.active === false ? 'off' : f._new && canFile() && !T ? 'new' : 'ok';
+    const rows = allPeople().filter((f) => K.ui.empAll || f.active !== false || leftOn(f));
+    return requestList() +
+      '<div class="row wrap between mb"><div class="row wrap">' + (canFile() || (T && K.info.mode === 'saas') ? '<button class="btn pri" data-a="empNew">' + ic('plus') + 'Add an employee</button>' : '') + (T && K.info.mode === 'saas' && ridersOn() ? '<button class="btn" data-a="empNew" data-role="rider">' + ic('truck') + 'Add a rider</button>' : '') + '</div><label class="toggle"><input type="checkbox" data-c="empAll"' + (K.ui.empAll ? ' checked' : '') + '>Show people who left</label></div>' +
+      (T && K._usersErr ? '<div class="alert warn mb">' + esc(K._usersErr) + '</div>' : '') +
+      '<p class="hint mb">' + (T ? 'Everyone who works here. Open a person to change their login and role' + (canFile() ? ', job, shift' + (can('payroll') ? ', pay' : '') + ' and leave days' : '') + '.' : 'Everyone with a login is listed automatically. Open a person to set their start date' + (can('payroll') ? ', pay' : '') + ' and leave days.') + '</p>' +
+      dataTable({ id: 'empList', rows, noun: 'employee', empty: 'No employees yet.', rowAttr: (f) => ' data-a="empOpen" data-id="' + f.id + '"', rowClass: (f) => f.active === false || (f.u && f.u.active === false) ? 'cx' : '', cols: [
+        { k: 'n', label: 'Name', core: true, v: (f) => f.name, html: (f) => '<b>' + esc(f.name) + '</b>' + (f.userId === K.me.id ? ' <span class="mut">(you)</span>' : '') },
+        canFile() && { k: 't', label: 'Job', core: true, v: (f) => f.title || '', cls: 'mut' },
+        T && { k: 'role', label: 'Role', core: true, v: (f) => f.u ? roleName(f.u) : '', html: (f) => f.u ? esc(roleName(f.u)) : f.userId ? dtNil : '<span class="mut">No login</span>' },
+        T ? { k: 'l', label: 'Login', core: true, v: (f) => (f.u && (f.u.login || f.u.email)) || '', cls: 'mut' } : { k: 'l', label: 'Login', v: (f) => f.userId ? 'Yes' : 'No', cls: 'mut' },
+        T && { k: 'email', label: 'Email', v: (f) => (f.u && f.u.email && f.u.email !== f.u.login ? f.u.email : ''), cls: 'mut' },
+        T && { k: 'perms', label: 'Permissions', v: (f) => !f.u ? '' : f.u.role === 'owner' ? 'Full access' : f.u.role === 'rider' ? 'Own deliveries only' : permSummary(f.u) },
+        T && { k: 'custom', label: 'Custom rights', v: (f) => f.u && f.u.perms && Object.keys(f.u.perms).length ? 'Yes' : '' },
+        allLocs().length > 1 && { k: 'b', label: 'Branch', core: true, v: (f) => locName((f.u && f.u.locationId) || f.locationId) },
+        canFile() && { k: 's', label: 'Started', v: (f) => f.startDate || '', html: (f) => f.startDate ? fmtDate(f.startDate) : '—' },
         can('payroll') && { k: 'p', label: 'Pay', core: true, v: (f) => num((f.pay || {}).rate), html: (f) => payLabel(f.pay) || '<span class="badge warn">Not set</span>' },
-        { k: 'st', label: 'Status', core: true, v: (f) => f._new ? 'new' : f.active === false ? 'left' : 'ok', html: (f) => f._new ? '<span class="badge">No file yet</span>' : f.active === false ? '<span class="badge">Left</span>' : '<span class="badge ok">Active</span>' },
-      ] });
+        T && { k: 'seen', label: 'Last seen', v: (f) => (f.u && f.u.last_login_at) || '', html: (f) => f.u && f.u.last_login_at ? esc(fmtDT(f.u.last_login_at)) : dtNil },
+        { k: 'st', label: 'Status', core: true, v: st, html: (f) => ({ 'left-on': '<span class="badge bad">Left, can still log in</span>', left: '<span class="badge">Left</span>', off: '<span class="badge bad">Login off</span>', new: '<span class="badge">No file yet</span>', ok: '<span class="badge ok">Active</span>' }[st(f)]) },
+      ] }) + (T ? roleTable() : '');
   },
 };
 CH.empAll = (el) => { K.ui.empAll = el.checked; render(true); };
-A.empNew = () => empSheet({ id: uid('st_'), _new: true, _manual: true, locationId: K.loc, active: true });
-A.empOpen = (el) => empSheet(staffFile(el.dataset.id));
-function empSheet(f0) {
-  const f = Object.assign({}, f0); const p = Object.assign({ type: 'monthly', rate: '', overtime: false }, f.pay || {}); const R = KC.staffRules(S());
-  const sh = openSheet({ title: f._new && f._manual ? 'Add an employee' : f.name || 'Employee', body: '', foot: '<button class="btn grow" data-a="sheetClose">Cancel</button><button class="btn pri grow" id="empSave">Save</button>' });
+A.empNew = (el) => empSheet({ id: uid('st_'), _new: true, _manual: true, locationId: K.loc, active: true }, { role: el && el.dataset && el.dataset.role });
+A.empOpen = async (el) => { const id = el.dataset.id; if (canTeam() && !K._users) await loadLogins(); const f = allPeople().find((x) => x.id === id); if (f) empSheet(f, { file: K.route !== 'employees' }); };
+/** The one window for a person: who they are, their login and role, and their employee file (job, pay, shift, leave).
+ *  o.role: role of a new person; o.request: someone asking for access; o.file: open on the file part. */
+function empSheet(f0, o = {}) {
+  const f = Object.assign({}, f0); delete f.u; const p = Object.assign({ type: 'monthly', rate: '', overtime: false }, f.pay || {}); const R = KC.staffRules(S());
+  const isNew = !!(f._new && f._manual); const u = o.request ? { id: o.request.id, name: o.request.name, role: 'sales' } : loginOf(f); const file = canFile();
+  const newLogin = isNew && canTeam() && K.info.mode === 'saas'; const locked = !!u && !o.request && loginLocked(u); const edits = newLogin || (!!u && !locked); // may this person set the login?
+  const canDel = !!u && !o.request && !locked && K.info.mode !== 'saas';
+  const sh = openSheet({ title: o.request ? 'Approve ' + (o.request.name || 'person') : isNew ? (o.role === 'rider' ? 'Add a rider' : 'Add an employee') : f.name || 'Employee', body: '', foot: (canDel ? '<button class="btn danger" id="mRm">' + ic('trash') + '</button>' : '') + '<button class="btn grow" data-a="sheetClose">Cancel</button><button class="btn pri grow" id="empSave">Save</button>' });
   const rateLbl = (t) => ({ monthly: 'Monthly salary', weekly: 'Pay per week', daily: 'Pay per day worked', hourly: 'Pay per hour worked' }[t]) + ' (' + baseSym() + ')';
   const everyHtml = (t) => (['daily', 'hourly'].includes(t) ? field('Paid every', sel('pEvery', [['month', 'Month'], ['week', 'Week (Monday – Sunday)']], KC.payEvery(Object.assign({}, p, { type: t })))) : '<div class="hint" style="align-self:end">' + (t === 'weekly' ? 'Paid every week, Monday – Sunday.' : 'Paid every month.') + '</div>');
-  setSheetBody(sh, '<div class="col">' +
-    '<div class="grid2">' + field('Name', inp('eName', f.name || '', f.userId ? 'disabled title="Change the name in Team"' : '')) + field('Job / title', inp('eTitle', f.title || '', 'placeholder="e.g. Cashier, Driver, Warehouse"')) + '</div>' +
-    '<div class="grid2">' + field('Phone', inp('ePhone', f.phone || '', 'inputmode="tel"')) + field('Start date', '<input type="date" class="inp" name="eStart" value="' + esc(f.startDate || '') + '">') + '</div>' +
-    (allLocs().length > 1 ? field('Works at', sel('eLoc', allLocs().map((l) => [l.id, l.name]), f.locationId || 'main')) : '') +
-    '<div class="tiny muted">' + (f.userId ? 'Has a login — clocks in from the app.' : 'No login — a manager records their time in Attendance.') + '</div>' +
+  const loc0 = (edits && u && u.locationId) || f.locationId || 'main'; const nameOff = !!f.userId && !edits;
+  const fileHtml = () => '<div class="grid2">' + field('Job / title', inp('eTitle', f.title || '', 'placeholder="e.g. Cashier, Driver, Warehouse"')) + field('Start date', '<input type="date" class="inp" name="eStart" value="' + esc(f.startDate || '') + '">') + '</div>' +
     (can('payroll') ? '<div class="card pad"><h3 class="mb">Pay</h3><div class="grid2">' + field('Paid by', sel('pType', KC.PAY_TYPES, p.type, 'id="pType"')) + field('<span id="pRateL">' + rateLbl(p.type) + '</span>', inp('pRate', p.rate || '', 'inputmode="numeric"')) + '</div>' +
       '<div class="grid2" id="pEveryW">' + everyHtml(p.type) + '<span></span></div>' +
       '<div class="grid2">' + field('Hours in a normal day', inp('pHours', p.hoursPerDay || '', 'inputmode="decimal" placeholder="' + R.hoursPerDay + '"')) + field('Overtime pay rate', inp('pOtRate', p.overtimeRate || '', 'inputmode="decimal" placeholder="× ' + R.overtimeRate + '"')) + '</div>' +
@@ -457,19 +478,49 @@ function empSheet(f0) {
         '<div class="tiny muted mb">On these days</div><div class="row wrap">' + [1, 2, 3, 4, 5, 6, 0].map((i) => '<label class="toggle"><input type="checkbox" name="eSd' + i + '"' + (days.includes(i) ? ' checked' : '') + '>' + DOW_SHORT[i] + '</label>').join('') + '</div>' +
         '<div class="hint mt">Change single days in Attendance → Shifts &amp; rota.</div></div>'; })() +
     field('Paid vacation days per year', inp('eLeave', f.leavePerYear || '', 'inputmode="decimal" placeholder="' + R.leavePerYear + ' (business default)"')) +
-    field('Notes', inp('eNotes', f.notes || '')) +
-    (!(f._new && f._manual) ? '<label class="toggle"><input type="checkbox" name="eActive"' + (f.active === false ? '' : ' checked') + '>Still works here</label>' : '') + '</div>');
+    field('Notes', inp('eNotes', f.notes || ''));
+  const loginHtml = newLogin ? '<label class="toggle"><input type="checkbox" name="eLogin" checked>Can log in to Aahsso</label><div class="col" id="eBox"></div><div class="tiny muted hide" id="eNoLog">No login — a manager records their time in Attendance.</div>'
+    : edits ? '<h3>Login and role</h3><div class="col" id="eBox"></div>'
+    : u ? '<div class="card pad small"><b>' + esc(roleName(u)) + '</b>' + (u.login ? ' · ' + esc(u.login) : '') + '<div class="tiny muted">' + (u.id === K.me.id ? 'This is you. Change your name, email and password in <a href="#profile">My profile</a>.' : u.role === 'owner' ? 'Only the owner can change their own login.' : 'Only the owner or an admin can change an admin.') + '</div></div>'
+    : '<div class="tiny muted">' + (f.userId ? 'Has a login — clocks in from the app.' : 'No login — a manager records their time in Attendance.') + '</div>' + (!f.userId && !isNew && canTeam() && K.info.mode === 'saas' ? '<div class="tiny muted">To give them a login, add them as a new employee, then mark this one as no longer working here.</div>' : '');
+  const sum = [f.title, can('payroll') ? payLabel(f.pay) : ''].filter(Boolean).join(' · ');
+  const parts = ['Job', can('payroll') ? 'pay' : '', 'shift and leave'].filter(Boolean).join(', ');
+  setSheetBody(sh, '<div class="col">' +
+    '<div class="' + (file ? 'grid2' : '') + '">' + field('Name', inp('eName', f.name || '', nameOff ? 'disabled' : '')) + (file ? field('Phone', inp('ePhone', f.phone || '', 'inputmode="tel"')) : '') + '</div>' +
+    (allLocs().length > 1 && (file || edits) ? field('Works at', sel('eLoc', allLocs().map((l) => [l.id, l.name]), loc0)) : '') + loginHtml +
+    (file ? '<details class="card pad pf" id="eFile"' + (edits && !o.file ? '' : ' open') + '><summary><span class="b">' + parts + '</span><span class="hint">' + esc(sum || (isNew ? 'Optional' : '')) + '</span></summary><div class="col">' + fileHtml() + '</div></details>' : '') +
+    (file && !isNew && !o.request ? '<label class="toggle"><input type="checkbox" name="eActive"' + (f.active === false ? '' : ' checked') + '>Still works here</label>' + (edits ? '<div class="tiny muted" style="margin-top:-4px">Switch it off when they leave: their login stops too.</div>' : '') : '') + '</div>');
+  const box = $('#eBox', sh) ? loginBox($('#eBox', sh), u || { role: o.role }) : null;
+  const withLogin = $('[name=eLogin]', sh); if (withLogin) withLogin.onchange = () => { $('#eBox', sh).classList.toggle('hide', !withLogin.checked); $('#eNoLog', sh).classList.toggle('hide', withLogin.checked); if (!withLogin.checked && $('#eFile', sh)) $('#eFile', sh).open = true; };
+  if (withLogin && !file) withLogin.closest('label').classList.add('hide'); // only logins to manage here: nothing to add without one
+  if (!isNew && box && $('[name=eActive]', sh)) $('[name=eActive]', sh).onchange = (e) => { const c = $('[name=mActive]', sh); if (c) c.checked = e.target.checked; };
   if ($('#pType', sh)) $('#pType', sh).onchange = (e) => { $('#pRateL', sh).textContent = rateLbl(e.target.value); $('#pEveryW', sh).innerHTML = everyHtml(e.target.value) + '<span></span>'; };
-  $('#empSave', sh).onclick = async () => {
-    const v = formVals(sh); const name = f.userId ? f.name : v.eName;
+  if (canDel) $('#mRm', sh).onclick = async () => { if (await confirmBox('Remove ' + (u.name || 'this person') + ' from the team?', 'Remove', true)) { await remove('members', u.id); closeSheet(); scheduleRender(); } };
+  const btn = $('#empSave', sh);
+  btn.onclick = async () => {
+    const v = formVals(sh); const name = nameOff ? f.name : v.eName; const loc = v.eLoc || loc0;
     if (!name) return toast('Type a name', true);
-    const doc = Object.assign({}, f, { name, title: v.eTitle, phone: v.ePhone, startDate: v.eStart, locationId: v.eLoc || f.locationId || 'main', leavePerYear: v.eLeave === '' ? null : num(v.eLeave), notes: v.eNotes, active: v.eActive === undefined ? true : v.eActive });
-    if (can('payroll')) doc.pay = { type: v.pType, every: v.pType === 'weekly' ? 'week' : v.pType === 'monthly' ? 'month' : v.pEvery || 'month', rate: num(v.pRate), hoursPerDay: v.pHours === '' ? null : num(v.pHours), overtime: !!v.pOt, overtimeRate: v.pOtRate === '' ? null : num(v.pOtRate.replace(/[^\d.]/g, '')) };
     const sdays = [0, 1, 2, 3, 4, 5, 6].filter((i) => v['eSd' + i]);
-    if (v.eShift && !sdays.length) return toast('Choose the days of their usual shift', true);
-    doc.shift = v.eShift ? { id: v.eShift, days: sdays } : null;
-    delete doc._new; delete doc._manual;
-    if (await save('staff', doc)) { closeSheet(); scheduleRender(); toast('Saved'); }
+    if (file && v.eShift && !sdays.length) return toast('Choose the days of their usual shift', true);
+    const useLogin = !!box && (!withLogin || withLogin.checked); let m = null;
+    if (useLogin) { m = box.read(); if (!m) return; if (v.eActive === false) { m.same = m.same && !m.active; m.active = false; } }
+    btn.disabled = true;
+    try {
+      if (m && (!m.same || name !== (u.name || '') || loc !== (u.locationId || 'main'))) { // the login first: when it is refused, nothing else changes
+        const id = await saveLogin(u || {}, Object.assign({}, m, { name, locationId: loc })); if (!id) return;
+        if (isNew) { f.id = KC.staffIdOf(id); f.userId = id; }
+        if (K.info.mode === 'saas') { loadPeople(true); await loadLogins(true); }
+      } else if (m) toast('Saved');
+      if (file) {
+        const doc = Object.assign({}, f, { name, title: v.eTitle, phone: v.ePhone, startDate: v.eStart, locationId: loc, leavePerYear: v.eLeave === '' ? null : num(v.eLeave), notes: v.eNotes, active: v.eActive === undefined ? true : v.eActive });
+        if (can('payroll')) doc.pay = { type: v.pType, every: v.pType === 'weekly' ? 'week' : v.pType === 'monthly' ? 'month' : v.pEvery || 'month', rate: num(v.pRate), hoursPerDay: v.pHours === '' ? null : num(v.pHours), overtime: !!v.pOt, overtimeRate: v.pOtRate === '' ? null : num(v.pOtRate.replace(/[^\d.]/g, '')) };
+        doc.shift = v.eShift ? { id: v.eShift, days: sdays } : null;
+        delete doc._new; delete doc._manual;
+        const ok = await save('staff', doc); if (!ok && !(isNew && m)) return; // a login already made is not made twice: the rest can be typed again from the list
+        if (ok && !m) toast('Saved');
+      }
+      closeSheet(); scheduleRender();
+    } finally { btn.disabled = false; }
   };
 }
 

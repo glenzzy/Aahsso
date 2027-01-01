@@ -43,7 +43,7 @@ module.exports = function mountRiders(app, D) {
     collect: t.result ? 0 : Math.max(0, KC.saleTotals(s).balance), at: t.at, pickedAt: t.pickedAt || '', endedAt: t.endedAt || '', result: t.result || '', reason: t.reason || '', earn: t.result ? t.earn : KC.riderPay(t.base, t.pct), cash: t.cash || 0, momo: t.momo || 0 }; };
   app.get('/api/rider/me', auth, on, wrap(async (req, res) => {
     const u = req.user; if (!isRider(u)) return err(res, 403, 'Only riders have this page');
-    const c = { query: q }; const rider = await getRider(c, u.tenant_id, u.id); if (!rider) return err(res, 409, 'Your rider settings are missing. Ask the shop to save your share in Settings → Team.');
+    const c = { query: q }; const rider = await getRider(c, u.tenant_id, u.id); if (!rider) return err(res, 409, 'Your rider settings are missing. Ask the shop to save your share in Staff → Employees.');
     const raw = await riderRaw(c, u.tenant_id, rider.id); const b = KC.riderBalance(raw, rider.id, rider);
     const open = [], done = []; const from = Date.now() - 14 * 864e5; const st = await tenantSettings({ query: q }, u.tenant_id);
     raw.sales.forEach((s) => KC.tripsOf(s).forEach((t) => { if (t.riderId !== rider.id) return; if (!t.result) { if (s.status !== 'cancelled') open.push(card(s, t)); } else if (Date.parse(t.endedAt) > from) done.push(card(s, t)); }));

@@ -486,6 +486,13 @@ details.fold summary::-webkit-details-marker{display:none}
 details.fold summary::before{content:'▸';font-size:9.5px;color:var(--ink3);transition:transform .15s}
 details.fold[open] summary::before{transform:rotate(90deg)}
 details.fold .fold-body{padding:4px 0 2px}
+/* a person's window: permissions and employee file open on tap */
+.pf summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px}
+.pf summary::-webkit-details-marker{display:none}
+.pf summary .hint{margin-left:auto;text-align:right}
+.pf summary::after{content:'▸';font-size:11px;color:var(--ink3);transition:transform .15s}
+.pf[open] summary::after{transform:rotate(90deg)}
+.pf[open] > .col{margin-top:12px}
 .money.neg,b.neg{color:var(--bad)}
 /* new sale: one customer picker (in the cart) on wide screens, calm tiles */
 .pos-cust{display:none!important}
