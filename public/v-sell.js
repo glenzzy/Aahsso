@@ -541,57 +541,115 @@ function applySaleTxnId(sale, isNew) {
   return sale;
 }
 
-/* ---------- delivery at checkout (kept on the cart so it survives redraws and comes back when editing) ---------- */
-const cartDelivery = () => (K.cart.delivery = K.cart.delivery || { mode: 'pickup', payer: 'client_us', status: 'to_send' });
-function deliveryFields(d, bare) {
-  const opt = (list, v) => list.map(([k, l]) => '<option value="' + k + '"' + (k === v ? ' selected' : '') + '>' + esc(l) + '</option>').join('');
-  const f = (k, label, attrs) => field(label, '<input class="inp" data-dl="' + k + '" value="' + esc(d[k] === undefined || d[k] === null || d[k] === 0 ? '' : d[k]) + '" ' + (attrs || '') + '>');
-  const s_ = (k, label, list) => field(label, '<select class="inp" data-dl="' + k + '">' + opt(list, d[k]) + '</select>');
-  const ours = 'local agency courier';
-  return (bare ? '' : '<h3 class="mt">Delivery</h3>') + '<div class="col" id="dlBox">' + s_('mode', 'How does the client get the goods?', KC.DELIVERY_MODES) +
-    '<datalist id="dlAgencies">' + (S().shopAgencies || []).map((x) => '<option value="' + esc(x) + '">').join('') + '</datalist>' +
-    '<div id="dlMore" class="col">' +
-      '<div data-dlshow="collect" class="dl-rule">' + ic('alert', 'sm') + '<span>Their delivery person can only collect once the sale is <b>paid in full</b>.</span></div>' +
-      '<div class="grid2" data-dlshow="' + ours + '"><div data-dlshow="agency courier">' + f('agency', 'Agency / company name', 'list="dlAgencies" placeholder="e.g. General Express"') + '</div>' + f('destination', 'Town / area', 'placeholder="e.g. Bafoussam"') + '</div>' +
-      '<div data-dlshow="' + ours + '">' + f('address', 'Address / landmark (optional)', 'placeholder="e.g. near the main market"') + '</div>' +
-      '<div class="grid2">' + f('recipientName', '<span data-dllbl="name">Recipient name</span>', 'placeholder="Who receives the parcel"') + f('recipientPhone', '<span data-dllbl="phone">Recipient phone</span>', 'inputmode="tel" placeholder="6xx xx xx xx"') + '</div>' +
-      '<div class="grid2" data-dlshow="' + ours + '">' + f('fee', 'Delivery fee — paid by the customer (' + baseSym() + ')', 'inputmode="numeric" placeholder="0"') + s_('payer', 'Customer pays the fee to', KC.DELIVERY_PAYERS) + '</div>' +
-      '<div data-dlshow="' + ours + '">' + s_('payWhen', 'When does the customer pay?', KC.DELIVERY_PAY_WHEN) + '</div>' +
-      '<div class="grid2">' + s_('status', 'Delivery status', KC.DELIVERY_STATUSES) + '<div data-dlshow="' + ours + '">' + f('trackingNo', 'Agency receipt / tracking no.', 'placeholder="Optional"') + '</div></div>' +
-    '</div></div>';
+/* ---------- how the customer gets the goods (kept on the cart so it survives redraws and comes back when editing) ----------
+ * Three choices: takes it now · collects later · we deliver. "We deliver" asks who delivers (one of our riders, later, or an agency),
+ * where, the fee, and whether they pay now or on delivery. The same form is used on a saved sale (Update delivery). */
+function cartDelivery() {
+  const d = (K.cart.delivery = K.cart.delivery || { mode: 'pickup', payer: 'client_us', status: 'to_send' }); const s = K.cart.editingId && byId('sales', K.cart.editingId);
+  if (d.later === undefined) d.later = !!s && d.mode === 'pickup' && !s.delivered;
+  if (d.riderId === undefined) { const t = s && KC.openTrip(s); d.riderId = t ? t.riderId : ''; }
+  return d;
 }
-/** Show / hide delivery fields for the chosen mode and refresh the totals (goods + delivery fee). */
-function syncCheckout(root, setPay) {
-  if (!root) return; const d = cartDelivery(); const del = d.mode !== 'pickup';
-  const more = $('#dlMore', root); if (more) more.classList.toggle('hide', !del);
-  $$('[data-dlshow]', root).forEach((e) => e.classList.toggle('hide', !e.dataset.dlshow.split(' ').includes(d.mode)));
-  $$('[data-dllbl]', root).forEach((e) => (e.textContent = d.mode === 'collect' ? (e.dataset.dllbl === 'name' ? 'Name of the person collecting' : 'Their phone') : (e.dataset.dllbl === 'name' ? 'Recipient name' : 'Recipient phone')));
-  const rn = $('[data-dl=recipientName]', root); if (rn) rn.placeholder = d.mode === 'collect' ? 'Their delivery person' : 'Who receives the parcel';
-  const pf = $('#pickField', root); if (pf) pf.classList.toggle('hide', del);
-  if (del && d.mode !== 'collect') { // the client is usually the recipient
-    const cu = K.cart.customerId && byId('customers', K.cart.customerId);
-    [['recipientName', cu && cu.name], ['recipientPhone', cu && (cu.whatsapp || cu.phone)]].forEach(([k, v]) => { const i = $('[data-dl=' + k + ']', root); if (i && !i.value && v) { i.value = v; d[k] = v; } });
+/** what the form works on: the cart, or a saved sale (sheet._dl) */
+const dlCtx = (root) => (root && root._dl) || { d: cartDelivery(), cu: K.cart.customerId ? byId('customers', K.cart.customerId) : null, sale: K.cart.editingId ? byId('sales', K.cart.editingId) : null };
+const dlHowOf = (d) => (KC.OUR_DELIVERY.includes(d.mode) ? 'send' : d.mode === 'collect' || d.later ? 'later' : 'now');
+/** the riders to choose from at checkout */
+const dlRiders = (c) => (c.edit || typeof ridersOn !== 'function' || !ridersOn() || !canGiveRide() || (c.sale && c.sale.delivery && c.sale.delivery.status === 'delivered') ? [] : ridersAt(K.loc));
+const dlRider = (c) => (c.d.mode === 'local' && dlRiders(c).find((r) => r.id === c.d.riderId)) || null;
+/** the customer pays when it is delivered (a seller who takes no money: the rider always collects) */
+const dlPayLater = (c) => KC.OUR_DELIVERY.includes(c.d.mode) && (c.d.payWhen === 'on_delivery' || (!!dlRider(c) && !can('payments')));
+function deliveryFields(c) {
+  const d = c.d, how = dlHowOf(d), cu = c.cu, send = how === 'send';
+  const f = (k, label, attrs) => field(label, '<input class="inp" data-dl="' + k + '" value="' + esc(d[k] === undefined || d[k] === null || d[k] === 0 ? '' : d[k]) + '" ' + (attrs || '') + '>');
+  const big = (v, icon, t) => '<button type="button" role="radio" aria-checked="' + (how === v) + '" class="src-b' + (how === v ? ' on' : '') + '" data-a="dlHow" data-v="' + v + '">' + ic(icon) + '<span>' + t + '</span></button>';
+  const chip = (a, v, on, t, icon) => '<button type="button" role="radio" aria-checked="' + !!on + '" class="chip' + (on ? ' on' : '') + '" data-a="' + a + '" data-v="' + esc(v) + '">' + (icon ? ic(icon, 'sm') : '') + t + '</button>';
+  let h = '<div class="card pad col" id="dlBox"><h3>How does the customer get the goods?</h3><input type="hidden" name="delivered" value="' + (how === 'later' ? 'no' : 'yes') + '">' +
+    '<div class="src-bs" role="radiogroup">' + big('now', 'check', 'Takes it now') + big('later', 'clock', 'Collects later') + (has('delivery') ? big('send', 'truck', 'We deliver') : '') + '</div>';
+  if (how === 'later' && has('delivery')) {
+    h += '<label class="toggle"><input type="checkbox" data-dl="sendsOne"' + (d.mode === 'collect' ? ' checked' : '') + '>Someone else will collect it</label>';
+    if (d.mode === 'collect') h += '<div class="grid2">' + f('recipientName', 'Name of the person collecting') + f('recipientPhone', 'Their phone', 'inputmode="tel"') + '</div>';
   }
-  const goods = cartTotal() - num(K.cart.discount); const fee = KC.deliveryFeeDue({ delivery: d }); const tip = tipOf(root);
+  if (send) {
+    const trip = c.sale && KC.openTrip(c.sale); const riders = dlRiders(c); const ag = d.mode !== 'local';
+    if (trip && trip.pickedAt) h += '<div class="small"><b>' + esc(trip.riderName) + '</b> <span>already picked up this order.</span></div>';
+    else h += '<div><div class="dl-q">Who delivers?</div><div class="chips dl-chips" role="radiogroup">' + riders.map((r) => chip('dlWho', r.id, !ag && d.riderId === r.id, '<span translate="no">' + esc(r.name) + '</span>', 'truck')).join('') +
+      chip('dlWho', '', !ag && !dlRider(c), riders.length ? 'Choose later' : 'Moto / taxi') + chip('dlWho', '_agency', ag, 'Travel agency') + '</div></div>';
+    if (ag) h += f('agency', 'Agency name', 'list="dlAgencies" placeholder="e.g. General Express"') + '<datalist id="dlAgencies">' + (S().shopAgencies || []).map((x) => '<option value="' + esc(x) + '">').join('') + '</datalist>';
+    h += '<div class="grid2">' + f('destination', 'Town / area', 'placeholder="e.g. Bonamoussadi"') + f('address', 'Landmark (optional)', 'placeholder="e.g. near the main market"') + '</div>';
+    // who receives it: the customer, unless told otherwise
+    const ph = cu && (cu.whatsapp || cu.phone);
+    if (cu && d.toOther === undefined) d.toOther = !!(d.recipientName || d.recipientPhone) && phoneDigits(d.recipientPhone) !== phoneDigits(ph) && d.recipientName !== cu.name;
+    if (cu && !d.toOther) {
+      d.recipientName = cu.name; if (ph) d.recipientPhone = ph;
+      h += '<div class="row between small"><span><span class="muted">For</span> <b translate="no">' + esc(cu.name) + (ph ? ' · ' + esc(ph) : '') + '</b></span><button type="button" class="btn sm ghost" data-a="dlOther" data-v="1">Someone else</button></div>' + (ph ? '' : f('recipientPhone', 'Their phone', 'inputmode="tel" placeholder="6xx xx xx xx"'));
+    } else h += '<div class="grid2">' + f('recipientName', cu ? 'Recipient name' : 'Customer name') + f('recipientPhone', cu ? 'Recipient phone' : 'Customer phone', 'inputmode="tel" placeholder="6xx xx xx xx"') + '</div>' + (cu ? '<button type="button" class="btn sm ghost" style="align-self:flex-start" data-a="dlOther" data-v="">Send it to the customer</button>' : '');
+    h += '<div class="grid2">' + f('fee', 'Delivery fee (' + baseSym() + ')', 'inputmode="numeric" placeholder="0"') +
+      (!dlRider(c) || can('payments') ? '<div class="f"><div class="dl-q">Customer pays</div><div class="seg dl-pay" role="radiogroup">' + [['before', c.edit || !can('payments') ? 'Before we send it' : 'Now'], ['on_delivery', 'On delivery']].map(([k, l]) => '<button type="button" role="radio" aria-checked="' + (dlPayLater(c) === (k === 'on_delivery')) + '" class="' + (dlPayLater(c) === (k === 'on_delivery') ? 'on' : '') + '" data-a="dlPay" data-v="' + k + '">' + l + '</button>').join('') + '</div></div>' : '<span></span>') + '</div>';
+    if (!dlRider(c) && !trip) h += '<label class="toggle"><input type="checkbox" data-dl="payer"' + (d.payer === 'client_agency' ? ' checked' : '') + '>The fee is paid to the driver or agency, not to us</label>';
+  }
+  return h + '<div class="dl-say hide" id="dlSay"></div></div>';
+}
+/** one plain line: what happens next with the goods and the money */
+function dlSay(root) {
+  const e = $('#dlSay', root); if (!e) return; const c = dlCtx(root), d = c.d; const how = dlHowOf(d); let t = '';
+  const left = Math.max(0, Math.round(c.edit ? num((K.C.saleX[c.sale.id] || {}).balance) : num(root._due) - (can('payments') && !dlPayLater(c) ? num(($('#payAmount', root) || {}).value) : 0)));
+  const r = dlRider(c); const nm = r ? '<b translate="no">' + esc(r.name) + '</b> ' : '';
+  if (d.mode === 'collect') t = left ? '<span>They can collect once everything is paid.</span>' : '';
+  else if (how === 'send') {
+    if (r) t = left ? nm + '<span>collects</span> <b class="money">' + F(left) + '</b> <span>from the customer.</span>' : nm + '<span>only delivers: nothing to collect.</span>';
+    else if (left) t = dlPayLater(c) ? '<span>The customer pays</span> <b class="money">' + F(left) + '</b> <span>on delivery.</span>' : '<span>Still to pay before we send it:</span> <b class="money">' + F(left) + '</b>';
+    if (!r && !c.edit && d.mode === 'local' && dlRiders(c).length) t += (t ? ' ' : '') + '<span>Give it to a rider later in Deliveries.</span>';
+  }
+  e.innerHTML = t; e.classList.toggle('hide', !t);
+}
+const dlRedraw = (root) => { const b = $('#dlBox', root); if (b) b.outerHTML = deliveryFields(dlCtx(root)); syncCheckout(root, true); };
+A.dlHow = (el) => {
+  const root = el.closest('.scrim'), c = dlCtx(root), d = c.d, v = el.dataset.v; if (dlHowOf(d) === v) return;
+  d.mode = v === 'send' ? 'local' : 'pickup'; d.later = v === 'later'; d.recipientName = d.recipientPhone = ''; delete d.toOther;
+  const was = c.sale && c.sale.delivery; d.status = v === 'send' && was && KC.OUR_DELIVERY.includes(was.mode) ? was.status : 'to_send';
+  dlRedraw(root);
+};
+A.dlWho = (el) => { const root = el.closest('.scrim'), d = dlCtx(root).d, v = el.dataset.v; if (v === '_agency') { if (d.mode === 'local') d.mode = 'agency'; d.riderId = ''; } else { d.mode = 'local'; d.riderId = v; if (v) d.payer = 'client_us'; } dlRedraw(root); };
+A.dlPay = (el) => { const root = el.closest('.scrim'); dlCtx(root).d.payWhen = el.dataset.v; dlRedraw(root); };
+A.dlOther = (el) => { const root = el.closest('.scrim'), d = dlCtx(root).d; d.toOther = !!el.dataset.v; d.recipientName = d.recipientPhone = ''; dlRedraw(root); };
+/** refresh the totals (goods + delivery fee), what is paid now, and the line that says what happens next */
+function syncCheckout(root, setPay) {
+  if (!root) return; const c = dlCtx(root); if (c.edit) return dlSay(root);
+  const goods = cartTotal() - num(K.cart.discount); const fee = KC.deliveryFeeDue({ delivery: c.d }); const tip = tipOf(root); const later = dlPayLater(c);
+  root._due = goods + fee + tip - (root._paid || 0);
   const tot = $('#totOut', root); if (tot) tot.textContent = F(goods);
   const fr = $('#dlFeeRow', root); if (fr) { fr.classList.toggle('hide', !fee); $('#dlFeeOut', root).textContent = F(fee); $('#dueRow', root).classList.toggle('hide', !fee && !tip); $('#dueOut', root).textContent = F(goods + fee + tip); }
-  if (setPay) { const pa = $('#payAmount', root); if (pa) { pa.value = Math.max(0, goods + fee + tip - (root._paid || 0)); const feeEl = $('#payFee', root); if (feeEl) feeEl.dataset.auto = '1'; syncPayCharges(root); } }
-  saveCart(); coSummaries(root);
+  const cp = $('#coPay', root); if (cp) cp.classList.toggle('hide', later);
+  if (setPay || later) { const pa = $('#payAmount', root); if (pa) { pa.value = later ? 0 : Math.max(0, root._due); const feeEl = $('#payFee', root); if (feeEl) feeEl.dataset.auto = '1'; syncPayCharges(root); } }
+  saveCart(); coSummaries(root); dlSay(root);
 }
 ['input', 'change'].forEach((t) => document.addEventListener(t, (e) => {
-  const k = e.target.dataset && e.target.dataset.dl; if (!k) return;
-  const d = cartDelivery(); d[k] = k === 'fee' ? Math.max(0, num(e.target.value)) : e.target.value;
-  syncCheckout(e.target.closest('.scrim'), k === 'fee' || k === 'payer' || k === 'mode');
+  const k = e.target.dataset && e.target.dataset.dl; if (!k) { if (e.target.id === 'payAmount') { const r = e.target.closest('.scrim'); if (r && $('#dlSay', r)) dlSay(r); } return; }
+  const root = e.target.closest('.scrim'); const d = dlCtx(root).d;
+  if (e.target.type === 'checkbox') { if (t !== 'change') return; if (k === 'payer') d.payer = e.target.checked ? 'client_agency' : 'client_us'; else { d.mode = e.target.checked ? 'collect' : 'pickup'; d.later = true; d.recipientName = d.recipientPhone = ''; d.status = 'to_send'; return dlRedraw(root); } }
+  else d[k] = k === 'fee' ? Math.max(0, num(e.target.value)) : e.target.value;
+  syncCheckout(root, k === 'fee' || k === 'payer');
 }));
-/** Delivery details from the cart, checked. Returns { delivery } or { error }. */
-function readCartDelivery() {
-  const d = KC.cleanDelivery(cartDelivery()) || { mode: 'pickup' };
+/** Delivery details, checked. Returns { delivery } or { error }. */
+function readDelivery(raw) {
+  const d = KC.cleanDelivery(raw) || { mode: 'pickup' };
   if (d.mode === 'pickup') return { delivery: { mode: 'pickup' } };
   if (d.mode === 'collect') return d.recipientName && d.recipientPhone ? { delivery: d } : { error: 'Type the name and phone of the person collecting' };
+  if (d.mode !== 'local' && !d.agency) return { error: 'Type the travel agency name' };
   if (!d.destination) return { error: 'Type the town / area to deliver to' };
-  if (d.mode === 'agency' && !d.agency) return { error: 'Type the travel agency name' };
   if (!d.recipientName || !d.recipientPhone) return { error: 'Type the recipient name and phone' };
+  if (d.mode === 'local') d.agency = '';
   return { delivery: d };
+}
+/** After the sale is saved: give it to the rider chosen, change the rider, or take it back. Returns what to tell, or null. */
+async function giveAtSale(sale, before, riderId, name, kept) {
+  if (typeof ridersOn !== 'function' || !ridersOn()) return null;
+  const t = KC.openTrip(before); if (t && t.pickedAt) return null; const was = t ? t.riderId : ''; const fee = KC.deliveryFeeDue(sale); const feeMoved = !!t && KC.deliveryFeeDue(before) !== fee;
+  if (was && !riderId && kept === was) return null; // a rider this person cannot pick from here stays
+  if ((riderId || '') === was && !(riderId && feeMoved)) return null;
+  if (navigator.onLine === false || K.outbox.some((o) => o.id === sale.id)) return { bad: true, text: tr('Sale saved. No internet: give it to the rider later in Deliveries.') };
+  try { await K.store.req('POST', '/api/riders/assign', { saleId: sale.id, riderId: riderId || null, base: t && !feeMoved && riderId === was ? t.base : fee }); K.store._refresh('sales'); return riderId ? { text: tr('Sale saved and given to') + ' ' + name } : null; }
+  catch (e) { return { bad: true, text: tr('Sale saved, but not given to the rider') + ': ' + tr(e.message) }; }
 }
 
 
@@ -603,9 +661,6 @@ function coSection(key, title, body) {
 document.addEventListener('toggle', (e) => { const d = e.target; if (!d.matches || !d.matches('details.co-sec')) return; (K.ui.coOpen = K.ui.coOpen || {})[d.dataset.sec] = d.open; const x = d.querySelector('.co-x'); if (x) x.textContent = d.open ? 'Hide' : 'Change'; }, true);
 function coSummaries(root) {
   if (!root) return; const set = (k, t) => { const e = $('[data-sum="' + k + '"]', root); if (e) e.textContent = t; };
-  const d = cartDelivery();
-  if (d.mode === 'pickup') { const v = ($('[name=delivered]', root) || {}).value; set('delivery', 'Pickup at the shop · ' + (v === 'no' ? 'to pick up later' : 'collected now')); }
-  else set('delivery', KC.deliveryModeLabel(d.mode).replace(/ \(.*\)/, '') + (d.destination ? ' → ' + d.destination : '') + (num(d.fee) ? ' · fee ' + F(d.fee) : ''));
   const odd = K.cart.lines.filter((l) => !l.bundleId && itemNote(l));
   set('cond', !odd.length ? 'All new and working' : odd.length + ' item' + (odd.length === 1 ? '' : 's') + ': ' + odd.map((l) => itemNote(l)).filter((v, i, a) => a.indexOf(v) === i).join(', '));
   const sd = ($('[name=saleDate]', root) || {}).value; const note = (($('[name=notes]', root) || {}).value || '').trim();
@@ -648,6 +703,7 @@ A.checkout = () => {
       '<div class="cust-pill" data-a="pickCustomer">' + (cu ? '<div class="av">' + esc(initials(cu.name)) + '</div><div class="grow"><div class="b">' + esc(cu.name) + '</div><div class="tiny muted">' + esc(cu.phone || '') + creditTag(cu) + '</div></div>' : '<div class="av">' + ic('users', 'sm') + '</div><div class="grow b">Walk-in customer — tap to select</div>') + ic('chev', 'sm') + '</div>' +
       srcPicker(cartSrc()) +
       (cartFlagged().length ? '<div class="alert warn">' + ic('alert', 'sm') + '<div><b>' + tr('Price outside the allowed range') + '</b> · ' + tr({ ask: 'a manager must approve this sale', block: 'this sale cannot be recorded: change the price' }[S().priceRule] || 'the sale is allowed and flagged for the manager') + '<div class="tiny">' + cartFlagged().map((x) => esc(x.name) + ': ' + fmt(x.price) + ' (' + tr(x.f === 'low' ? 'lowest' : 'highest') + ' ' + fmt(x.lim) + ')').join(' · ') + '</div></div></div>' : '') +
+      deliveryFields(dlCtx(el)) +
       '<div class="card pad"><div class="row between"><span class="muted">Subtotal (' + cartCount() + ' items)</span><span class="money b">' + F(sub) + '</span></div>' +
       (canOrAsk('discount') ? '<div class="row between mt"><span class="muted">Discount (' + baseSym() + ')' + (can('discount') ? '' : ' <span class="tiny">· manager approves</span>') + '</span><input class="inp price-in" inputmode="numeric" id="discIn" value="' + (disc || '') + '" placeholder="0"></div>' : '') +
       '<hr class="sep"><div class="row between"><span class="b">Total</span><span class="money b" style="font-size:19px" id="totOut">' + F(total) + '</span></div>' +
@@ -655,8 +711,7 @@ A.checkout = () => {
       (tipsOn() || (editing && num(editing.tip)) ? '<div class="row between mt"><span class="muted">Tip (optional)</span><input class="inp price-in" inputmode="numeric" name="tip" id="tipIn" value="' + (editing && num(editing.tip) ? num(editing.tip) : '') + '" placeholder="0"></div>' : '') +
       '<div id="dueRow" class="row between b mt hide"><span>Total to pay</span><span class="money" id="dueOut"></span></div>' +
       (editing ? '<div class="row between small mt"><span class="muted">Already paid</span><span class="money">' + F(t.paid) + '</span></div>' : '') + '</div>' +
-      (can('payments') ? '<div class="co-pay"><h3>Payment' + (editing ? ' <span class="hint">(additional)</span>' : '') + '</h3><span class="hint">Less than the total = deposit · 0 = unpaid order</span></div>' + payFields(Math.max(0, due), { adv: cu ? advHeld(cu.id, K.loc) : 0 }) : '<div class="alert info">The order will be saved unpaid. A cashier records the payment.</div>') +
-      coSection('delivery', 'Delivery', '<div id="pickField">' + field('Collected by the customer?', sel('delivered', [['yes', 'Yes — collected now'], ['no', 'No — left at the shop, to pick up later']], editing ? (editing.delivered ? 'yes' : 'no') : 'yes')) + '</div>' + (has('delivery') ? deliveryFields(cartDelivery(), true) : '')) +
+      (can('payments') ? '<div id="coPay" class="col"><div class="co-pay"><h3>Payment' + (editing ? ' <span class="hint">(additional)</span>' : '') + '</h3><span class="hint">Less than the total = deposit · 0 = unpaid order</span></div>' + payFields(Math.max(0, due), { adv: cu ? advHeld(cu.id, K.loc) : 0 }) + '</div>' : '<div class="alert info">The order will be saved unpaid. A cashier records the payment.</div>') +
       coSection('cond', 'Item condition', cartConditionFields(true)) +
       coSection('more', 'Date, pay-by & note', '<div class="grid2">' + field('Sale date', inp('saleDate', editing ? saleDate(editing) : todayStr(), 'type="date"')) + field('If not fully paid: pay by', inp('dueDate', editing && editing.dueDate ? editing.dueDate : KC.addDays(todayStr(), num(S().creditDays) || 14), 'type="date"')) + '</div>' + field('Note (optional)', inp('notes', editing ? editing.notes : ''))) + '</div>');
     if ($('#discIn', el)) $('#discIn', el).addEventListener('input', (e) => { K.cart.discount = Math.max(0, num(e.target.value)); syncCheckout(el, true); });
@@ -698,10 +753,11 @@ async function completeSale(v) {
     const pm = (K.C.prodX[l.productId] || {}).promo;
     lines.push(Object.assign({ productId: l.productId, name: (byId('products', l.productId) || l).name, qty: num(l.qty), unitPrice: num(l.unitPrice), pack: l.pack && l.pack.uom && num(l.pack.size) > 0 ? { name: l.pack.name, size: num(l.pack.size), uom: true } : l.pack && num(l.pack.size) > 1 ? { name: l.pack.name, size: num(l.pack.size) } : undefined, condition: lineCond(l), working: lineWork(l), alloc, returns: [] }, pm && num(l.unitPrice) === pm.price ? { promoId: pm.id, promoName: pm.name } : l.promoId ? { promoId: l.promoId, promoName: l.promoName } : {}));
   }
+  const cd = cartDelivery(); const ours = KC.OUR_DELIVERY.includes(cd.mode); const rider = dlRider(dlCtx(null)); // one of our riders takes it
+  const dl = readDelivery(rider ? Object.assign({}, cd, { payer: 'client_us' }) : cd); if (dl.error) { toast(dl.error, true); return false; }
   let cu = K.cart.customerId && byId('customers', K.cart.customerId);
-  const qc = !cu ? await quickCustomer(v) : null; if (qc && qc.cu) cu = qc.cu; // the POS's name / phone fields
+  const qc = !cu ? await quickCustomer(ours && !v.qcPhone ? { qcName: cd.recipientName, qcPhone: cd.recipientPhone } : v) : null; if (qc && qc.cu) cu = qc.cu; // the POS's name / phone fields
   const tip = v.tip !== undefined ? Math.max(0, Math.round(num(v.tip))) : editing ? Math.max(0, Math.round(num(editing.tip))) : 0;
-  const dl = readCartDelivery(); if (dl.error) { toast(dl.error, true); return false; }
   let pay = null;
   if (can('payments')) {
     if (num(v.payAmount)) { pay = readPayment(v); if (pay === false) return false; if (!advEnough(pay, cu && cu.id, K.loc)) return false; }
@@ -710,6 +766,7 @@ async function completeSale(v) {
   const total = cartTotal() - num(K.cart.discount) + KC.deliveryFeeDue({ delivery: dl.delivery }) + tip;
   const alreadyPaid = editing ? KC.saleTotals(editing).paid : 0;
   const remaining = total - alreadyPaid - (pay ? pay.amount : 0);
+  if (ours) dl.delivery.payWhen = rider ? (remaining > 0.5 ? 'on_delivery' : 'before') : dlPayLater(dlCtx(null)) ? 'on_delivery' : 'before'; // a rider collects what is not paid yet
   if (remaining > 0.5 && !cu) { toast('Select the customer — unpaid and deposit sales need a name and phone number', true); return false; }
   if (remaining > 0.5 && cu) {
     const ci = creditInfo(cu); const prevBal = editing ? Math.max(0, KC.saleTotals(editing).balance) : 0;
@@ -719,7 +776,7 @@ async function completeSale(v) {
       if (!(await confirmBox(msg + (can('credit') ? ' Allow it anyway?' : ' A manager must approve it.'), can('credit') ? 'Allow credit' : 'Ask a manager'))) return false;
     }
   }
-  { const blk = KC.handOverBlock({ delivery: dl.delivery }, remaining, dl.delivery.status); if (blk) { toast(blk + ' Leave the delivery status on "To send", or take the payment now.', true); return false; } }
+  { const blk = KC.handOverBlock({ delivery: dl.delivery }, remaining, dl.delivery.status); if (blk) { toast(blk, true); return false; } }
   if (pay && pay.amount > total - (editing ? KC.saleTotals(editing).paid : 0) + 0.5) { if (!(await confirmBox('Payment is more than the amount due. Record anyway?', 'Record'))) return false; }
   const src = cartSrc(); if (!src) { const w = $('.src-pick', K.sheets[K.sheets.length - 1] || document); if (w) { w.classList.add('need'); w.scrollIntoView({ block: 'center', behavior: 'smooth' }); } toast(tr('Choose where this order came from: WA, WI or RP'), true); return false; }
   const d = new Date();
@@ -745,14 +802,17 @@ async function completeSale(v) {
   if (remaining > 0.5) sale.dueDate = v.dueDate || KC.addDays(sale.date, num(S().creditDays) || 14); else delete sale.dueDate;
   sale.payments = (sale.payments || []).slice(); if (pay) sale.payments.push(pay);
   applySaleTxnId(sale, !editing);
+  const before = editing ? JSON.parse(JSON.stringify(editing)) : null;
   if (!(await save('sales', sale))) return false;
   if (cu) save('customers', Object.assign({}, cu));
   if (sale.orderId) { const o = byId('orders', sale.orderId); if (o && o.status !== 'done') save('orders', Object.assign({}, o, { status: 'done', saleId: sale.id, saleNo: sale.no, handledBy: K.me.name || '', handledAt: new Date().toISOString() })); }
+  const told = await giveAtSale(sale, editing ? before : null, rider ? rider.id : '', rider ? rider.name : '', ours ? cd.riderId : '');
   K.cart = { lines: [], customerId: null, editingId: null, discount: 0 }; saveCart();
   refreshPOS(); scheduleRender();
   while (K.sheets.length) closeSheet();
   if (pay && K.route !== 'pos') Printer.auto(sale); // payment confirmed: the receipt prints on its own (POS prints it with the change)
   if (K.route === 'pos' && typeof posDone === 'function') posDone(sale); else showReceipt(sale.id, true); // POS: change, print, next customer
+  if (told) toast(told.text, told.bad);
   return true;
 }
 
@@ -1127,20 +1187,16 @@ A.dlSet = (el) => {
   return saveDelivery(s.id, { status: v }).then((ok) => ok && toast(s.delivery.mode === 'collect' ? 'Marked as collected' : v === 'sent' ? 'Marked as sent' : 'Marked as delivered'));
 };
 A.dlEdit = (el) => {
-  const s = byId('sales', el.dataset.id); const d = s.delivery || {};
-  const sh = openSheet({ title: 'Delivery · ' + s.no, body: '<div class="col">' + field('Mode', sel('mode', KC.DELIVERY_MODES, d.mode)) +
-    '<div class="grid2">' + field('Agency / company', inp('agency', d.agency)) + field('Town / area', inp('destination', d.destination)) + '</div>' + field('Address / landmark', inp('address', d.address)) +
-    '<div class="grid2">' + field('Recipient name', inp('recipientName', d.recipientName)) + field('Recipient phone', inp('recipientPhone', d.recipientPhone, 'inputmode="tel"')) + '</div>' +
-    '<div class="grid2">' + field('Delivery fee — paid by the customer (' + baseSym() + ')', inp('fee', d.fee || '', 'inputmode="numeric"')) + field('Customer pays the fee to', sel('payer', KC.DELIVERY_PAYERS, d.payer === 'client_agency' ? 'client_agency' : 'client_us')) + '</div>' +
-    field('When does the customer pay?', sel('payWhen', KC.DELIVERY_PAY_WHEN, d.payWhen || 'before')) + '<p class="hint" style="margin:0">If the customer sends someone to collect, it must be paid in full first.</p>' +
-    '<div class="grid2">' + field('Status', sel('status', KC.DELIVERY_STATUSES, d.status || 'to_send')) + field('Agency receipt / tracking no.', inp('trackingNo', d.trackingNo)) + '</div>' + field('Notes', inp('notes', d.notes)) + '</div>',
-    foot: '<button class="btn grow" data-a="sheetClose">Cancel</button><button class="btn pri grow" id="dlSave">Save delivery</button>' });
+  const s = byId('sales', el.dataset.id); const d = Object.assign({ payer: 'client_us', status: 'to_send' }, JSON.parse(JSON.stringify(s.delivery || { mode: 'pickup' }))); d.later = d.mode === 'pickup' && !s.delivered;
+  const sh = openSheet({ title: 'Delivery · ' + s.no, body: '', foot: '<button class="btn grow" data-a="sheetClose">Cancel</button><button class="btn pri grow" id="dlSave">Save delivery</button>' });
+  sh._dl = { d, cu: s.customerId ? byId('customers', s.customerId) : null, sale: s, edit: true };
+  setSheetBody(sh, '<div class="col">' + deliveryFields(sh._dl) + '<div class="grid2">' + field('Status', sel('dlStatus', KC.DELIVERY_STATUSES, d.status || 'to_send')) + field('Agency receipt / tracking no.', inp('dlTrack', d.trackingNo, 'placeholder="Optional"')) + '</div>' + field('Notes', inp('dlNotes', d.notes)) + '</div>');
+  dlSay(sh);
   $('#dlSave', sh).onclick = async () => {
-    const v = formVals(sh); v.fee = num(v.fee);
-    if (v.mode === 'pickup') { const cur = byId('sales', s.id); if (await save('sales', Object.assign({}, cur, { delivery: { mode: 'pickup' } }))) { closeSheet(); refreshSheets(); scheduleRender(); } return; }
-    if (v.mode !== 'collect' && !v.destination) return toast('Type the town / area', true);
-    const blk = KC.handOverBlock({ delivery: KC.cleanDelivery(v) }, (K.C.saleX[s.id] || {}).balance, v.status); if (blk) return toast(blk, true);
-    if (await saveDelivery(s.id, v)) { closeSheet(); toast('Delivery updated'); }
+    const v = formVals(sh); const r = readDelivery(Object.assign({}, d, { status: v.dlStatus, trackingNo: v.dlTrack, notes: v.dlNotes })); if (r.error) return toast(r.error, true);
+    if (r.delivery.mode === 'pickup') { const cur = byId('sales', s.id); if (await save('sales', Object.assign({}, cur, { delivery: { mode: 'pickup' }, delivered: !d.later }))) { closeSheet(); refreshSheets(); scheduleRender(); } return; }
+    const blk = KC.handOverBlock({ delivery: r.delivery }, (K.C.saleX[s.id] || {}).balance, r.delivery.status); if (blk) return toast(blk, true);
+    if (await saveDelivery(s.id, r.delivery)) { closeSheet(); toast('Delivery updated'); }
   };
 };
 

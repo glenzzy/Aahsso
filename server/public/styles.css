@@ -1113,6 +1113,12 @@ table.oq-t{width:100%;min-width:620px;border-collapse:collapse;table-layout:fixe
 .oq-acts{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
 .btn.wa-btn{background:#25D366;border-color:#25D366;color:#fff}
 
+.dl-q{font-size:11px;font-weight:500;color:var(--ink2);margin-bottom:6px}
+#dlBox .src-b{justify-content:center;gap:4px} #dlBox .src-b.on .i,#dlBox .src-b.on svg{color:var(--brand)}
+.dl-chips{flex-wrap:wrap;overflow:visible} .dl-chips .chip{min-height:38px;padding:8px 14px}
+.dl-chips .chip.on{background:var(--brand);border-color:var(--brand)}
+.dl-pay{display:flex;min-height:44px} .dl-pay button{flex:1}
+.dl-say{padding:10px 12px;border-radius:10px;background:var(--brandSoft);font-size:12px;line-height:1.5}
 .dl-rules{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:10px}
 .dl-rules li{background:var(--bg);border-radius:10px;padding:10px 12px;font-size:12px}
 .dl-rules li span{display:block;color:var(--ink2);font-size:11.5px;margin-top:2px}
